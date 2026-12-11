@@ -1,9 +1,13 @@
 # my-clan-wars 研发约定
 
-## 背景与范围
-- 先读 `docs/SLG_MVP_HANDOFF.md`、`docs/DEVELOPMENT_PLAN.md` 和 `README.md`。
-- 本轮只完成世界初始化、玩家首都、资源惰性结算、建筑升级、持久化事件的可测试经营闭环。军事、联盟、前端和正式登录按后续计划推进。
-- 数值、名称与地图为开发测试配置，不视为玩法定稿。
+## 背景与规范驱动开发
+- 先读 `docs/README.md`、`docs/SLG_GAMEPLAY_SPEC_v0.1.md`、`docs/SLG_MVP_HANDOFF.md`、`docs/slg_mvp_schema_v0.1.sql`、`docs/雾海诸邦_像素地图原型.html` 和 `docs/DEVELOPMENT_PLAN.md`。
+- 按“玩法 Spec → 模块详细设计 → 数据库/API 设计 → 任务拆分 → 实现 → 自动化测试 → 更新文档”推进。当前轮次只做审查、结构和计划；后续逐模块讨论实现，不一次实现全部 MVP。
+- 正式世界采用真实自然时间 1:1；支持真实春夏秋冬；4 月经济收入、10 月粮食收入的月份已确认。具体时区、季节边界、发放日/频率/金额/归属、是否新增货币、与持续产粮的关系仍为 TBD，不自行确定。
+- 自然四季与竞争赛季分开；不能以 30 天测试周期、前端演示加速或测试时钟替代正式自然年。
+- `docs/planning/DECISIONS.md` 记录已确认与 TBD，`docs/planning/TASKS.md` 维护任务及验收。模块未确定的规则保持 Draft；不依赖这些规则的工作可继续，不为所有任务增加统一审批步骤。
+- 既有 `dev-economy-v1` 是经营测试切片，不是正式平衡配置；HTML 是展示原型，不是权威游戏逻辑。原有后端测试通过不能标记新日历、四季或年度收入已验收。
+- 需求来源、设计建议、代码已实现、实际测试证据分开记录。保留输入 Spec/DDL/HTML 原文；历史交接中的“未开发/未验证”不覆盖当前代码和最新验证记录。
 
 ## 后端框架
 - 参考 `digital-cash` 的 Go 后端组织方式：Gin + GORM/MySQL，`main.go`、`config`、`settings`、`controllers`、`forms`、`responses`、`services`、`models`，YAML 环境配置，统一 JSON 响应，优雅停机。

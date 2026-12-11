@@ -1,5 +1,9 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+当前按 **Spec-Driven Development（规范驱动开发）** 推进，正在审查玩法并逐模块细化设计。已有后端是经营测试切片；世界日历、四季、4/10 月年度收入与 Vue 前端尚未实现。正式时间 1:1 和收入月份已确认，其余未确定规则保留 TBD。
+
+文档入口：[需求与 SDD 流程](docs/README.md) · [设计审查](docs/reviews/2026-12-11-spec-review.md) · [架构与目录](docs/architecture/OVERVIEW.md) · [MVP 计划](docs/DEVELOPMENT_PLAN.md) · [任务清单](docs/planning/TASKS.md) · [当前进度](docs/planning/PROGRESS.md)。
+
 Go 模块化单体，参考本机 `digital-cash` 的 **Gin + GORM/MySQL + YAML** 后端框架与目录分层。只参考工程结构；代码不依赖原项目、内部 SDK、Redis、Pulsar 或公司账号。
 
 已实现：128×128 世界、两阵营测试配置、玩家加入并原子建立首都、五资源惰性结算、建筑建造/升级、BUILD 串行队列、数据库持久化事件、指令幂等及资源流水。尚未实现前端、训练、军事、联盟、正式鉴权和运营部署。
