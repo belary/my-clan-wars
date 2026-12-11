@@ -1,0 +1,47 @@
+package config
+
+import (
+	"fmt"
+	"gopkg.in/yaml.v3"
+	"net"
+	"os"
+	"strings"
+)
+
+type Config struct {
+	Addr     string `yaml:"addr"`
+	DSN      string `yaml:"-"`
+	DevToken string `yaml:"-"`
+	Worker   bool   `yaml:"worker"`
+}
+
+func Load(path string) (Config, error) {
+	c := Config{Addr: "127.0.0.1:8081", Worker: true}
+	f, err := os.Open(path)
+	if err != nil {
+		return c, err
+	}
+	defer f.Close()
+	d := yaml.NewDecoder(f)
+	d.KnownFields(true)
+	if err = d.Decode(&c); err != nil {
+		return c, err
+	}
+	c.DSN = os.Getenv("SLG_DSN")
+	c.DevToken = os.Getenv("SLG_DEV_TOKEN")
+	if c.DSN == "" {
+		return c, fmt.Errorf("SLG_DSN is required")
+	}
+	host, _, err := net.SplitHostPort(c.Addr)
+	if err != nil {
+		return c, err
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return c, fmt.Errorf("development server requires a loopback listen address")
+	}
+	if strings.Contains(c.DSN, "\n") {
+		return c, fmt.Errorf("invalid DSN")
+	}
+	return c, nil
+}
