@@ -1,4 +1,16 @@
-.local/
+# Share the resource-field drafts and CC0 art, keeping local runtime data private.
+.local/*
+!/.local/field-draft/
+/.local/field-draft/**/*
+!/.local/field-draft/**/
+!/.local/field-draft/*.html
+!/.local/field-draft/*.js
+!/.local/field-draft/tiny-*.zip
+!/.local/field-draft/**/*.png
+!/.local/field-draft/*/License.txt
+!/.local/field-draft/*/Tilesheet.txt
+!/.local/field-draft/*/*.url
 *.exe
 .env
 coverage.out
+!/.local/field-draft/cc0/*.zip

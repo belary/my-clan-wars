@@ -1,0 +1,39 @@
+雾海诸邦 · 资源田试作 0.4
+以下各包均使用作者标注的 CC0 版本。许可 https://creativecommons.org/publicdomain/zero/1.0/
+本目录保留原始下载包和场景直接加载的 PNG。运行时不需要解压，也不依赖外部服务。
+
+Tiny Islands · Majadroid (Maik Hoffmann)
+https://majadroid.itch.io/tiny-islands-16x16-tilemap
+Tiny-Islands-by-Majadroid.zip → tilemap.png（船只、码头、原木）
+包内 INFO.txt 亦注明 CC0。
+
+Mini World Sprites · Kurt Gabriel Sotelo / octoshrimpy
+https://merchant-shade.itch.io/16x16-mini-world-sprites
+MiniWorldSprites.zip → CyanResources.png、CyanHouses.png、Rocks.png、Icons-Essentials.png
+
+村庄中心额外使用同包 Buildings/ 下的原始 PNG
+Cyan/ 目录的 CyanBarracks、CyanWorkshops、CyanMarket、CyanChapels、CyanWell、CyanKeep
+Wood/ 目录的 Resources、Workshops、Houses、Market、Keep、CaveV2
+
+世界地图额外使用同包 Buildings/Red/ 下的 RedKeep.png 和 RedHouses.png。
+
+Puny World · Kurt Gabriel Sotelo
+https://merchant-shade.itch.io/16x16-puny-world
+PUNY_WORLD_v1.zip → punyworld-overworld-tileset.png
+
+Puny Characters · Kurt Gabriel Sotelo
+https://merchant-shade.itch.io/16x16-puny-characters
+Puny-Characters.zip → Human-Worker-Cyan.png、Mage-Cyan.png
+
+Tiny Swords · Pixel Frog
+https://pixelfrog-assets.itch.io/tiny-swords
+仅下载项 “TS_old version_CC0 Licensed”，本地命名为 Tiny-Swords-Update-010-CC0.zip
+Tiny Swords (Update 010)/Factions/Knights/Buildings → House_Blue.png、Tower_Blue.png、Castle_Blue.png
+新版 Free Pack 和 Enemy Pack 未包含在此目录，不能沿用旧版 CC0 授权。
+
+SHA-256
+79EB000CFD3F64FEE8AC8307F02BB867DC8B4FD7CE5A150119C51DEDFA563F1F  MiniWorldSprites.zip
+218429E25D6D1420EB9C126D63DD3D2CA722CAC2014AC9E70F39BE6EFCEEF1C5  PUNY_WORLD_v1.zip
+861AD0BFCFF9FCD8CB6BBC8D494783203ED148186C9252943F6841EA9F3EB66B  Puny-Characters.zip
+54822337AC76011669CC57113C05A35B60DFA0118DC0667250D09CB06FE0F2F4  Tiny-Islands-by-Majadroid.zip
+E4D79BD4514BAD153CFA1CC8F4C8D8BF10ED39BF69BD98B83BDC46C03D14BB9C  Tiny-Swords-Update-010-CC0.zip
