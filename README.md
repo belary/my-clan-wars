@@ -6,7 +6,7 @@ Go 模块化单体，参考本机 `digital-cash` 的 **Gin + GORM/MySQL + YAML**
 
 ## 当前玩法设计评审
 
-先读 [V0.4 城市发展与系统架构](docs/SLG_MVP_HANDOFF_v0.4.md) 和 [Codex 评审提示词](docs/CODEX_REVIEW_PROMPT.md)。新方案采用独立游戏历法、统御力和人口驱动的城市经济。下文记录现有经营原型的运行方式，V0.4 中新增的玩法仍处于设计评审阶段。
+先读 [V0.5 世界事件与城市发展](docs/SLG_MVP_HANDOFF_v0.5.md) 和 [Codex 评审提示词](docs/CODEX_REVIEW_PROMPT.md)。第 7 节列出 10 个事件，说明民心、德望、赏赐百姓与探索雾海如何影响城市发展。下文记录现有经营原型的运行方式，V0.5 中新增的玩法仍处于设计评审阶段。
 
 ## 开发环境
 
