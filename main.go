@@ -11,10 +11,12 @@ import (
 	"my-clan-wars/controllers"
 	"my-clan-wars/services"
 	"my-clan-wars/settings"
+	"my-clan-wars/worker"
 	"net/http"
 	"os"
 	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -26,7 +28,7 @@ func main() {
 }
 func run() error {
 	configPath := flag.String("config", "env/local/config.yaml", "YAML configuration")
-	action := flag.String("action", "serve", "migrate | init | serve")
+	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker")
 	worldName := flag.String("world", "dev-world", "development world name")
 	uid := flag.String("player", "dev-player", "local player identifier")
 	playerID := flag.Int64("player-id", 0, "development token is bound to this player")
@@ -48,13 +50,24 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	if *action == "serve" || *action == "worker" || *action == "api" {
+		var version int
+		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&version); err != nil || version < 4 {
+			return fmt.Errorf("city delivery requires migration 4; run -action migrate before starting services")
+		}
+	}
 	switch *action {
-	case "migrate":
-		return settings.Migrate(ctx, pool, "migrations/000001_init.up.sql")
-	case "init":
-		world, err := game.CreateDevWorld(ctx, *worldName, 42)
+	case "migrate", "migrate-mist":
+		return settings.MigrateMist(ctx, pool, "migrations")
+	case "init", "init-mist":
+		var world int64
+		if *action == "init-mist" {
+			world, err = game.CreateMistWorld(ctx, *worldName, 42, os.DirFS("docs/design"))
+		} else {
+			world, err = game.CreateDevWorld(ctx, *worldName, 42)
+		}
 		if err != nil {
 			return err
 		}
@@ -68,7 +81,10 @@ func run() error {
 		}
 		out := map[string]string{"world_id": fmt.Sprint(world), "player_id": fmt.Sprint(player), "faction_id": fmt.Sprint(faction)}
 		return json.NewEncoder(os.Stdout).Encode(out)
-	case "serve":
+	case "worker":
+		worker.Run(ctx, game, cfg)
+		return nil
+	case "serve", "api":
 		if len(cfg.DevToken) < 24 || *playerID <= 0 {
 			return fmt.Errorf("serve requires SLG_DEV_TOKEN (at least 24 characters) and -player-id")
 		}
@@ -77,11 +93,11 @@ func run() error {
 	}
 	server := &http.Server{Addr: cfg.Addr, Handler: controllers.InitController(game, cfg.DevToken, *playerID), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	var workers sync.WaitGroup
-	if cfg.Worker {
+	if cfg.Worker && *action == "serve" {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			game.RunWorker(ctx, func(err error) { slog.Warn("event worker", "error", err) })
+			worker.Run(ctx, game, cfg)
 		}()
 	}
 	failures := make(chan error, 1)

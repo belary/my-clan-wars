@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -58,6 +59,25 @@ func InitDb(dsn string) (*gorm.DB, error) {
 
 // Migrate uses a connection-scoped lock; MySQL DDL is deliberately not treated as transactional.
 func Migrate(ctx context.Context, db *sql.DB, path string) error {
+	return applyMigration(ctx, db, path, 1)
+}
+
+// MigrateMist verifies the original DDL before upgrading both supported worlds.
+// A database may already contain v1 or v2 and live cities.
+func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
+	if err := Migrate(ctx, db, filepath.Join(dir, "000001_init.up.sql")); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000002_mist_economy.up.sql"), 2); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000003_service_relations.up.sql"), 3); err != nil {
+		return err
+	}
+	return applyMigration(ctx, db, filepath.Join(dir, "000004_city_delivery.up.sql"), 4)
+}
+
+func applyMigration(ctx context.Context, db *sql.DB, path string, version int) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
@@ -82,24 +102,26 @@ func Migrate(ctx context.Context, db *sql.DB, path string) error {
 		return err
 	}
 	var old string
-	err = conn.QueryRowContext(ctx, "SELECT sha256 FROM schema_migration WHERE version=1").Scan(&old)
+	err = conn.QueryRowContext(ctx, "SELECT sha256 FROM schema_migration WHERE version=?", version).Scan(&old)
 	if err == nil {
 		if old != digest {
-			return fmt.Errorf("migration 1 checksum mismatch")
+			return fmt.Errorf("migration %d checksum mismatch", version)
 		}
 		return nil
 	}
 	if err != sql.ErrNoRows {
 		return err
 	}
-	var count int
-	if err = conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'").Scan(&count); err != nil {
-		return err
+	if version == 1 {
+		var count int
+		if err = conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'").Scan(&count); err != nil {
+			return err
+		}
+		if count != 0 {
+			return fmt.Errorf("unversioned/nonempty database: inspect partial DDL; use a new empty test database")
+		}
 	}
-	if count != 0 {
-		return fmt.Errorf("unversioned/nonempty database: inspect partial DDL; use a new empty test database")
-	}
-	// Version 1 contains no procedures or semicolons inside literals.
+	// Each version contains no procedures or semicolons inside literals.
 	var clean strings.Builder
 	for _, line := range strings.Split(string(data), "\n") {
 		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
@@ -112,9 +134,9 @@ func Migrate(ctx context.Context, db *sql.DB, path string) error {
 			continue
 		}
 		if _, err = conn.ExecContext(ctx, stmt); err != nil {
-			return fmt.Errorf("migration 1 statement %d (DDL may be partially applied): %w", i+1, err)
+			return fmt.Errorf("migration %d statement %d (DDL may be partially applied): %w", version, i+1, err)
 		}
 	}
-	_, err = conn.ExecContext(ctx, "INSERT INTO schema_migration(version,sha256) VALUES(1,?)", digest)
+	_, err = conn.ExecContext(ctx, "INSERT INTO schema_migration(version,sha256) VALUES(?,?)", version, digest)
 	return err
 }

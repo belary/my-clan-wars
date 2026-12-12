@@ -30,6 +30,16 @@ function noise(x,y,k){
   return (hash(i,j,k)*(1-a)+hash(i+1,j,k)*a)*(1-b)+(hash(i,j+1,k)*(1-a)+hash(i+1,j+1,k)*a)*b
 }
 function makeWorld(){
+  if(online){
+    const {home,cells}=online.guide
+    places[0]=[home.x,home.y,home.village,'plain']
+    for(let y=0;y<side;y++)for(let x=0;x<side;x++)land.push({x,y,kind:'fog',h:-.65})
+    for(const {x,y,kind,village} of cells){
+      Object.assign(at(x,y),{kind,fields:kinds[kind][1],name:village,
+        home:x===home.x&&y===home.y?'plain':undefined,h:kind==='sea'?-.68:.75})
+    }
+    return
+  }
   // Shape the demonstration archipelago around the two starting villages.
   const islands=[[61,63,3.4,2.65],[59.8,64.3,1.8,1.7],[62.3,61.9,1.65,2.1],
     [55.3,61.4,2.25,2.45],[55.3,66.5,2.2,1.85],[67.1,64.2,2.15,2.4],
@@ -73,6 +83,7 @@ function makeWorld(){
   }
 }
 function known(p){
+  if(online)return p.kind!=='fog'
   const [x,y]=here()
   return clearSea||Math.hypot((p.x-x)/7.9,(p.y-y)/4.25)<1+(hash(p.x,p.y,8)-.5)*.21
 }
@@ -395,7 +406,7 @@ function inspectLand(){
   $('inspectTitle').textContent=(p.name||kinds[p.kind][0])+'　'+point
   $('landText').textContent=p.kind==='fog'?'海雾遮住了这片区域，地形和归属未知。':
     p.name?'其他领主的村庄 · '+kinds[p.kind][0]:p.kind==='sea'?'雾海水域，无法建立村庄。':
-    p.kind==='peak'?'山势陡峭，无法建立村庄。':'无主地块 · 可建村 · 共 18 块资源田'
+    p.kind==='peak'?'山势陡峭，无法建立村庄。':online?'无主地块 · 共 18 块资源田':'无主地块 · 可建村 · 共 18 块资源田'
   renderCounts($('inspectFields'),p,true)
   $('inspectFields').hidden=!p.fields
   const {w,h,l,t}=viewBox(),x=p.x*unit+16-l,y=p.y*unit+16-t

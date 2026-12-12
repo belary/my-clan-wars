@@ -194,6 +194,19 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   #chartTools{gap:4px;font-size:12px}
   #landInfo .prices{gap:5px}
 }
+#connect{width:min(392px,94vw);padding:0;background:#fff0c7;border:3px solid #4f392b;color:#553a27;border-radius:7px}
+#connect::backdrop{background:#0b2836dd}
+#connect header{padding:16px 22px;color:#ffefbf}
+#connect form{display:grid;gap:14px;padding:22px}
+#connect label{font-size:14px;font-weight:bold}
+#connect input{display:block;width:100%;margin-top:5px;border:2px solid #d2ad78;border-radius:4px;font:inherit;padding:9px;background:#fffaf0;color:#493220}
+#connect button{background:#24705b;color:#fff7cf;padding:12px;border-radius:4px;font-weight:bold}
+#connect small{font-size:13px;color:#785533}
+#connect .low{color:#ad341e}
+#activeTown,#landName,#townNames span{display:block;max-width:10em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#liveStatus{color:#256753;font-weight:bold}
+.chart #liveStatus{display:none}
+#notice{background:#ffe4b8;color:#913e20;text-align:center;padding:8px;font-size:14px}
 </style>
 <main>
 <header>
@@ -217,8 +230,10 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
     <button type="button" id="findHome">我的村庄</button>
     <button type="button" id="unveil" aria-pressed="false" title="只在原型中临时移除海雾">全图预览</button>
   </form>
+  <span id="liveStatus" hidden></span>
   <div class="group" id="trialControls"><small>试玩 · 60 倍速</small><button id="mature" aria-pressed="false">繁荣预览</button><button id="reset">重置</button></div>
 </div>
+<div id="notice" role="status" hidden></div>
 <div id="viewport"><div id="scene"><canvas id="map" width="480" height="252" aria-label="白桦堡和十八块资源田"></canvas>
   <button id="enterVillage" title="进入村庄中心" aria-label="进入村庄中心"></button>
 </div></div>
@@ -257,6 +272,18 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <nav id="categories"></nav>
   <div id="options"></div>
 </dialog>
+<dialog id="connect" aria-labelledby="welcome">
+  <header id="welcome"><b>雾海诸邦 · 本地试玩</b></header>
+  <form id="login" autocomplete="off">
+    <label>世界编号<input id="worldID" required pattern="[1-9][0-9]*" inputmode="numeric"></label>
+    <label id="identityLabel"><span id="identityText">阵营编号</span><input id="identity" required pattern="[1-9][0-9]*" inputmode="numeric"></label>
+    <label id="placeLabel">村庄名称<input id="placeName" value="白桦堡" maxlength="16" required></label>
+    <label>开发令牌<input type="password" id="token" required minlength="24" autocomplete="off"></label>
+    <small id="loginHint">使用新世界的编号与阵营。已有村庄会直接返回，进度保存在本机 MySQL。</small>
+    <button id="enter">建立或进入村庄</button>
+  </form>
+</dialog>
+<script src="online.js"></script>
 <script src="world.js"></script>
 <script src="village.js"></script>
 <script src="island.js"></script>

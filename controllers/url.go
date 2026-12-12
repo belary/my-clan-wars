@@ -21,6 +21,7 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 	gin.EnableJsonDecoderDisallowUnknownFields()
 	r := gin.New()
 	r.Use(gin.Recovery())
+	mountPlay(r)
 	r.GET("/healthCheck", func(c *gin.Context) {
 		if err := s.DB.PingContext(c.Request.Context()); err != nil {
 			responses.Fail(c, 503, "database unavailable")
@@ -40,7 +41,9 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 	})
 	g.POST("/worlds/:world/join", ctl.Join)
 	g.GET("/worlds/:world/cities/:city", ctl.City)
+	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
+	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
 	return r
 }
 func id(c *gin.Context, name string) (int64, bool) {
@@ -65,7 +68,7 @@ func respond(c *gin.Context, result any, err error) {
 	case errors.Is(err, services.ErrForbidden):
 		status = 403
 		message = err.Error()
-	case errors.Is(err, services.ErrUnavailable), errors.Is(err, services.ErrConflict), errors.Is(err, services.ErrTime), errors.Is(err, services.ErrPending), errors.Is(err, services.ErrFunds):
+	case errors.Is(err, services.ErrNameTaken), errors.Is(err, services.ErrUnavailable), errors.Is(err, services.ErrConflict), errors.Is(err, services.ErrTime), errors.Is(err, services.ErrPending), errors.Is(err, services.ErrFunds), errors.Is(err, services.ErrSite), errors.Is(err, services.ErrPrerequisite), errors.Is(err, services.ErrCrop):
 		status = 409
 		message = err.Error()
 	case errors.Is(err, services.ErrBlocked), errors.Is(err, services.ErrBacklog):
@@ -88,7 +91,11 @@ func (ctl Controller) Join(c *gin.Context) {
 		responses.Fail(c, 400, "invalid join payload")
 		return
 	}
-	out, err := ctl.Game.Join(c.Request.Context(), w, ctl.PlayerID, f.FactionID, f.Name)
+	join := ctl.Game.Join
+	if f.MistOnly {
+		join = ctl.Game.JoinMist
+	}
+	out, err := join(c.Request.Context(), w, ctl.PlayerID, f.FactionID, f.Name)
 	respond(c, out, err)
 }
 func (ctl Controller) City(c *gin.Context) {
@@ -103,6 +110,24 @@ func (ctl Controller) City(c *gin.Context) {
 	out, err := ctl.Game.City(c.Request.Context(), w, ctl.PlayerID, city)
 	respond(c, out, err)
 }
+func (ctl Controller) Build(c *gin.Context) {
+	w, ok := id(c, "world")
+	if !ok {
+		return
+	}
+	city, ok := id(c, "city")
+	if !ok {
+		return
+	}
+	var f forms.BuildForm
+	if c.ShouldBindJSON(&f) != nil {
+		responses.Fail(c, 400, "invalid building payload")
+		return
+	}
+	out, err := ctl.Game.Build(c.Request.Context(), w, ctl.PlayerID, city, services.SiteCommand{Slot: f.Slot, Code: f.Code, TargetLevel: f.TargetLevel}, f.RequestID)
+	respond(c, out, err)
+}
+
 func (ctl Controller) Upgrade(c *gin.Context) {
 	w, ok := id(c, "world")
 	if !ok {

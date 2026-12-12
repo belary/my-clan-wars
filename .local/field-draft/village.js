@@ -58,6 +58,7 @@ function villageView(v){
   return {plots,main:plots[mainPlot]}
 }
 function capacity(v,i,showMax=false){
+  if(online)return online.caps[i===3?1:0]
   const key=i===3?'granary':'warehouse'
   return (showMax?maturePlots:v.plots).reduce((n,p)=>n+(p?.key===key?400*(p.level+1):0),0)
 }
@@ -115,6 +116,7 @@ function villageRoads(){
   tile('world',8,31,235,169)
 }
 function drawWall(level){
+  level=artStage(level)
   const path=[[240,231],[148,231],[76,164],[76,81],[142,16],[373,16],[438,81],[438,164],[366,231],[274,231]]
   for(let i=1;i<path.length;i++){
     const [a,b]=path[i-1],[x,y]=path[i],n=Math.ceil(Math.hypot(x-a,y-b))
@@ -146,6 +148,7 @@ function drawWall(level){
   }
 }
 function plotArt(key,level,x,y,frame=0){
+  level=artStage(level)
   const size=18+level*3
   const house=(set,col,row)=>tile(set,col,row,x,y-4,size)
   oval(x,y+5,16,5,'#729341')
@@ -281,7 +284,8 @@ function openList(){
         if(category!==index)continue
         const option=document.createElement('button')
         option.disabled=conflict(key)
-        option.innerHTML='<canvas width="48" height="42"></canvas><div><b>'+name+'</b><small>'+description+'</small></div><em>'+(option.disabled?'已建造':'选择 ›')+'</em>'
+        const need=online?missingRequirement(key,0):''
+        option.innerHTML='<canvas width="48" height="42"></canvas><div><b>'+name+'</b><small>'+description+'</small></div><em>'+(option.disabled?'已建造':need||'选择 ›')+'</em>'
         ctx=option.firstChild.getContext('2d')
         plotArt(key,1,24,27)
         option.onclick=()=>{
@@ -332,6 +336,7 @@ function showVillage(now){
   $('title').textContent=key?buildings[key][0]+(level?' · '+level+' 级':''):'空地'
   $('detail').textContent=town.plot===wallPlot||town.plot===rallyPlot?'专用位置':'第 '+(town.plot+1)+' 号地'
   $('income').textContent=key?buildings[key][1]:'选择建筑'
+  if(online)return livePanel(now)
   $('costLabel').textContent=max?'已达试玩上限':!key?'尚未选择':level?'升级消耗':'建造消耗'
   document.querySelector('.prices').style.display=!key||max?'none':'flex'
   amounts.forEach((n,i)=>{

@@ -2,15 +2,14 @@ package services
 
 import (
 	"context"
-	"crypto/rand"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"github.com/go-sql-driver/mysql"
+	"my-clan-wars/internal/testdb"
+
 	"my-clan-wars/models"
 	"my-clan-wars/settings"
-	"net"
+
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,46 +30,22 @@ var testContext = context.Background()
 
 func setup(t *testing.T) *fixture {
 	t.Helper()
-	dsn := os.Getenv("SLG_TEST_DSN")
-	if dsn == "" {
-		t.Skip("SLG_TEST_DSN unset: real MySQL integration test skipped")
-	}
-	cfg, err := mysql.ParseDSN(dsn)
-	if err != nil {
+	f := setupBaseline(t)
+	if err := settings.MigrateMist(testContext, f.s.DB, "../migrations"); err != nil {
 		t.Fatal(err)
 	}
-	host, _, err := net.SplitHostPort(cfg.Addr)
-	if err != nil || net.ParseIP(host) == nil || !net.ParseIP(host).IsLoopback() || cfg.DBName != "" {
-		t.Fatal("SLG_TEST_DSN must target loopback TCP with no database; tests create isolated slg_test_* databases")
-	}
-	admin, err := settings.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { admin.Close() })
-	var random [8]byte
-	if _, err = rand.Read(random[:]); err != nil {
-		t.Fatal(err)
-	}
-	database := fmt.Sprintf("slg_test_%x", random)
-	if _, err = admin.Exec("CREATE DATABASE " + database + " CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci"); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if _, err := admin.Exec("DROP DATABASE " + database); err != nil {
-			t.Error(err)
-		}
-	})
-	cfg.DBName = database
-	gdb, err := settings.InitDb(cfg.FormatDSN())
-	if err != nil {
-		t.Fatal(err)
-	}
+	return f
+}
+
+// Only the migration tests need to start with the historical v1 schema.
+func setupBaseline(t *testing.T) *fixture {
+	t.Helper()
+	gdb := testdb.Open(t)
 	s, err := New(gdb)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { s.DB.Close() })
+
 	if err = settings.Migrate(testContext, s.DB, "../migrations/000001_init.up.sql"); err != nil {
 		t.Fatal(err)
 	}
@@ -135,8 +110,8 @@ func exec(t *testing.T, db *sql.DB, query string, args ...any) {
 	}
 }
 
-func TestMySQLSchema(t *testing.T) {
-	f := setup(t)
+func TestMySQLBaselineSchema(t *testing.T) {
+	f := setupBaseline(t)
 	db := f.s.DB
 	var zone, mode string
 	if err := db.QueryRow("SELECT @@session.time_zone,@@session.sql_mode").Scan(&zone, &mode); err != nil {

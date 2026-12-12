@@ -1,8 +1,14 @@
 # 雾海诸邦：SLG 经营闭环原型
 
-Go 模块化单体，参考本机 `digital-cash` 的 **Gin + GORM/MySQL + YAML** 后端框架与目录分层。只参考工程结构；代码不依赖原项目、内部 SDK、Redis、Pulsar 或公司账号。
+Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合并运行或分别启动。默认由 Worker 扫描 MySQL，配置 Pulsar 后支持延迟投递。
 
-已实现：128×128 世界、两阵营测试配置、玩家加入并原子建立首都、五资源惰性结算、建筑建造/升级、BUILD 串行队列、数据库持久化事件、指令幂等及资源流水。尚未实现前端、训练、军事、联盟、正式鉴权和运营部署。
+当前可试玩 [四资源经营与建造](docs/MIST_ECONOMY.md)。在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
+
+两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟、正式登录与部署暂未开放。
+
+[系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/CITY_DELIVERY.md#启动与升级)
+
+已有开发库请先停止旧版服务，再执行版本 4 迁移。
 
 ## 当前玩法设计评审
 
@@ -12,9 +18,9 @@ Go 模块化单体，参考本机 `digital-cash` 的 **Gin + GORM/MySQL + YAML**
 
 本轮验证使用 Windows、Go 1.25.12；用户开发库为 MySQL 8.4.11，独立便携测试实例为 MySQL 8.4.7。`go.mod` 固定依赖版本。运行命令时工作目录为仓库根目录。
 
-### 当前已接入的开发库
+### 旧版五资源 API 的开发库用法
 
-`127.0.0.1:3308/my_clan_wars`，账号 `root`。连接信息保存在 Git 忽略的 `.local/env.ps1`，开发 token 自动生成并保存在 `.local/dev-token.txt`；密码不写进仓库配置或文档。
+`127.0.0.1:3308/my_clan_wars`，账号 `root`。以下手工配置适用于旧版接口，四资源启动脚本无需 `.local/env.ps1`。
 
 新克隆仓库时，先创建 `.local` 目录，将 `env/local/env.example.ps1` 复制为 `.local/env.ps1`，填写本机数据库密码，并确保 `my_clan_wars` 空库已创建，再执行下列命令。
 
@@ -22,10 +28,10 @@ Go 模块化单体，参考本机 `digital-cash` 的 **Gin + GORM/MySQL + YAML**
 . .\.local\env.ps1
 go run . -action migrate
 go run . -action init
-go run . -action serve -player-id 1
+go run . -action serve -player-id <init 输出的玩家编号>
 ```
 
-该数据库已执行迁移并初始化开发世界；`world_id=1`、`player_id=1`、`faction_id=1`、`city_id=1`。伐木场已通过建造和进程重启恢复验证，当前为 1 级。上面的 migrate/init 命令可以重复执行。每次打开新终端先加载 `.local/env.ps1`，再调用后文 API，即可使用同一个开发 token。
+世界、阵营、玩家和城市编号以当前数据库的实际响应为准。下文旧版 API 的编号仅为示例。`migrate` 和 `migrate-mist` 都会校验已有版本并迁移到最新结构。`init` 和 `init-mist` 分别初始化五资源和四资源世界。
 
 在这个 MySQL 实例上运行隔离的集成测试（不会清空 `my_clan_wars`）：
 
@@ -113,21 +119,22 @@ go build ./...
 | `main.go`, `config/`, `env/local/` | 启动、配置、优雅停机 |
 | `controllers/`, `forms/`, `responses/` | Gin 路由、身份及输入、统一响应 |
 | `services/` | 世界、经营指令、调度与业务事务 |
+| `worker/` | Pulsar 延迟投递、消息确认、补偿扫描 |
 | `models/` | 数据结构、资源纯计算及事务内余额/流水 SQL |
 | `settings/` | GORM/MySQL 连接、固定会话参数、版本迁移 |
-| `migrations/` | 保留原始 DDL 的第一版迁移 |
+| `migrations/` | 原始 DDL、四资源扩展、移除外键、城市队列和可靠投递 |
 | `scripts/` | Windows 本地数据库与检查脚本 |
 
-GORM 初始化 MySQL 及连接池；经营事务使用这个池的 `database/sql` 显式 SQL，便于核对 `FOR UPDATE` 与原子边界。未使用 AutoMigrate。所有世界指令和事件先锁世界行；事件每个独立事务，按 `(due_at, priority, id)` 执行；命令最多同步补算 64 个事件，积压或队头退避返回可重试错误。成功命令与事件推进逻辑水位，同秒事件优先于新命令。查询采用 MySQL 一致性只读事务。
+GORM 初始化 MySQL 及连接池；经营事务使用这个池的 `database/sql` 显式 SQL，便于核对 `FOR UPDATE` 与原子边界。未使用 AutoMigrate。四资源城市操作先共享锁定世界，再独占城市和库存。旧规则与建城保留世界排他锁。每条队列按 `(due_at, priority, id)` 独立推进。每事件一个事务，命令最多同步补算 64 个事件，积压或队头退避返回可重试错误。成功命令与事件推进逻辑水位，同秒事件优先于新命令。查询采用 MySQL 一致性只读事务。
 
 余额、资源流水、订单、完成事件及幂等响应在一个事务提交。资源生产按每次产率变化的逻辑时间分段；巨大理论产量通过安全比较封顶，保留微单位小数。生产溢出部分不记流水。当前只缓存成功命令；稳定拒绝和临时错误均不写幂等结果，允许修正或稍后重试。
 
-事件失败先回滚业务，再单独取得世界锁记录重试元数据。退避 1 秒，连续 3 次业务处理失败后标记 `status=2`，阻塞该世界后续逻辑；不通过 `retry_after` 或 `SKIP LOCKED` 跳过队头。排查后如需修复，在停写的本地测试库中检查订单与配置，锁世界行后重置队头状态及退避，再启动 Worker；本轮不提供自动跳过/删除事件功能。
+事件失败先回滚业务，再单独取得世界锁记录重试元数据。退避 1 秒，连续 3 次业务处理失败后标记 `status=2`，阻塞所属队列。结算时不通过 `retry_after` 或 `SKIP LOCKED` 跳过队头。排查后如需修复，在停写的本地测试库中检查订单与配置，锁世界行后重置队头状态及退避，再启动 Worker；本轮不提供自动跳过/删除事件功能。
 
 维护暂停（世界 status=2）停止命令和 Worker，墙钟继续；恢复运行后补算。`end_at` 到达拒绝新命令，运行状态世界中已经创建的建筑事件仍补算；手动将世界标记结束（status=3）则 Worker 停止。这里只定义经营切片行为，完整赛季政策待后续确认。
 
 ## 测试数值与后续范围
 
-测试规则 `dev-economy-v1` 发布后不修改；当前初始化只支持这套规则。两个阵营、8 类建筑、最高 3 级；首都城堡 1 级，其他建筑 0 级，初始每项资源 200、容量 1000。生产建筑第 N 级产率为 `N*10000` 微单位/秒，建造用时 `N*5` 秒。仓库/粮仓容量为 `1000+N*500`，成本在 `SeedDev` 中明确生成。世界倍率只接受 1.00；地形为按种子生成的占位规则，资源加成为空。
+旧测试规则 `dev-economy-v1` 发布后不修改，使用 `init` 创建。两个阵营、8 类建筑、最高 3 级；首都城堡 1 级，其他建筑 0 级，初始每项资源 200、容量 1000。生产建筑第 N 级产率为 `N*10000` 微单位/秒，建造用时 `N*5` 秒。仓库/粮仓容量为 `1000+N*500`，成本在 `SeedDev` 中明确生成。世界倍率只接受 1.00；地形为按种子生成的占位规则，资源加成为空。
 
 分阶段计划见 [DEVELOPMENT_PLAN.md](docs/DEVELOPMENT_PLAN.md)，本轮实测记录见 [VALIDATION.md](docs/VALIDATION.md)。不把测试数值当作正式玩法平衡，不扩展军事、联盟或外部服务。

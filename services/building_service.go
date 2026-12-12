@@ -88,7 +88,134 @@ func applyEffects(r models.Resources, raw []byte) (models.Resources, error) {
 	return r, nil
 }
 
+type buildPlan struct {
+	buildingID int64
+	level      int
+	cost       []byte
+	start      time.Time
+	seconds    int64
+	pay        func(int64) error
+}
+
+func prepareLegacy(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldID, cityID, buildingID, faction int64) (buildPlan, error) {
+	var level, max int
+	var buildingType int64
+	var cfgFaction sql.NullInt64
+	var requirements []byte
+	err := tx.QueryRowContext(ctx, `SELECT cb.level,b.max_level,b.id,b.faction_id,b.requirements FROM city_building cb JOIN cfg_building b ON b.id=cb.building_type_id WHERE cb.id=? AND cb.city_id=? AND b.ruleset_id=?`, buildingID, cityID, w.Ruleset).Scan(&level, &max, &buildingType, &cfgFaction, &requirements)
+	if errors.Is(err, sql.ErrNoRows) {
+		return buildPlan{}, ErrInvalid
+	}
+	if err != nil {
+		return buildPlan{}, err
+	}
+	if level >= max || (cfgFaction.Valid && cfgFaction.Int64 != faction) {
+		return buildPlan{}, ErrInvalid
+	}
+	var pending int
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM game_order WHERE building_id=? AND status=0", buildingID).Scan(&pending); err != nil {
+		return buildPlan{}, err
+	}
+	if pending > 0 {
+		return buildPlan{}, ErrPending
+	}
+	var req map[string]int
+	if err = decode(requirements, &req); err != nil {
+		return buildPlan{}, err
+	}
+	for code, needed := range req {
+		if needed < 1 {
+			return buildPlan{}, fmt.Errorf("invalid prerequisite")
+		}
+		var actual int
+		err = tx.QueryRowContext(ctx, `SELECT cb.level FROM city_building cb JOIN cfg_building b ON b.id=cb.building_type_id WHERE cb.city_id=? AND b.code=? AND b.ruleset_id=?`, cityID, code, w.Ruleset).Scan(&actual)
+		if errors.Is(err, sql.ErrNoRows) {
+			return buildPlan{}, ErrInvalid
+		}
+		if err != nil {
+			return buildPlan{}, err
+		}
+		if actual < needed {
+			return buildPlan{}, ErrInvalid
+		}
+	}
+	var costRaw, effects []byte
+	var seconds int64
+	if err = tx.QueryRowContext(ctx, "SELECT cost,duration_seconds,effects FROM cfg_building_level WHERE building_type_id=? AND level=?", buildingType, level+1).Scan(&costRaw, &seconds, &effects); err != nil {
+		return buildPlan{}, err
+	}
+	cost, err := costConfig(costRaw)
+	if err != nil {
+		return buildPlan{}, err
+	}
+	if seconds <= 0 {
+		return buildPlan{}, ErrInvalid
+	}
+	r, err := models.LoadResources(ctx, tx, cityID)
+	if err != nil {
+		return buildPlan{}, err
+	}
+	settled, err := r.At(now)
+	if err != nil {
+		return buildPlan{}, err
+	}
+	if _, err = applyEffects(settled, effects); err != nil {
+		return buildPlan{}, err
+	}
+	balances, costs := settled.Balance.Array(), cost.Array()
+	for i := range balances {
+		if balances[i] < costs[i] {
+			return buildPlan{}, ErrFunds
+		}
+		balances[i] -= costs[i]
+	}
+	var tail sql.NullTime
+	if err = tx.QueryRowContext(ctx, "SELECT MAX(finish_at) FROM game_order WHERE city_id=? AND queue_type=1 AND status=0", cityID).Scan(&tail); err != nil {
+		return buildPlan{}, err
+	}
+	start := now
+	if tail.Valid && tail.Time.After(start) {
+		start = tail.Time
+	}
+
+	return buildPlan{buildingID, level, costRaw, start, seconds, func(commandID int64) error {
+		if err = models.Ledger(ctx, tx, worldID, cityID, 1, commandID, 1, 1, r.Balance, settled.Balance, now); err != nil {
+			return err
+		}
+		after := settled
+		after.Balance = models.ValuesFrom(balances)
+		if err = models.Ledger(ctx, tx, worldID, cityID, 1, commandID, 2, 2, settled.Balance, after.Balance, now); err != nil {
+			return err
+		}
+		if err = models.SaveResources(ctx, tx, cityID, after); err != nil {
+			return err
+		}
+		return nil
+	}}, nil
+}
+
 func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, buildingID int64, requestID string) (models.Order, error) {
+	raw, _ := json.Marshal(struct {
+		Type                  string
+		World, City, Building int64
+	}{"upgrade", worldID, cityID, buildingID})
+
+	return s.submitBuild(ctx, worldID, playerID, cityID, buildingID, requestID, raw, nil)
+}
+
+func (s *GameService) Build(ctx context.Context, worldID, playerID, cityID int64, site SiteCommand, requestID string) (models.Order, error) {
+	raw, err := json.Marshal(struct {
+		Type        string
+		World, City int64
+		Site        SiteCommand
+	}{"build", worldID, cityID, site})
+	if err != nil {
+		return models.Order{}, err
+	}
+	return s.submitBuild(ctx, worldID, playerID, cityID, 0, requestID, raw, &site)
+}
+
+func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID, legacyID int64, requestID string, raw []byte, site *SiteCommand) (models.Order, error) {
 	var out models.Order
 	if len(requestID) < 1 || len(requestID) > 64 || strings.TrimSpace(requestID) != requestID {
 		return out, ErrInvalid
@@ -98,10 +225,6 @@ func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, bu
 			return out, ErrInvalid
 		}
 	}
-	raw, _ := json.Marshal(struct {
-		Type                  string
-		World, City, Building int64
-	}{"upgrade", worldID, cityID, buildingID})
 	digest := sha256.Sum256(raw)
 	hash := hex.EncodeToString(digest[:])
 	replay := func(tx *sql.Tx) (bool, error) {
@@ -111,7 +234,7 @@ func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, bu
 		}
 		var old string
 		var result []byte
-		err = tx.QueryRowContext(ctx, "SELECT payload_hash,result FROM command_request WHERE world_player_id=? AND request_id=?", wp, requestID).Scan(&old, &result)
+		err = tx.QueryRowContext(ctx, "SELECT payload_hash,result FROM command_request WHERE world_id=? AND world_player_id=? AND request_id=?", worldID, wp, requestID).Scan(&old, &result)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
@@ -123,90 +246,32 @@ func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, bu
 		}
 		return true, json.Unmarshal(result, &out)
 	}
-	err := s.mutate(ctx, worldID, replay, func(tx *sql.Tx, w world, now time.Time) error {
+	var scope int64
+	if site != nil {
+		if cityID <= 0 {
+			return out, ErrInvalid
+		}
+		scope = cityID
+	}
+	err := s.mutate(ctx, worldID, scope, replay, func(tx *sql.Tx, w world, now time.Time) error {
 		wp, faction, err := authorize(ctx, tx, worldID, playerID, cityID)
 		if err != nil {
 			return err
 		}
-		var level, max int
-		var buildingType int64
-		var cfgFaction sql.NullInt64
-		var requirements []byte
-		err = tx.QueryRowContext(ctx, `SELECT cb.level,b.max_level,b.id,b.faction_id,b.requirements FROM city_building cb JOIN cfg_building b ON b.id=cb.building_type_id WHERE cb.id=? AND cb.city_id=? AND b.ruleset_id=?`, buildingID, cityID, w.Ruleset).Scan(&level, &max, &buildingType, &cfgFaction, &requirements)
-		if errors.Is(err, sql.ErrNoRows) {
+
+		var plan buildPlan
+		switch {
+		case w.Code == MistRuleset && site != nil:
+			plan, err = prepareMist(ctx, tx, w, now, worldID, cityID, faction, *site)
+		case w.Code == "dev-economy-v1" && site == nil:
+			plan, err = prepareLegacy(ctx, tx, w, now, worldID, cityID, legacyID, faction)
+		default:
 			return ErrInvalid
 		}
 		if err != nil {
 			return err
 		}
-		if level >= max || (cfgFaction.Valid && cfgFaction.Int64 != faction) {
-			return ErrInvalid
-		}
-		var pending int
-		if err = tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM game_order WHERE building_id=? AND status=0", buildingID).Scan(&pending); err != nil {
-			return err
-		}
-		if pending > 0 {
-			return ErrPending
-		}
-		var req map[string]int
-		if err = decode(requirements, &req); err != nil {
-			return err
-		}
-		for code, needed := range req {
-			if needed < 1 {
-				return fmt.Errorf("invalid prerequisite")
-			}
-			var actual int
-			err = tx.QueryRowContext(ctx, `SELECT cb.level FROM city_building cb JOIN cfg_building b ON b.id=cb.building_type_id WHERE cb.city_id=? AND b.code=? AND b.ruleset_id=?`, cityID, code, w.Ruleset).Scan(&actual)
-			if errors.Is(err, sql.ErrNoRows) {
-				return ErrInvalid
-			}
-			if err != nil {
-				return err
-			}
-			if actual < needed {
-				return ErrInvalid
-			}
-		}
-		var costRaw, effects []byte
-		var seconds int64
-		if err = tx.QueryRowContext(ctx, "SELECT cost,duration_seconds,effects FROM cfg_building_level WHERE building_type_id=? AND level=?", buildingType, level+1).Scan(&costRaw, &seconds, &effects); err != nil {
-			return err
-		}
-		cost, err := costConfig(costRaw)
-		if err != nil {
-			return err
-		}
-		if seconds <= 0 {
-			return ErrInvalid
-		}
-		r, err := models.LoadResources(ctx, tx, cityID)
-		if err != nil {
-			return err
-		}
-		settled, err := r.At(now)
-		if err != nil {
-			return err
-		}
-		if _, err = applyEffects(settled, effects); err != nil {
-			return err
-		}
-		balances, costs := settled.Balance.Array(), cost.Array()
-		for i := range balances {
-			if balances[i] < costs[i] {
-				return ErrFunds
-			}
-			balances[i] -= costs[i]
-		}
-		var tail sql.NullTime
-		if err = tx.QueryRowContext(ctx, "SELECT MAX(finish_at) FROM game_order WHERE city_id=? AND queue_type=1 AND status=0", cityID).Scan(&tail); err != nil {
-			return err
-		}
-		start := now
-		if tail.Valid && tail.Time.After(start) {
-			start = tail.Time
-		}
+		buildingID, level, costRaw, start, seconds := plan.buildingID, plan.level, plan.cost, plan.start, plan.seconds
 		finish := start.Add(time.Duration(seconds) * time.Second)
 		if finish.Year() > 9999 {
 			return ErrInvalid
@@ -231,18 +296,15 @@ func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, bu
 		if err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,event_type,subject_type,subject_id,due_at,priority) VALUES(?,1,1,?,?,10)`, worldID, orderID, finish); err != nil {
+		if scope != 0 {
+			_, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,city_id,event_type,subject_type,subject_id,due_at,priority,publish_after) VALUES(?,?,1,1,?,?,10,UTC_TIMESTAMP(3))`, worldID, scope, orderID, finish)
+		} else {
+			_, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,event_type,subject_type,subject_id,due_at,priority) VALUES(?,1,1,?,?,10)`, worldID, orderID, finish)
+		}
+		if err != nil {
 			return err
 		}
-		if err = models.Ledger(ctx, tx, worldID, cityID, 1, commandID, 1, 1, r.Balance, settled.Balance, now); err != nil {
-			return err
-		}
-		after := settled
-		after.Balance = models.ValuesFrom(balances)
-		if err = models.Ledger(ctx, tx, worldID, cityID, 1, commandID, 2, 2, settled.Balance, after.Balance, now); err != nil {
-			return err
-		}
-		if err = models.SaveResources(ctx, tx, cityID, after); err != nil {
+		if err = plan.pay(commandID); err != nil {
 			return err
 		}
 		out = models.Order{ID: orderID, BuildingID: buildingID, TargetLevel: level + 1, StartAt: start, FinishAt: finish}

@@ -6,7 +6,7 @@
 
 - [逐级数值表](economy-levels-v0.1.csv) 记录 375 行增量成本、累计人口、新增人口、效果和最低仓容。筛选名称和目标等级即可查单次订单。
 - [建造时间表](economy-times-v0.1.csv) 对应相同的 375 行，横向按开工时的主楼等级查秒数。两张表用“原型标识 + 目标等级”关联。资源田暂用 wood、clay、iron、crop 对应交互稿的类型 0、1、2、3。
-- [当前交互稿](../../.local/field-draft/island.html) 仍使用旧的三档演示数值。本文及 CSV 是设计资料，未接入运行时。旧世界、已有存档和 `dev-economy-v1` 保持原状。
+- 直接打开[离线交互稿](../../.local/field-draft/island.html) 使用三档演示数值。[联网试玩](../MIST_ECONOMY.md) 通过 `init-mist` 导入两张 CSV，按 1 倍速运行。旧世界与 `dev-economy-v1` 的玩法不变。
 
 ## 1. 采用哪些规则
 

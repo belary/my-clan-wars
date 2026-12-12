@@ -89,6 +89,10 @@ func (s *GameService) CreateDevWorld(ctx context.Context, name string, seed int6
 	if err != nil {
 		return 0, err
 	}
+	return s.createWorld(ctx, name, seed, ruleset, false)
+}
+
+func (s *GameService) createWorld(ctx context.Context, name string, seed, ruleset int64, mist bool) (int64, error) {
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return 0, err
@@ -108,6 +112,13 @@ func (s *GameService) CreateDevWorld(ctx context.Context, name string, seed int6
 	}
 	defer tx.Rollback()
 	var id int64
+	var code string
+	if err = tx.QueryRowContext(ctx, "SELECT code FROM cfg_ruleset WHERE id=? AND status=1 FOR SHARE", ruleset).Scan(&code); err != nil {
+		return 0, err
+	}
+	if (mist && code != MistRuleset) || (!mist && code != "dev-economy-v1") {
+		return 0, ErrInvalid
+	}
 	var existingSeed int64
 	err = tx.QueryRowContext(ctx, "SELECT id,map_seed FROM game_world WHERE name=? AND ruleset_id=? ORDER BY id LIMIT 1", name, ruleset).Scan(&id, &existingSeed)
 	if err == nil {
@@ -132,6 +143,12 @@ func (s *GameService) CreateDevWorld(ctx context.Context, name string, seed int6
 		var slots []string
 		var args []any
 		for x := 0; x < 128; x++ {
+			if mist {
+				terrain, found, bonus := mistTile(seed, x, y)
+				slots = append(slots, "(?,?,?,?,?,?)")
+				args = append(args, id, x, y, terrain, found, bonus)
+				continue
+			}
 			// Placeholder terrain; seed, x and y determine a stable unsigned hash.
 			hash := uint64(seed) ^ uint64(x)*73856093 ^ uint64(y)*19349663
 			terrain := 1 + hash%6

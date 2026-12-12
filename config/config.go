@@ -9,10 +9,13 @@ import (
 )
 
 type Config struct {
-	Addr     string `yaml:"addr"`
-	DSN      string `yaml:"-"`
-	DevToken string `yaml:"-"`
-	Worker   bool   `yaml:"worker"`
+	Addr        string `yaml:"addr"`
+	DSN         string `yaml:"-"`
+	DevToken    string `yaml:"-"`
+	Worker      bool   `yaml:"worker"`
+	PulsarToken string `yaml:"-"`
+	PulsarURL   string `yaml:"-"`
+	PulsarTopic string `yaml:"-"`
 }
 
 func Load(path string) (Config, error) {
@@ -29,6 +32,12 @@ func Load(path string) (Config, error) {
 	}
 	c.DSN = os.Getenv("SLG_DSN")
 	c.DevToken = os.Getenv("SLG_DEV_TOKEN")
+	c.PulsarToken = os.Getenv("SLG_PULSAR_TOKEN")
+	c.PulsarURL = os.Getenv("SLG_PULSAR_URL")
+	c.PulsarTopic = os.Getenv("SLG_PULSAR_TOPIC")
+	if c.PulsarTopic == "" {
+		c.PulsarTopic = "persistent://public/default/mist-city-event-v1"
+	}
 	if c.DSN == "" {
 		return c, fmt.Errorf("SLG_DSN is required")
 	}

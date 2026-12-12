@@ -179,7 +179,11 @@ function landscape(inside=false) {
     rect(x,y,3,1,'#fffada');rect(x+3,y+1,2,1,'#fffada');rect(x+5,y,3,1,'#fffada')
   }
 }
+function artStage(level){
+  return online&&level>0?(level<5?1:level<10?2:3):level
+}
 function field(type,x,y,level){
+  level=artStage(level)
   oval(x,y+4,19,8,'#86ac50')
   if(type===0){
     pine(x-12,y+6,18)
@@ -268,7 +272,7 @@ function paint(frame){
   ctx=map
   ctx.drawImage(inVillage?villageTerrain:terrain,0,0)
   const lv=levels()
-  if(!inVillage)center(villageView(town).main.level*3-3,frame)
+  if(!inVillage)center(artStage(villageView(town).main.level)*3-3,frame)
   oval(36,202,17,3,'#20758c')
   tile('islands',0,9,37,187+[0,0,1,1,0,-1][frame],35)
   for(let i=0;i<7;i++)tile('islands',4+frame,3,18+i%2*11,59+i*19)
@@ -287,11 +291,13 @@ function paint(frame){
   })
 }
 function production(v,lv){
+  if(online)return online.rates
   const rates=[0,0,0,0]
   v.types.forEach((type,i)=>rates[type]+=yields[lv[i]])
   return rates
 }
 function settle(v,now){
+  if(online)return
   function accrue(to){
     const rates=production(v,v.levels)
     v.stock=v.stock.map((amount,i)=>Math.min(capacity(v,i),amount+rates[i]*(to-v.last)/60000))
@@ -352,6 +358,7 @@ function refresh(){
   field(type,24,26,level)
   $('title').textContent=names[type]+' · '+level+' 级'
   $('detail').textContent='第 '+(selected+1)+' 号田　'+goods[type]
+  if(online)return livePanel(now)
   $('income').textContent=max?yields[level]:yields[level]+' → '+yields[level+1]
   $('costLabel').textContent=max?'已达试玩上限':'升级消耗'
   document.querySelector('.prices').style.display=max?'none':'flex'
@@ -375,7 +382,7 @@ function start(){
       '<b title="'+label+'"><canvas data-kind="'+i+'"></canvas><span id="cost'+i+'"></span></b>')
   })
   document.querySelectorAll('[data-kind]').forEach(cv=>icon(cv,Number(cv.dataset.kind)))
-  $('terrain').value=location.hash==='#grain'?'grain':'plain'
+  $('terrain').value=!online&&location.hash==='#grain'?'grain':'plain'
   town=towns[$('terrain').value]
   setupChart()
   setupVillage(revealSelection)
@@ -388,6 +395,7 @@ function start(){
     refresh()
   }
   $('build').onclick=()=>{
+    if(online)return liveBuild()
     if(preview)return toggle()
     if(inVillage)return orderBuilding()
     const now=performance.now()
@@ -412,7 +420,11 @@ Promise.all(Object.entries(images).map(async ([key,name])=>{
   image.src='cc0/'+name+'.png'
   await image.decode()
   images[key]=image
-})).then(start).catch(error=>{
+})).then(async()=>{
+  if(online)await connect()
+  start()
+  if(online)pollCity()
+}).catch(error=>{
   $('build').textContent='素材加载失败'
   console.error(error)
 })
