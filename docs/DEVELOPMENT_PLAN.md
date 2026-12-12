@@ -1,5 +1,7 @@
 # MVP 研发计划与接手检查
 
+> 2026-12-12 更新。当前规划见 [V0.4 交接文档](SLG_MVP_HANDOFF_v0.4.md) 第 8 节，先做 [设计评审](CODEX_REVIEW_PROMPT.md)。下文保留 12 月 11 日的工程记录及当时的阶段设想。
+
 检查日期：2026-12-11。当前目录初始仅有交接文档和 SQL，无 Git 元数据、现有代码或适用的 AGENTS.md。Go 1.25.12 可用；未发现 MySQL 客户端/服务或 Docker，不假设可连接任何外部数据库。
 
 用户随后指定：建立 AGENTS.md，后端只参考 `digital-cash` 的 Go 框架。已据此采用 Gin、GORM/MySQL、YAML 与 `controllers/forms/responses/services/models/settings/config` 分层，替代交接文档中候选的 `internal/` 布局。未引用它的业务、凭据或内部 SDK。
