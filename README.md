@@ -8,6 +8,8 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/CITY_DELIVERY.md#启动与升级)
 
+下一阶段先读 [多副本与 Redis 实施方案](docs/ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](docs/SCALABILITY_TASKS.md) 验证跨节点重试、消息分发、扫描分工和容量。
+
 已有开发库请先停止旧版服务，再执行版本 4 迁移。
 
 ## 当前玩法设计评审

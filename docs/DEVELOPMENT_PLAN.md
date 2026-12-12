@@ -1,6 +1,8 @@
 # MVP 研发计划与接手检查
 
-> 2026-12-12 更新。当前规划见 [V0.5 交接文档](SLG_MVP_HANDOFF_v0.5.md) 第 9 节。第 7 节收录十个世界、城市、海上与君主事件。先做 [设计评审](CODEX_REVIEW_PROMPT.md)。下文保留 12 月 11 日的工程记录及当时的阶段设想。
+> 四资源经营后端的下一阶段先读 [架构调整与实施方案](ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](SCALABILITY_TASKS.md) 推进。现有实现见 [架构与消息时序](CITY_DELIVERY.md)，验证范围见 [实测记录](VALIDATION.md)。
+
+> 2026-12-12 更新。玩法评审见 [V0.5 交接文档](SLG_MVP_HANDOFF_v0.5.md) 第 9 节。第 7 节收录十个世界、城市、海上与君主事件。先做 [设计评审](CODEX_REVIEW_PROMPT.md)。下文保留 12 月 11 日的工程记录及当时的阶段设想。
 
 检查日期：2026-12-11。当前目录初始仅有交接文档和 SQL，无 Git 元数据、现有代码或适用的 AGENTS.md。Go 1.25.12 可用；未发现 MySQL 客户端/服务或 Docker，不假设可连接任何外部数据库。
 
