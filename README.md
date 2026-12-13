@@ -6,11 +6,11 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟、正式登录与部署暂未开放。
 
-[系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/CITY_DELIVERY.md#启动与升级)
+[系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
 下一阶段先读 [多副本与 Redis 实施方案](docs/ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](docs/SCALABILITY_TASKS.md) 验证跨节点重试、消息分发、扫描分工和容量。
 
-已有开发库请先停止旧版服务，再执行版本 4 迁移。
+已有存档升级前，请先停止旧版服务并备份，再按[升级已有数据库](docs/STARTUP_AND_UPGRADE.md#升级已有数据库)执行版本校验、迁移和验收。
 
 ## 当前玩法设计评审
 

@@ -180,25 +180,9 @@ YAML 参数省略或填 0 时采用下表默认值。启动时校验范围。每
 
 ## 启动与升级
 
-升级已有开发库前先停止旧版 API 和 Worker。旧版创建的四资源订单缺少城市队列编号，不能与新服务混跑。使用同一份代码和同一数据库，先执行一次 `go run . -action migrate`。版本 4 为现有四资源建筑事件补上城市编号，并把待处理事件加入投递队列。保留旧版五资源世界的原有顺序。MySQL DDL 中断后应核对版本和列、索引是否已存在。
+操作步骤统一维护在[启动与升级手册](STARTUP_AND_UPGRADE.md)。可直接查看[本机试玩](STARTUP_AND_UPGRADE.md#快捷启动)、[独立启动 API 与 Worker](STARTUP_AND_UPGRADE.md#启动服务)、[启用 Pulsar](STARTUP_AND_UPGRADE.md#启用-pulsar)或[已有库升级与回退](STARTUP_AND_UPGRADE.md#升级已有数据库)。
 
-每个终端均需设置相同的 `SLG_DSN`。API 终端还需要 `SLG_DEV_TOKEN` 和已经存在的开发玩家编号。以下以玩家 1 为例，首次初始化四资源世界见[试玩说明](MIST_ECONOMY.md)。
-
-| 模式 | 命令 | 行为 |
-|---|---|---|
-| API | `go run . -action api -player-id 1` | 提供 HTTP，包括新指令前的到期补算 |
-| 单独 Worker | `go run . -action worker` | 消费、投递和扫描，无需玩家令牌，不监听 HTTP |
-| 本地合并运行 | `go run . -action serve -player-id 1` | 配置文件中的 worker 开关控制是否在进程内运行 Worker |
-
-需要 Pulsar 时在 Worker 终端或合并进程启动前设置环境变量。以下示例假设本机已运行支持延迟消息的 Pulsar Broker。
-
-```powershell
-$env:SLG_PULSAR_URL = 'pulsar://127.0.0.1:6650'
-$env:SLG_PULSAR_TOPIC = 'persistent://public/default/mist-city-event-v1'
-go run . -action worker
-```
-
-不同数据库使用独立 Topic。连接需要认证时通过环境变量 `SLG_PULSAR_TOKEN` 注入。部署 Worker 时保持各实例的 Topic 和订阅一致。
+升级到版本 4 前先停写、备份并验证恢复。旧版四资源订单缺少城市队列编号，升级期间避免新旧服务混跑。完成迁移后，先核对城市归属和旧世界队列，再恢复服务。
 
 ## 验证
 
