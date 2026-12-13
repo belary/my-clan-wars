@@ -10,6 +10,7 @@ import (
 	"my-clan-wars/services"
 	"net/http"
 	"strconv"
+	"time"
 )
 
 type Controller struct {
@@ -20,11 +21,21 @@ type Controller struct {
 func InitController(s *services.GameService, token string, playerID int64) *gin.Engine {
 	gin.EnableJsonDecoderDisallowUnknownFields()
 	r := gin.New()
+	if s.Observer != nil {
+		r.Use(func(c *gin.Context) {
+			start := time.Now()
+			c.Next()
+			s.Observer.Duration("http_"+c.Request.Method+" "+c.FullPath(), time.Since(start))
+			if c.Writer.Status() >= 400 {
+				s.Observer.Count("http_error")
+			}
+		})
+	}
 	r.Use(gin.Recovery())
 	mountPlay(r)
 	r.GET("/healthCheck", func(c *gin.Context) {
 		if err := s.DB.PingContext(c.Request.Context()); err != nil {
-			responses.Fail(c, 503, "database unavailable")
+			responses.FailCode(c, 503, "database unavailable", "database_unavailable", true)
 			return
 		}
 		responses.Success(c, "ok")
@@ -54,33 +65,43 @@ func id(c *gin.Context, name string) (int64, bool) {
 	}
 	return v, true
 }
+
+var gameErrors = []struct {
+	cause     error
+	status    int
+	code      string
+	retryable bool
+}{
+	{services.ErrInvalid, 400, "invalid_request", false},
+	{services.ErrForbidden, 403, "forbidden", false},
+	{services.ErrConflict, 409, "request_id_conflict", false},
+	{services.ErrFunds, 409, "insufficient_resources", false},
+	{services.ErrTime, 409, "clock_regression", true},
+	{services.ErrPending, 409, "order_pending", false},
+	{services.ErrUnavailable, 409, "world_unavailable", false},
+	{services.ErrNameTaken, 409, "name_taken", false},
+	{services.ErrSite, 409, "invalid_site", false},
+	{services.ErrPrerequisite, 409, "missing_prerequisite", false},
+	{services.ErrCrop, 409, "insufficient_crop", false},
+	{services.ErrBlocked, 503, "queue_blocked", true},
+	{services.ErrBacklog, 503, "queue_backlog", true},
+}
+
 func respond(c *gin.Context, result any, err error) {
 	if err == nil {
 		responses.Success(c, result)
 		return
 	}
-	status := 500
-	message := "internal error"
-	switch {
-	case errors.Is(err, services.ErrInvalid):
-		status = 400
-		message = err.Error()
-	case errors.Is(err, services.ErrForbidden):
-		status = 403
-		message = err.Error()
-	case errors.Is(err, services.ErrNameTaken), errors.Is(err, services.ErrUnavailable), errors.Is(err, services.ErrConflict), errors.Is(err, services.ErrTime), errors.Is(err, services.ErrPending), errors.Is(err, services.ErrFunds), errors.Is(err, services.ErrSite), errors.Is(err, services.ErrPrerequisite), errors.Is(err, services.ErrCrop):
-		status = 409
-		message = err.Error()
-	case errors.Is(err, services.ErrBlocked), errors.Is(err, services.ErrBacklog):
-		status = 503
-		message = err.Error()
-		c.Header("Retry-After", "1")
+	for _, e := range gameErrors {
+		if errors.Is(err, e.cause) {
+			responses.FailCode(c, e.status, e.cause.Error(), e.code, e.retryable)
+			return
+		}
 	}
-	if status == 500 {
-		slog.Error("game request failed", "error", err)
-	}
-	responses.Fail(c, status, message)
+	slog.Error("game request failed", "error", err)
+	responses.FailCode(c, 500, "internal error", "internal_error", true)
 }
+
 func (ctl Controller) Join(c *gin.Context) {
 	w, ok := id(c, "world")
 	if !ok {

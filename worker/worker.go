@@ -22,44 +22,56 @@ func report(err error) {
 }
 
 func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
-	if cfg.PulsarURL == "" {
-		game.RunWorker(ctx, report)
+	if err := cfg.ValidateWorker(); err != nil {
+		report(err)
 		return
 	}
+	cfg = cfg.WorkerDefaults()
+	scan := services.NewScanner(game, cfg.ScanPage, cfg.ScanEvents, cfg.ScanWorkers)
 	var wg sync.WaitGroup
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		for ctx.Err() == nil {
-			report(connect(ctx, game, cfg))
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(5 * time.Second):
+	interval := time.Second
+	if cfg.PulsarURL != "" {
+		interval = 30 * time.Second
+		wg.Go(func() {
+			for ctx.Err() == nil {
+				report(ServeBroker(ctx, game, cfg))
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(5 * time.Second):
+				}
 			}
-		}
-	}()
-	// Recovery remains independent of broker connectivity and publishing.
-	legacy := time.NewTicker(time.Second)
-	recovery := time.NewTicker(30 * time.Second)
-	defer legacy.Stop()
-	defer recovery.Stop()
-	report(game.Tick(ctx))
-	for {
+		})
+	}
+	wg.Go(func() { poll(ctx, time.Second, scan.Legacy) })
+	poll(ctx, interval, scan.Cities)
+	wg.Wait()
+}
+
+func poll(ctx context.Context, every time.Duration, scan func(context.Context) error) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for ctx.Err() == nil {
+		report(scan(ctx))
 		select {
 		case <-ctx.Done():
-			wg.Wait()
 			return
-		case <-legacy.C:
-			report(game.TickLegacy(ctx))
-		case <-recovery.C:
-			report(game.Tick(ctx))
+		case <-ticker.C:
 		}
 	}
 }
 
-func connect(ctx context.Context, game *services.GameService, cfg config.Config) error {
-	opts := pulsar.ClientOptions{URL: cfg.PulsarURL, OperationTimeout: 6 * time.Second, ConnectionTimeout: 3 * time.Second}
+// ServeBroker runs a single broker session without HTTP or fallback scans.
+func ServeBroker(ctx context.Context, game *services.GameService, cfg config.Config) error {
+	if err := cfg.ValidateWorker(); err != nil {
+		return err
+	}
+	// The client's protocol handshake uses the heartbeat deadline even
+	// after a TCP dial succeeds. Bound it for silent peers during shutdown.
+	opts := pulsar.ClientOptions{
+		URL: cfg.PulsarURL, OperationTimeout: 6 * time.Second,
+		ConnectionTimeout: 3 * time.Second, KeepAliveInterval: 4 * time.Second,
+	}
 	if cfg.PulsarToken != "" {
 		opts.Authentication = pulsar.NewAuthenticationToken(cfg.PulsarToken)
 	}
@@ -68,49 +80,28 @@ func connect(ctx context.Context, game *services.GameService, cfg config.Config)
 		return err
 	}
 	defer client.Close()
-	consumer, err := client.Subscribe(pulsar.ConsumerOptions{
-		Topic: cfg.PulsarTopic, SubscriptionName: "mist-city-worker-v1", Type: pulsar.KeyShared,
-		SubscriptionInitialPosition: pulsar.SubscriptionPositionEarliest,
-		ReceiverQueueSize:           64, NackRedeliveryDelay: 2 * time.Second,
-	})
+	co, po := options(cfg)
+	consumer, err := client.Subscribe(co)
 	if err != nil {
 		return err
 	}
 	defer consumer.Close()
-	producer, err := client.CreateProducer(pulsar.ProducerOptions{
-		Topic: cfg.PulsarTopic, DisableBatching: true, SendTimeout: 6 * time.Second,
-	})
+	producer, err := client.CreateProducer(po)
 	if err != nil {
 		return err
 	}
 	defer producer.Close()
+	if game.Observer != nil {
+		game.Observer.Count("broker_connected")
+	}
 	slog.Info("city delivery connected", "topic", cfg.PulsarTopic)
-	return runDelivery(ctx, game, producer, consumer)
+	return runDelivery(ctx, game, producer, consumer, cfg)
 }
 
-func runDelivery(ctx context.Context, game *services.GameService, producer pulsar.Producer, consumer pulsar.Consumer) error {
+func runDelivery(ctx context.Context, game *services.GameService, producer pulsar.Producer, consumer pulsar.Consumer, cfg config.Config) error {
 	ctx, cancel := context.WithCancel(ctx)
 	var wg sync.WaitGroup
 	defer func() { cancel(); wg.Wait() }()
-	// Bound parallelism locally. Delivery order (including redelivery) cannot
-	// override the order enforced by the locked MySQL queue.
-	failures := make(chan error, 4)
-	for i := 0; i < 4; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for ctx.Err() == nil {
-				msg, err := consumer.Receive(ctx)
-				if err != nil {
-					failures <- err
-					return
-				}
-				if err = deliver(ctx, game, consumer, msg); err != nil {
-					report(err)
-				}
-			}
-		}()
-	}
 	send := func(ctx context.Context, w services.Wake, due time.Time) error {
 		payload, err := json.Marshal(w)
 		if err != nil {
@@ -119,45 +110,29 @@ func runDelivery(ctx context.Context, game *services.GameService, producer pulsa
 		_, err = producer.Send(ctx, &pulsar.ProducerMessage{Key: w.Key(), Payload: payload, DeliverAt: due})
 		return err
 	}
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-failures:
-			return err
-		default:
-		}
-		sent, err := game.PublishOne(ctx, send)
-		if err == nil && sent {
-			continue
-		}
-		report(err)
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case err := <-failures:
-			return err
-		case <-time.After(250 * time.Millisecond):
-		}
-	}
+	wg.Go(func() { RunPublishers(ctx, game, send, cfg.Publishers) })
+	return dispatch(ctx, cfg, consumer, game.Observer, func(ctx context.Context, msg pulsar.Message) { report(deliver(ctx, game, consumer, msg)) })
 }
 
-func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Consumer, msg pulsar.Message) error {
-	var w services.Wake
-	err := json.Unmarshal(msg.Payload(), &w)
-	if err != nil || msg.Key() != w.Key() {
-		err = services.ErrInvalid
-	} else {
-		err = game.HandleWake(ctx, w)
+// RunPublishers leases an event only when a sender is free. Each slot waits
+// for its receipt to be recorded before claiming another lease.
+func RunPublishers(ctx context.Context, game *services.GameService, send services.Publish, slots int) {
+	var group sync.WaitGroup
+	for range min(4, max(1, slots)) {
+		group.Go(func() {
+			for ctx.Err() == nil {
+				sent, err := game.PublishOne(ctx, send)
+				if sent && err == nil {
+					continue
+				}
+				report(err)
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+		})
 	}
-	if err != nil && !errors.Is(err, services.ErrInvalid) {
-		consumer.Nack(msg)
-		return err
-	}
-	// Invalid envelopes cannot identify an event. Log and discard them.
-	// Persisted events are independently recoverable via the sweep.
-	if err != nil {
-		slog.Warn("invalid city wake", "message_id", msg.ID().String())
-	}
-	return consumer.Ack(msg)
+	group.Wait()
 }

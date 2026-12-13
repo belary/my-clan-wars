@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"gorm.io/gorm"
 	"my-clan-wars/models"
+	"sync"
 	"time"
 )
 
@@ -25,9 +26,12 @@ var (
 )
 
 type GameService struct {
+	scanOnce   sync.Once
+	scanner    *Scanner
 	DB         *sql.DB
 	Now        func() time.Time
 	MaxCatchup int
+	Observer   Observer
 }
 
 func New(db *gorm.DB) (*GameService, error) {
@@ -122,7 +126,8 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 		if err != nil {
 			return err
 		}
-		w, err := lockScope(ctx, tx, id, city)
+		started := time.Now()
+		w, err := s.timedLock(ctx, tx, id, city)
 		if err != nil {
 			tx.Rollback()
 			return err
@@ -131,6 +136,11 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			done, e := replay(tx)
 			if done || e != nil {
 				tx.Rollback()
+				if done {
+					s.count("replay")
+				} else if errors.Is(e, ErrConflict) {
+					s.count("request_conflict")
+				}
 				return e
 			}
 		}
@@ -152,7 +162,7 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			if n == s.MaxCatchup {
 				return ErrBacklog
 			}
-			if _, err = s.processScope(ctx, id, city); err != nil {
+			if _, err = s.processHead(ctx, id, city, 0, "catchup"); err != nil {
 				return err
 			}
 			continue
@@ -165,7 +175,11 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			tx.Rollback()
 			return err
 		}
-		return tx.Commit()
+		err = tx.Commit()
+		if s.Observer != nil && err == nil {
+			s.Observer.Duration("command_tx", time.Since(started))
+		}
+		return err
 	}
 	return ErrBacklog
 }
@@ -185,9 +199,14 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 		return out, ErrInvalid
 	}
 	lookup := func(tx *sql.Tx) (bool, error) {
-		err := tx.QueryRowContext(ctx, `SELECT wp.id,c.id FROM city c `+cityRelations+` WHERE c.is_capital=1 AND c.world_id=? AND wp.player_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, worldID, playerID).Scan(&out.WorldPlayerID, &out.CityID)
+		var rule string
+		err := tx.QueryRowContext(ctx, `SELECT wp.id,c.id,r.code FROM city c `+cityRelations+`
+            JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.is_capital=1 AND c.world_id=? AND wp.player_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, worldID, playerID).Scan(&out.WorldPlayerID, &out.CityID, &rule)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
+		}
+		if err == nil && expectedRule != "" && rule != expectedRule {
+			return false, ErrInvalid
 		}
 		return err == nil, err
 	}
@@ -261,7 +280,10 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 		}
 		return models.Ledger(ctx, tx, worldID, out.CityID, 3, out.CityID, 1, 5, models.Values{}, initial, now)
 	})
-	return out, err
+	if err != nil {
+		return models.JoinResult{}, err
+	}
+	return out, nil
 }
 
 // Commands, reads and event workers must agree on the complete ownership

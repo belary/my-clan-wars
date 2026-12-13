@@ -27,6 +27,9 @@ async function gameAPI(path,body){
       403:'当前玩家无法进入该村庄。',409:'村庄状态已变化，请刷新后重试。'
     })[response.status]||'服务暂时不可用，请稍后重试。')
     error.status=response.status
+    error.retryable=result.retryable===true||response.status>=500||[408,429].includes(response.status)
+    error.retryAfter=Number(response.headers.get('Retry-After'))||0
+    if(result.error_code==='request_id_conflict')error.message='该请求编号已用于其他操作，请核对村庄进度。'
     throw error
   }
   return result.data
@@ -58,7 +61,12 @@ async function connect(){
         })).city_id
         online.path='/cities/'+id
         online.guide=await gameAPI(online.path+'/guide')
-        applyCity(await gameAPI(online.path))
+        const city=await gameAPI(online.path)
+        applyCity(city)
+        // Only the authenticated city response can identify our world member.
+        online.storageKey=['mist.build.v1',online.world,city.world_player_id,city.id].join(':')
+        online.request=readPending()
+        $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
         $('connect').close()
@@ -122,7 +130,7 @@ function livePanel(now){
   const catalog=online.guide.catalog[key],next=catalog?.levels[level],prior=catalog?.levels[level-1]
   const amounts=next?units(next.cost):[]
   const need=next?missingRequirement(key,level):''
-  const issue=online.saving?'正在提交':job?'施工中':key&&!next?'已满级':need||
+  const issue=online.saving?'正在提交':online.request?'等待确认':online.needsSync?'同步中':job?'施工中':key&&!next?'已满级':need||
     (amounts.some((v,i)=>v>capacity(town,i))?'需扩仓':!canBuy(amounts)?'资源不足':'')
   if(!inVillage)$('income').textContent=(prior?.value??3)+(next?' → '+next.value:'')
   else if(next&&next.value){
@@ -147,30 +155,90 @@ function livePanel(now){
 
 function liveNotice(message){
   $('notice').hidden=!message
-  $('notice').textContent=message
+  $('noticeText').textContent=message
+  $('retryBuild').hidden=!online.request||online.saving
 }
-async function liveBuild(){
-  if(online.saving||town.job||$('build').disabled)return
+
+// sessionStorage survives a reload while keeping separate tabs independent.
+// Reconstruct only the four public fields, never persist authentication data.
+function readPending(){
+  try{
+    const pending=JSON.parse(sessionStorage.getItem(online.storageKey))
+    if(!pending)return null
+    const {slot,code,target_level,request_id}=pending
+    if(Number.isInteger(slot)&&slot>=1&&slot<=40&&
+        typeof code==='string'&&Object.hasOwn(online.guide.catalog,code)&&
+        Number.isInteger(target_level)&&target_level>=1&&target_level<=20&&
+        typeof request_id==='string'&&/^[!-~]{1,64}$/.test(request_id)){
+      return {slot,code,target_level,request_id}
+    }
+  }catch{
+    // A blocked storage write will also stop a new submission below.
+  }
+  return null
+}
+
+function liveBuild(){
+  if(online.saving||online.request||town.job||$('build').disabled)return
   const {key,slot,level}=liveProject()
   if(!key)return openList()
-  const prev=online.request
-  if(!prev||prev.slot!==slot||prev.code!==key||prev.target_level!==level+1){
-    online.request={slot,code:key,target_level:level+1,request_id:crypto.randomUUID()}
+  const request={slot,code:key,target_level:level+1,request_id:crypto.randomUUID()}
+  try{
+    sessionStorage.setItem(online.storageKey,JSON.stringify(request))
+  }catch{
+    liveNotice('无法保存请求编号，尚未下单。请允许本页使用会话存储。')
+    return
   }
+  online.request=request
+  return submitPending()
+}
+
+async function submitPending(){
+  const request=online.request
+  if(!request||online.saving)return
   online.saving=true
   online.version++
-  liveNotice('')
+  liveNotice('正在确认建造订单…')
   refresh()
+  let message=''
   try{
-    await gameAPI(online.path+'/buildings',online.request)
-    if(town.plot===slot-19)town.plan=null
-    applyCity(await gameAPI(online.path))
+    for(let attempt=0;attempt<4;attempt++){
+      try{
+        const order=await gameAPI(online.path+'/buildings',request)
+        if(!order?.id)throw new Error('Missing order')
+        if(town.plot===request.slot-19)town.plan=null
+        break
+      }catch(error){
+        if(error.status===401||error.status===403){
+          message='身份验证已失效，请刷新后重新进入原村庄。'
+          return
+        }
+        if(error.status&&!error.retryable){
+          message=error.message
+          break
+        }
+        if(attempt===3||error.retryAfter>8){
+          message='订单尚未确认，已保留原请求编号。'
+          return
+        }
+        liveNotice('订单尚未确认，正在重试（'+(attempt+1)+'/3）…')
+        const wait=Math.max(500*2**attempt,(error.retryAfter||0)*1000)
+        await new Promise(resolve=>setTimeout(resolve,wait+Math.random()*250))
+      }
+    }
+    // Once POST has a definitive answer, a failed GET only retries the read.
     online.request=null
-  }catch(error){
-    liveNotice(error.status?error.message:'未收到确认。正在同步进度，重试同一操作不会重复扣款。')
-    if(error.status&&error.status<500)online.request=null
+    try{sessionStorage.removeItem(online.storageKey)}catch{ /* same-key replay remains safe */ }
+    try{
+      applyCity(await gameAPI(online.path))
+      online.needsSync=false
+    }catch{
+      online.needsSync=true
+      message=message||'订单已确认，正在同步村庄进度。'
+    }
   }finally{
     online.saving=false
+    liveNotice(message)
     refresh()
   }
 }
@@ -184,14 +252,15 @@ async function pollCity(){
         const city=await gameAPI(online.path)
         if(version===online.version){
           applyCity(city)
-          if(online.disconnected||town.job)liveNotice('')
+          if(!online.request&&(online.disconnected||online.needsSync||town.job))liveNotice('')
+          online.needsSync=false
           online.disconnected=false
           refresh()
         }
       }catch(error){
         if(version===online.version){
           online.disconnected=true
-          liveNotice(error.status?error.message:'连接中断，正在重试。当前显示上次同步的进度。')
+          if(!online.request)liveNotice(error.status?error.message:'连接中断，正在重试。当前显示上次同步的进度。')
         }
       }
     }

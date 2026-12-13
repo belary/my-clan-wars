@@ -423,7 +423,10 @@ Promise.all(Object.entries(images).map(async ([key,name])=>{
 })).then(async()=>{
   if(online)await connect()
   start()
-  if(online)pollCity()
+  if(online){
+    pollCity()
+    if(online.request)submitPending()
+  }
 }).catch(error=>{
   $('build').textContent='素材加载失败'
   console.error(error)

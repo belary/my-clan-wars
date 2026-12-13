@@ -14,6 +14,14 @@ import (
 
 func Open(t *testing.T) *gorm.DB {
 	t.Helper()
+	db, _ := OpenWithDSN(t)
+	return db
+}
+
+// OpenWithDSN also returns the isolated connection string for child API
+// processes. Keep it in their environment, never in arguments or logs.
+func OpenWithDSN(t *testing.T) (*gorm.DB, string) {
+	t.Helper()
 	dsn := os.Getenv("SLG_TEST_DSN")
 	if dsn == "" {
 		t.Skip("SLG_TEST_DSN unset: real MySQL integration test skipped")
@@ -54,5 +62,5 @@ func Open(t *testing.T) *gorm.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { pool.Close() })
-	return gdb
+	return gdb, cfg.FormatDSN()
 }

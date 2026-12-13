@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"my-clan-wars/models"
 	"time"
 )
@@ -15,22 +16,22 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return false, err
 	}
-	return s.processScope(ctx, worldID, city)
-}
-
-func (s *GameService) processScope(ctx context.Context, worldID, scope int64) (bool, error) {
-	return s.processHead(ctx, worldID, scope, 0)
+	return s.processHead(ctx, worldID, city, 0, "manual")
 }
 
 // A delivery may wake a queue. Only the due database head can commit.
 // target=0 is used by the scanner and synchronous catch-up.
-func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64) (bool, error) {
+func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback()
-	w, err := lockScope(ctx, tx, worldID, scope)
+	started := time.Now()
+	w, err := s.timedLock(ctx, tx, worldID, scope)
+	if target != 0 && (errors.Is(err, ErrUnavailable) || errors.Is(err, ErrForbidden)) {
+		return false, ErrInvalid
+	}
 	if err != nil {
 		return false, err
 	}
@@ -48,6 +49,9 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 			return false, err
 		}
 		if status == 1 || status == 2 {
+			if status == 1 {
+				s.count("wake_duplicate")
+			}
 			return false, nil
 		}
 		if due.After(s.now()) {
@@ -68,9 +72,10 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 		return false, ErrBlocked
 	}
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
-		return false, ErrTime
+		err = ErrTime
+	} else {
+		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e)
 	}
-	err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e)
 	if err == nil {
 		_, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", s.Now().UTC(), e.ID)
 	}
@@ -79,13 +84,21 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	}
 	if err != nil {
 		tx.Rollback()
+		if Transient(err) || ctx.Err() != nil {
+			return false, err
+		}
 		if recordErr := s.recordFailure(ctx, worldID, scope, e, err); recordErr != nil {
 			return false, errors.Join(err, recordErr)
 		}
 		return false, err
 	}
+	s.count("event_precommit")
 	if err = tx.Commit(); err != nil {
 		return false, err
+	}
+	if s.Observer != nil {
+		s.Observer.Duration("event_tx", time.Since(started))
+		s.Observer.Duration("completion_"+source, s.Now().UTC().Sub(e.Due))
 	}
 	// For an explicit wake, continue only if we settled an earlier head.
 	return target == 0 || target != e.ID, nil
@@ -183,52 +196,12 @@ func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, f
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
-}
-
-// Tick discovers due queues. A failed city never hides another city.
-func (s *GameService) Tick(ctx context.Context) error {
-	return s.scan(ctx, false)
-}
-
-func (s *GameService) TickLegacy(ctx context.Context) error { return s.scan(ctx, true) }
-
-func (s *GameService) scan(ctx context.Context, legacyOnly bool) error {
-	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=?"
-	if legacyOnly {
-		query += " AND e.city_id=0"
-	}
-	rows, err := s.DB.QueryContext(ctx, query+" ORDER BY e.world_id,e.city_id", s.now())
-	if err != nil {
+	if err = tx.Commit(); err != nil {
 		return err
 	}
-	type queue struct{ world, city int64 }
-	var ids []queue
-	for rows.Next() {
-		var id queue
-		if err = rows.Scan(&id.world, &id.city); err != nil {
-			rows.Close()
-			return err
-		}
-		ids = append(ids, id)
+	if status == 2 {
+		s.count("event_terminal")
+		slog.Error("terminal event blocks queue", "world", worldID, "city", scope, "event", failed.ID, "order", failed.Subject, "attempts", current.Retries+1, "cause", string(message))
 	}
-	err = rows.Err()
-	rows.Close()
-	if err != nil {
-		return err
-	}
-	var failures []error
-	for _, id := range ids {
-		for n := 0; n < s.MaxCatchup; n++ {
-			done, e := s.processScope(ctx, id.world, id.city)
-			if e != nil {
-				failures = append(failures, fmt.Errorf("world %d city %d: %w", id.world, id.city, e))
-				break
-			}
-			if !done {
-				break
-			}
-		}
-	}
-	return errors.Join(failures...)
+	return nil
 }

@@ -3,16 +3,15 @@ package services
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"my-clan-wars/models"
-	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"my-clan-wars/models"
 )
 
 type Effects struct {
@@ -195,56 +194,25 @@ func prepareLegacy(ctx context.Context, tx *sql.Tx, w world, now time.Time, worl
 }
 
 func (s *GameService) Upgrade(ctx context.Context, worldID, playerID, cityID, buildingID int64, requestID string) (models.Order, error) {
-	raw, _ := json.Marshal(struct {
-		Type                  string
-		World, City, Building int64
-	}{"upgrade", worldID, cityID, buildingID})
-
-	return s.submitBuild(ctx, worldID, playerID, cityID, buildingID, requestID, raw, nil)
+	return s.submitBuild(ctx, worldID, playerID, cityID, buildingID, requestID, nil)
 }
 
 func (s *GameService) Build(ctx context.Context, worldID, playerID, cityID int64, site SiteCommand, requestID string) (models.Order, error) {
-	raw, err := json.Marshal(struct {
-		Type        string
-		World, City int64
-		Site        SiteCommand
-	}{"build", worldID, cityID, site})
-	if err != nil {
-		return models.Order{}, err
-	}
-	return s.submitBuild(ctx, worldID, playerID, cityID, 0, requestID, raw, &site)
+	return s.submitBuild(ctx, worldID, playerID, cityID, 0, requestID, &site)
 }
 
-func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID, legacyID int64, requestID string, raw []byte, site *SiteCommand) (models.Order, error) {
+func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID, legacyID int64, requestID string, site *SiteCommand) (models.Order, error) {
 	var out models.Order
-	if len(requestID) < 1 || len(requestID) > 64 || strings.TrimSpace(requestID) != requestID {
-		return out, ErrInvalid
+	key, err := newBuildKey(requestID, worldID, cityID, legacyID, site)
+	if err != nil {
+		return out, err
 	}
-	for _, b := range []byte(requestID) {
-		if b < 33 || b > 126 {
-			return out, ErrInvalid
-		}
-	}
-	digest := sha256.Sum256(raw)
-	hash := hex.EncodeToString(digest[:])
 	replay := func(tx *sql.Tx) (bool, error) {
 		wp, _, err := authorize(ctx, tx, worldID, playerID, cityID)
 		if err != nil {
 			return false, err
 		}
-		var old string
-		var result []byte
-		err = tx.QueryRowContext(ctx, "SELECT payload_hash,result FROM command_request WHERE world_id=? AND world_player_id=? AND request_id=?", worldID, wp, requestID).Scan(&old, &result)
-		if errors.Is(err, sql.ErrNoRows) {
-			return false, nil
-		}
-		if err != nil {
-			return false, err
-		}
-		if old != hash {
-			return false, ErrConflict
-		}
-		return true, json.Unmarshal(result, &out)
+		return key.lookup(ctx, tx, worldID, wp, &out)
 	}
 	var scope int64
 	if site != nil {
@@ -253,7 +221,7 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 		}
 		scope = cityID
 	}
-	err := s.mutate(ctx, worldID, scope, replay, func(tx *sql.Tx, w world, now time.Time) error {
+	err = s.mutate(ctx, worldID, scope, replay, func(tx *sql.Tx, w world, now time.Time) error {
 		wp, faction, err := authorize(ctx, tx, worldID, playerID, cityID)
 		if err != nil {
 			return err
@@ -276,8 +244,13 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 		if finish.Year() > 9999 {
 			return ErrInvalid
 		}
-		cmd, err := tx.ExecContext(ctx, `INSERT INTO command_request(world_id,world_player_id,request_id,command_type,payload_hash,effective_at,result) VALUES(?,?,?,1,?,?,'{}')`, worldID, wp, requestID, hash, now)
+		cmd, err := tx.ExecContext(ctx, `INSERT INTO command_request(world_id,world_player_id,request_id,command_type,payload_hash,effective_at,result) VALUES(?,?,?,1,?,?,'{}')`, worldID, wp, key.id, key.hash, now)
 		if err != nil {
+			// Only a collision on the command insertion can be a replay.
+			var dbErr *mysql.MySQLError
+			if errors.As(err, &dbErr) && dbErr.Number == 1062 {
+				return errCommandRace
+			}
 			return err
 		}
 		commandID, err := cmd.LastInsertId()
@@ -315,5 +288,13 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 		_, err = tx.ExecContext(ctx, "UPDATE command_request SET result=? WHERE id=?", payload, commandID)
 		return err
 	})
-	return out, err
+	if errors.Is(err, errCommandRace) {
+		// mutate has rolled back all speculative changes. Authorize again in
+		// a fresh transaction so we can see the winner's committed snapshot.
+		err = s.readWinner(ctx, replay)
+	}
+	if err != nil {
+		return models.Order{}, err
+	}
+	return out, nil
 }

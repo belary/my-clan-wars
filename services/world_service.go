@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"my-clan-wars/models"
 	"strings"
-	"time"
 )
 
 // SeedDev creates an immutable, deliberately small economy test ruleset, not live balancing.
@@ -173,19 +172,4 @@ func (s *GameService) CreateDevPlayer(ctx context.Context, uid string) (int64, e
 		return 0, err
 	}
 	return r.LastInsertId()
-}
-
-func (s *GameService) RunWorker(ctx context.Context, report func(error)) {
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	for {
-		if err := s.Tick(ctx); err != nil && ctx.Err() == nil {
-			report(err)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
 }

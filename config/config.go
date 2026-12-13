@@ -9,13 +9,23 @@ import (
 )
 
 type Config struct {
-	Addr        string `yaml:"addr"`
-	DSN         string `yaml:"-"`
-	DevToken    string `yaml:"-"`
-	Worker      bool   `yaml:"worker"`
-	PulsarToken string `yaml:"-"`
-	PulsarURL   string `yaml:"-"`
-	PulsarTopic string `yaml:"-"`
+	Consumers          int    `yaml:"consumers"`
+	Prefetch           int    `yaml:"prefetch"`
+	Direct             bool   `yaml:"direct_consume"`
+	Shards             int    `yaml:"shards"`
+	QueueDepth         int    `yaml:"queue_depth"`
+	ScanWorkers        int    `yaml:"scan_workers"`
+	ScanPage           int    `yaml:"scan_page"`
+	ScanEvents         int    `yaml:"scan_events"`
+	Publishers         int    `yaml:"publishers"`
+	Addr               string `yaml:"addr"`
+	DSN                string `yaml:"-"`
+	DevToken           string `yaml:"-"`
+	Worker             bool   `yaml:"worker"`
+	PulsarToken        string `yaml:"-"`
+	PulsarURL          string `yaml:"-"`
+	PulsarTopic        string `yaml:"-"`
+	PulsarSubscription string `yaml:"-"`
 }
 
 func Load(path string) (Config, error) {
@@ -35,6 +45,10 @@ func Load(path string) (Config, error) {
 	c.PulsarToken = os.Getenv("SLG_PULSAR_TOKEN")
 	c.PulsarURL = os.Getenv("SLG_PULSAR_URL")
 	c.PulsarTopic = os.Getenv("SLG_PULSAR_TOPIC")
+	c.PulsarSubscription = os.Getenv("SLG_PULSAR_SUBSCRIPTION")
+	if c.PulsarSubscription == "" {
+		c.PulsarSubscription = DefaultSubscription
+	}
 	if c.PulsarTopic == "" {
 		c.PulsarTopic = "persistent://public/default/mist-city-event-v1"
 	}
@@ -52,5 +66,5 @@ func Load(path string) (Config, error) {
 	if strings.Contains(c.DSN, "\n") {
 		return c, fmt.Errorf("invalid DSN")
 	}
-	return c, nil
+	return c, c.ValidateWorker()
 }

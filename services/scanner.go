@@ -1,0 +1,113 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"sync"
+)
+
+// Cursors are hints local to a worker. Restarts may rediscover queues.
+// A world queue is always serial, even with multiple city scan slots.
+type Scanner struct {
+	game                  *GameService
+	page, events, workers int
+	legacy, cities        scanCursor
+}
+
+type scanCursor struct {
+	mu    sync.Mutex
+	after QueueID
+}
+
+func NewScanner(game *GameService, page, events, workers int) *Scanner {
+	return &Scanner{game: game, page: max(1, page), events: max(1, events), workers: max(1, workers)}
+}
+
+func (s *GameService) defaultScanner() *Scanner {
+	s.scanOnce.Do(func() { s.scanner = NewScanner(s, 64, 64, 2) })
+	return s.scanner
+}
+
+func (s *GameService) Tick(ctx context.Context) error {
+	scanner := s.defaultScanner()
+	return errors.Join(scanner.Legacy(ctx), scanner.Cities(ctx))
+}
+
+func (s *GameService) TickLegacy(ctx context.Context) error { return s.defaultScanner().Legacy(ctx) }
+
+func (s *Scanner) Legacy(ctx context.Context) error { return s.scan(ctx, &s.legacy, "e.city_id=0", 1) }
+func (s *Scanner) Cities(ctx context.Context) error {
+	return s.scan(ctx, &s.cities, "e.city_id>0", s.workers)
+}
+
+func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots int) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
+		" AND (e.world_id>? OR (e.world_id=? AND e.city_id>?)) ORDER BY e.world_id,e.city_id LIMIT ?"
+	ids, err := s.game.discover(ctx, query, s.game.now(), c.after.World, c.after.World, c.after.City, s.page)
+	if err != nil {
+		return err
+	}
+	c.after = QueueID{}
+	if len(ids) == s.page {
+		c.after = ids[len(ids)-1]
+	}
+	failures := make([]error, len(ids))
+	var group sync.WaitGroup
+	for i := range min(slots, len(ids)) {
+		group.Go(func() {
+			for index := i; index < len(ids) && ctx.Err() == nil; index += slots {
+				id := ids[index]
+				for range min(s.events, s.game.MaxCatchup) {
+					done, e := s.game.processHead(ctx, id.World, id.City, 0, "scan")
+					if e != nil {
+						failures[index] = fmt.Errorf("world %d city %d: %w", id.World, id.City, e)
+						break
+					}
+					if !done {
+						break
+					}
+				}
+			}
+		})
+	}
+	group.Wait()
+	return errors.Join(append(failures, ctx.Err())...)
+}
+
+func (s *GameService) discover(ctx context.Context, query string, args ...any) ([]QueueID, error) {
+	run := s.DB.QueryContext
+	var conn *sql.Conn
+	if s.Observer != nil {
+		var err error
+		conn, err = s.DB.Conn(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer conn.Close()
+		run = conn.QueryContext
+	}
+	rows, err := run(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []QueueID
+	for rows.Next() {
+		var id QueueID
+		if err = rows.Scan(&id.World, &id.City); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if s.Observer != nil {
+		s.Observer.Scanned(ctx, conn, ids)
+	}
+	return ids, nil
+}

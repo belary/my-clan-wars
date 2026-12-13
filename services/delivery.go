@@ -22,7 +22,7 @@ func (s *GameService) HandleWake(ctx context.Context, w Wake) error {
 		return ErrInvalid
 	}
 	for n := 0; n < s.MaxCatchup; n++ {
-		more, err := s.processHead(ctx, w.World, w.City, w.Event)
+		more, err := s.processHead(ctx, w.World, w.City, w.Event, "consumer")
 		if err != nil || !more {
 			return err
 		}
@@ -61,17 +61,27 @@ func (s *GameService) PublishOne(ctx context.Context, send Publish) (bool, error
 		return false, err
 	}
 
+	s.count("publish_claim")
+	if attempt > 1 {
+		s.count("publish_retry")
+	}
 	// Never hold a database lock over a broker round trip. Reclaim an expired
 	// lease even if the sender crashed just after a successful send.
 	call, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	started := time.Now()
 	sendErr := send(call, w, due)
+	if s.Observer != nil {
+		s.Observer.Duration("publish_send", time.Since(started))
+	}
 	if sendErr != nil {
+		s.count("publish_failed")
 		delay := 1 << min(attempt, 5)
 		_, err = s.DB.ExecContext(ctx, `UPDATE world_event SET publish_after=TIMESTAMPADD(SECOND,?,UTC_TIMESTAMP(3))
    WHERE id=? AND publish_attempts=? AND status=0`, delay, w.Event, attempt)
 		return true, errors.Join(sendErr, err)
 	}
+	s.count("publish_confirmed")
 	_, err = s.DB.ExecContext(ctx, `UPDATE world_event SET publish_after=NULL,published_at=UTC_TIMESTAMP(3) WHERE id=? AND publish_attempts=?`, w.Event, attempt)
 	return true, err
 }

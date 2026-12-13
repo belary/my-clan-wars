@@ -2,14 +2,10 @@ package worker
 
 import (
 	"context"
-	"fmt"
-	"net"
-	"net/url"
 	"os"
 	"testing"
 	"time"
 
-	"my-clan-wars/config"
 	"my-clan-wars/internal/testdb"
 	"my-clan-wars/services"
 	"my-clan-wars/settings"
@@ -18,14 +14,7 @@ import (
 // Use the production relay and consumer without Tick or HTTP catch-up, so
 // the only way to complete the order is a real broker delivery.
 func TestPulsarDelayedCity(t *testing.T) {
-	addr := os.Getenv("SLG_TEST_PULSAR_URL")
-	if addr == "" {
-		t.Skip("SLG_TEST_PULSAR_URL unset")
-	}
-	u, err := url.Parse(addr)
-	if err != nil || u.Scheme != "pulsar" || !net.ParseIP(u.Hostname()).IsLoopback() || u.User != nil || u.Path != "" || u.Port() == "" {
-		t.Fatal("test broker must be a local Pulsar endpoint")
-	}
+	cfg := testdb.Pulsar(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	game, err := services.New(testdb.Open(t))
@@ -57,9 +46,8 @@ func TestPulsarDelayedCity(t *testing.T) {
 		t.Fatal(err)
 	}
 	game.Now = time.Now
-	cfg := config.Config{PulsarURL: addr, PulsarTopic: fmt.Sprintf("persistent://public/default/slg-test-%d", time.Now().UnixNano())}
 	done := make(chan error, 1)
-	go func() { done <- connect(ctx, game, cfg) }()
+	go func() { done <- ServeBroker(ctx, game, cfg) }()
 	joined := false
 	defer func() {
 		cancel()
