@@ -1,5 +1,7 @@
 # MVP 研发计划与接手检查
 
+> 2026-12-13 更新。建造幂等、基线对账与多 Worker 恢复已完成，见[阶段记录](plans/2026-12-13.md)。下一步按 [12 月 14 日工作计划](plans/2026-12-14.md)验证 Redis 扫描协调。
+
 > 四资源经营后端的下一阶段先读 [架构调整与实施方案](ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](SCALABILITY_TASKS.md) 推进。现有实现见 [架构与消息时序](CITY_DELIVERY.md)，验证范围见 [实测记录](VALIDATION.md)。
 
 > 2026-12-12 更新。玩法评审见 [V0.5 交接文档](SLG_MVP_HANDOFF_v0.5.md) 第 9 节。第 7 节收录十个世界、城市、海上与君主事件。先做 [设计评审](CODEX_REVIEW_PROMPT.md)。下文保留 12 月 11 日的工程记录及当时的阶段设想。
