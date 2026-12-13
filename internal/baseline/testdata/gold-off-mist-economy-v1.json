@@ -1,0 +1,35 @@
+{
+  "Ruleset": "mist-economy-v1",
+  "Request": "natural-order",
+  "Hash": "d110a982eb71af6ac5add2436c9d2ceb7915bbc836e2acaca203fad9b9bb15e8",
+  "Receipt": {
+    "id": "1",
+    "status": 0,
+    "start_at": "2026-12-13T10:00:01Z",
+    "finish_at": "2026-12-13T10:02:31Z",
+    "building_id": "2",
+    "target_level": 1
+  },
+  "EventID": 1,
+  "DueAt": "2026-12-13T10:02:31Z",
+  "Pending": {
+    "OrderStatus": 0,
+    "EventStatus": 0,
+    "Level": 0,
+    "CompletedAt": null,
+    "ProcessedAt": null,
+    "Stock": [680003333, 660003333, 680003333, 730003888],
+    "Carry": [1200, 1200, 1200, 3200],
+    "SettledAt": "2026-12-13T10:00:01Z"
+  },
+  "Completed": {
+    "OrderStatus": 1,
+    "EventStatus": 1,
+    "Level": 1,
+    "CompletedAt": "2026-12-13T10:02:31Z",
+    "ProcessedAt": "2026-12-13T10:02:38Z",
+    "Stock": [680503333, 660503333, 680503333, 730587222],
+    "Carry": [1200, 1200, 1200, 800],
+    "SettledAt": "2026-12-13T10:02:31Z"
+  }
+}

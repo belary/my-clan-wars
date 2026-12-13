@@ -1,0 +1,35 @@
+{
+  "Ruleset": "dev-economy-v1",
+  "Request": "natural-order",
+  "Hash": "660aa253ee01a15e39acaa8be48a1be656038a6b5e6e4833a0293f89b15d2ca6",
+  "Receipt": {
+    "id": "1",
+    "status": 0,
+    "start_at": "2026-12-13T10:00:01Z",
+    "finish_at": "2026-12-13T10:00:06Z",
+    "building_id": "2",
+    "target_level": 1
+  },
+  "EventID": 1,
+  "DueAt": "2026-12-13T10:00:06Z",
+  "Pending": {
+    "OrderStatus": 0,
+    "EventStatus": 0,
+    "Level": 0,
+    "CompletedAt": null,
+    "ProcessedAt": null,
+    "Stock": [190000000, 190000000, 195000000, 195000000, 199000000],
+    "Carry": null,
+    "SettledAt": "2026-12-13T10:00:01Z"
+  },
+  "Completed": {
+    "OrderStatus": 1,
+    "EventStatus": 1,
+    "Level": 1,
+    "CompletedAt": "2026-12-13T10:00:06Z",
+    "ProcessedAt": "2026-12-13T10:00:13Z",
+    "Stock": [190000000, 190000000, 195000000, 195000000, 199000000],
+    "Carry": null,
+    "SettledAt": "2026-12-13T10:00:06Z"
+  }
+}

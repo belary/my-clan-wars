@@ -264,7 +264,16 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 		}
 		// Initial resources and buildings are part of the explicitly versioned dev ruleset.
 		if w.Code == MistRuleset {
-			return initMistCity(ctx, tx, worldID, w.Ruleset, out.CityID, now)
+			if err := initMistCity(ctx, tx, worldID, w.Ruleset, out.CityID, now); err != nil {
+				return err
+			}
+			// This transaction already owns the exclusive world lock.
+			policy, err := latestGoldPolicy(ctx, tx, worldID)
+			if err != nil || !policy.Grant {
+				return err
+			}
+			_, err = grantWelcome(ctx, tx, worldID, out.WorldPlayerID, out.CityID, policy, goldFounding, now)
+			return err
 		}
 		if w.Code != "dev-economy-v1" {
 			return fmt.Errorf("initialization unsupported for ruleset %s", w.Code)

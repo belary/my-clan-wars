@@ -1,6 +1,6 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发和试玩，当前数据库迁移版本为 **4**。在 PowerShell 中进入仓库根目录（含 `go.mod` 和 `main.go`），以下命令均从这里运行。
+适用于 Windows 本地开发和试玩，最新迁移为 **8**。API、Worker、合并服务和金币管理命令均要求至少版本 8。在 PowerShell 中进入仓库根目录（含 `go.mod` 和 `main.go`），以下命令均从这里运行。
 
 | 现在要做什么 | 从哪里开始 |
 |---|---|
@@ -143,12 +143,40 @@ go run . -action worker
 
 ## 启用 Pulsar
 
-不设置 `SLG_PULSAR_URL` 时，Worker 直接分页扫描 MySQL，Redis 也无需启动。若已有支持延迟投递的本地 Pulsar，在**每个运行 Worker 的终端**先设置以下变量，再启动 `worker` 或 `serve`。启动脚本不会安装或启动 Broker。
+不设置 `SLG_PULSAR_URL` 时，Worker 直接分页扫描 MySQL。当前 Redis 尚未接入。
+
+### 启动本机 Broker
+
+仓库已提供 [Windows 启动脚本](../scripts/local-pulsar.ps1)，使用本机 `.local/apache-pulsar-4.0.14/` 和 `.local/jdk-21.0.13.1+2-jre/`。这些安装文件不在 Git 中，脚本会检查是否存在，不自动下载安装。当前机器系统默认 Java 为 8，脚本直接调用项目目录中的 Java 21。若启动时报文件缺失，先准备对应版本到上述路径。
+
+在仓库根目录运行以下命令。Start 在后台启动并等待 HTTP 健康检查通过，重复执行时复用本脚本已启动的进程。
+
+```powershell
+.\scripts\local-pulsar.ps1 -Action Start
+.\scripts\local-pulsar.ps1 -Action Status
+Invoke-RestMethod -Uri 'http://127.0.0.1:8080/admin/v2/brokers/health' -TimeoutSec 5
+```
+
+就绪时显示 `Pulsar ready at pulsar://127.0.0.1:6650`。Broker 和管理接口分别监听 `127.0.0.1:6650`、`127.0.0.1:8080`，BookKeeper 使用额外的本机随机端口。脚本确认端口归属并调用 Broker 健康接口，不只判断端口是否打开。若 6650 或 8080 被其他进程占用，先检查端口和进程。
+
+该启动方式用于本机开发和故障演练，采用内存元数据，每次新建进程使用独立的数据子目录。**重启不保留 Topic、订阅和待投递消息的可靠恢复能力**。游戏订单保存在 MySQL，重新启动 Worker 后由扫描补偿结算。需要验证 Broker 消息持久化或部署时，应另行配置持久化元数据环境。
+
+出现启动错误时检查以下本地日志。首次启动可能需要数十秒，启动器最多等待 45 秒。超时后先执行 Status，避免反复新建进程。
+
+```powershell
+Get-Content .\.local\mist-pulsar.stdout.log -Tail 30
+Get-Content .\.local\mist-pulsar.stderr.log -Tail 30
+```
+
+### 启动 Worker 连接 Broker
+
+Broker 就绪后，在**每个运行 Worker 的终端**先设置以下变量，再按前文设置 `SLG_DSN` 并启动 Worker。
 
 ```powershell
 $env:SLG_PULSAR_URL = 'pulsar://127.0.0.1:6650'
 $env:SLG_PULSAR_TOPIC = 'persistent://public/default/mist-city-event-v1'
 $env:SLG_PULSAR_SUBSCRIPTION = 'mist-city-worker-v1'
+go run . -action worker
 ```
 
 同一数据库的实例共用 Topic 和订阅。不同数据库要使用不同 Topic，并隔离订阅和凭据。若此前已启用 Pulsar，沿用原配置。需要认证时通过环境注入 `SLG_PULSAR_TOKEN`。日志出现 `city delivery connected` 表示订阅与生产者已建立。
@@ -160,6 +188,17 @@ $env:SLG_PULSAR_SUBSCRIPTION = 'mist-city-worker-v1'
 
 每页默认最多 64 个队列。积压多页时，30 秒不能视为全部补算完毕的期限。并发预算及调节方法见 [Worker 参数](CITY_DELIVERY.md#worker-参数与隔离)。
 
+### 停止本机 Broker
+
+先在 Worker 窗口按 Ctrl+C，等待处理器退出，再停止本地 Broker。
+
+```powershell
+.\scripts\local-pulsar.ps1 -Action Stop
+.\scripts\local-pulsar.ps1 -Action Status
+```
+
+脚本依据记录的 PID、Java 路径和本次进程标记核对身份，只停止自己启动的实例。此处适用于临时 Broker 的进程停止，数据目录保留，重启采用新的内存元数据。
+
 若要主动切回纯 MySQL，先停 Worker，在各启动终端清除以下变量并重启。已有订单保留在 MySQL。
 
 ```powershell
@@ -168,7 +207,11 @@ Remove-Item Env:SLG_PULSAR_URL,Env:SLG_PULSAR_TOPIC,Env:SLG_PULSAR_SUBSCRIPTION,
 
 ## 升级已有数据库
 
-**升级顺序为停写、备份、迁移、核对、恢复服务。** 当前版本的 API、Worker 和合并服务都要求迁移版本至少为 4。已有库即使显示版本 4，也应使用目标代码的迁移命令核对历史文件校验值。不要用初始化命令替代升级。
+**升级顺序为停写、备份、迁移、核对、恢复服务。** 首次建城事务已接入金币策略和钱包。已有库即使显示版本 8，也应使用目标代码的迁移命令核对历史文件校验值。不要用初始化命令替代升级。
+
+第 5 版更新 24 张表的字段注释，第 6 版新增空的世界金币策略表，第 7 版新增钱包、流水和补发进度。第 8 版调整订单表的完工凭证和时间约束。包含 CHECK 或生成列的表可能发生重建和短时元数据锁等待，仍按停写备份流程操作。字段含义见[数据库表与字段说明](DATABASE_SCHEMA.md)。
+
+MySQL 对在线 DDL 的支持取决于操作和表定义，参考 [MySQL 8.4 在线 DDL 说明](https://dev.mysql.com/doc/refman/8.4/en/innodb-online-ddl-operations.html)。
 
 ### 1. 停写并记录原状态
 
@@ -223,10 +266,14 @@ if ($LASTEXITCODE -ne 0) { throw '迁移未成功，保持停服并核查错误'
 | [2](../migrations/000002_mist_economy.up.sql) | 增加四资源库存、建筑实例等结构，保留旧版五资源建筑 |
 | [3](../migrations/000003_service_relations.up.sql) | 移除数据库外键，由服务层检查业务关系，保留索引、唯一键和检查约束 |
 | [4](../migrations/000004_city_delivery.up.sql) | 为四资源建筑事件回填订单所属城市，待处理事件进入可投递状态。旧规则事件仍走编号为 0 的世界队列 |
+| [5](../migrations/000005_schema_comments.up.sql) | 补齐或纠正 188 个字段注释及 2 个表注释，全部 233 个字段都有说明。字段类型、默认值、生成列、排序规则、索引、约束及业务数据保持原样 |
+| [6](../migrations/000006_world_gold_policy.up.sql) | 新增 `world_gold_policy`，保留现有世界、规则与订单。默认无策略记录，发放和消费均关闭。升级及启动均不会发放金币或加速建筑 |
+| [7](../migrations/000007_gold_wallet.up.sql) | 新增 `gold_wallet`、`gold_ledger`、`gold_backfill` 三张空表。旧世界和原订单保持不变。升级前若已通过内部测试写入版本 6 策略，先核查各世界最新配置，新建城会遵循该配置 |
+| [8](../migrations/000008_gold_completion.up.sql) | `game_order` 增加可空唯一列 `gold_ledger_id` 并更新完工约束，已有订单、原定时间及开工回执保持原值。升级不会扣金币或改变工期。新旧实例不可同时处理订单 |
 
 ### 4. 核对迁移结果并恢复服务
 
-仍保持停服。重新执行第 1 步查询，确认版本记录连续为 1 至 4，订单和事件各状态数量与升级前相符。再执行以下只读检查。两项异常计数都应为 0。
+仍保持停服。重新执行第 1 步查询，确认版本记录连续为 1 至 8，订单和事件各状态数量与升级前相符。再执行以下只读检查。两项异常计数都应为 0。
 
 ```sql
 SELECT COUNT(*) AS invalid_mist_build_events
@@ -260,6 +307,55 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8081/healthCheck'
 - [ ] `game_order.completed_at` 等于 `finish_at`，事件的 `processed_at` 可以晚于 `due_at`。停机期间到期的订单仍按原定秒切换产率。
 - [ ] 若启用 Pulsar，检查 Worker 连接日志和事件投递状态。单凭订单完成无法区分延迟消息与扫描补偿，验证路径见[集成测试记录](VALIDATION.md)。
 
+## 试玩金币发放与对账
+
+先按[手动启动](#手动启动)选定数据库，确认所有负责建城的实例已升级。仅在指定四资源世界开启。管理命令直连 MySQL，不经玩家接口。启动、迁移、重复加入都不会自动补发。首轮新老领主共用批次 `mist-welcome-v1`，每人 4 枚，消费关闭。
+
+**1. 预览**　在仓库根目录执行，核对世界编号、当前版本、活跃首都人数、已发人数、待发枚数。没有配置记录时版本为 0。
+
+```powershell
+$worldId = [long](Read-Host '输入目标四资源世界 world_id')
+go run . -action gold-preview -world-id $worldId
+```
+
+**2. 启用新建赠送**　下列命令会修改目标世界的策略。输入刚核对的 `revision`。已经开启时直接进入补发。变更前后各输出一行 JSON，使用最后一行的版本。
+
+```powershell
+$revision = [long](Read-Host '输入预览结果的 revision')
+go run . -action gold-enable-grants -world-id $worldId -gold-revision $revision
+```
+
+**3. 补发历史首都并对账**　输入当前已开启发放的版本。每页默认 50 人，可选 1–200。输出依次为预览、各已提交页和结束统计。页内 `granted` 是本页新增人数，首尾统计的同名字段是当前符合条件者中已发人数。
+
+```powershell
+$revision = [long](Read-Host '输入已启用发放的 revision')
+go run . -action gold-backfill -world-id $worldId -gold-revision $revision -page-size 50
+if ($LASTEXITCODE -ne 0) { throw '补发中止，请重新预览并核对进度' }
+go run . -action gold-audit -world-id $worldId
+```
+
+补发按成员编号升序扫描，进度和钱包同事务提交。中断后重新预览，确认版本再执行同一补发命令。版本变化会停止旧任务。末页将游标归零，下次可覆盖恢复有效的低编号成员。已领过的成员不会再次获赠。若遇到重复部署，先用预览和对账确认结果。
+
+对账读取同一快照。发放开启时应满足 `pending_coins=0`、`mismatched_members=0`、`mismatched_orders=0`、`balance=credits-debits`，每个批次的 `coins` 应为 `members` 的 4 倍。停发后 `pending_coins` 仅表示若开启将补发的金额。发现账差或发放开启时仍有待发，命令返回非零退出码。发现账差时暂停发放，按 `first_mismatched_member` 核查流水，保留原记录。
+
+**4. 按需停发**　仅在需要停止新建赠送与补发时执行。已经入账的余额和历史凭证继续保留。
+
+```powershell
+go run . -action gold-preview -world-id $worldId
+$revision = [long](Read-Host '核对世界后输入最新 revision')
+go run . -action gold-disable-grants -world-id $worldId -gold-revision $revision
+```
+
+**玩家余额**　服务启动后，玩家可携带原开发令牌调用 `GET /api/v1/worlds/:world/gold`，返回本人的 `data.balance` 十进制字符串。有效成员尚未发放时返回 `"0"`。示例使用当前终端已配置的开发令牌。
+
+```powershell
+Invoke-RestMethod -Uri "http://127.0.0.1:8081/api/v1/worlds/$worldId/gold" -Headers @{Authorization = "Bearer $env:SLG_DEV_TOKEN"}
+```
+
+**迁移 7 中断**　停写并核对版本、三张新表及其内容。仅在恢复副本证实残留表是本次未登记的空表时，将其改名隔离再重跑迁移。存在业务数据时先从备份恢复到独立库核对，保留现场，禁止直接清空表或补写版本记录。
+
+**迁移 8 中断**　保持停写，核对版本 8 记录、`game_order.gold_ledger_id`、唯一索引 `uk_order_gold_ledger` 与 `ck_order_completion`。若 ALTER 已生效但版本未登记，保留现场并在独立库恢复升级前备份，验证重跑结果。勿盲目重复 ALTER。运行 `gold-audit` 时还会检查原事件、实际生效时间和提前完工的消费回执。检查失败时先核对原记录，避免人工改写原定工期。
+
 ## 故障排查
 
 | 现象 | 处理方式 |
@@ -267,7 +363,7 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8081/healthCheck'
 | 8081 被占用 | 查看端口所属 PID，确认是否已有试玩服务。复用原窗口或正常停止旧服务，不要直接结束未知进程 |
 | 数据库连接失败或找不到原村庄 | 确认端口、库名和玩家编号。快捷脚本按参数选库，并自行生成令牌，不沿用终端已有的 DSN 和令牌 |
 | HTTP 401 或页面要求重新登录 | 输入当前服务的开发令牌。手动启动时核对 `-player-id`，切勿用世界或城市编号代替 |
-| `city delivery requires migration 4` | 核对目标库与 `schema_migration` 是否可读，再按升级流程执行迁移 |
+| `game services require migration 8` | 核对目标库与 `schema_migration` 是否可读，再按升级流程执行迁移 |
 | `migration lock unavailable` | 排查并行迁移进程，等待其结束，重新核对版本记录 |
 | `checksum mismatch` | 核对原提交下迁移文件及换行符。恢复与数据库记录对应的文件，保留历史校验值 |
 | `unversioned/nonempty`、重复列、重复索引或部分 DDL 失败 | 保持停服，比较版本记录、实际表结构、索引与失败语句。先在备份副本确认修复路径，避免直接重跑或删除原表 |

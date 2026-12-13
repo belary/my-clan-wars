@@ -8,6 +8,8 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
+本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。运行服务前需要迁移到版本 8。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
+
 下一阶段先读 [多副本与 Redis 实施方案](docs/ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](docs/SCALABILITY_TASKS.md) 验证跨节点重试、消息分发、扫描分工和容量。
 
 已有存档升级前，请先停止旧版服务并备份，再按[升级已有数据库](docs/STARTUP_AND_UPGRADE.md#升级已有数据库)执行版本校验、迁移和验收。

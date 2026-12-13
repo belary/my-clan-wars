@@ -74,10 +74,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e)
-	}
-	if err == nil {
-		_, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", s.Now().UTC(), e.ID)
+		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e, nil)
 	}
 	if err == nil && scope == 0 {
 		err = watermark(ctx, tx, worldID, e.Due)
@@ -104,21 +101,22 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	return target == 0 || target != e.ID, nil
 }
 
-func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, ruleCode string, e event) error {
+func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, ruleCode string, e event, paid *paidCompletion) error {
 	if e.Type != 1 || e.SubjectType != 1 || e.Priority != 10 {
 		return fmt.Errorf("unsupported event type or priority")
 	}
 	var orderWorld, city, building int64
 	var level, target, status int
-	var finish time.Time
+	var start, finish time.Time
+	var code string
 	var effects []byte
 	var ruleset, worldRuleset int64
-	err := tx.QueryRowContext(ctx, `SELECT o.world_id,o.city_id,o.building_id,o.expected_level,o.target_level,o.status,o.finish_at,l.effects,b.ruleset_id,w.ruleset_id FROM game_order o
+	err := tx.QueryRowContext(ctx, `SELECT o.world_id,o.city_id,o.building_id,o.expected_level,o.target_level,o.status,o.start_at,o.finish_at,l.effects,b.ruleset_id,w.ruleset_id,b.code FROM game_order o
  JOIN city c ON c.id=o.city_id AND c.world_id=o.world_id `+cityRelations+`
  JOIN city_building cb ON cb.id=o.building_id AND cb.city_id=o.city_id
  JOIN cfg_building b ON b.id=cb.building_type_id AND (b.faction_id IS NULL OR b.faction_id=wp.faction_id)
  JOIN cfg_building_level l ON l.building_type_id=b.id AND l.level=o.target_level
- WHERE o.id=? AND o.queue_type=1`, e.Subject).Scan(&orderWorld, &city, &building, &level, &target, &status, &finish, &effects, &ruleset, &worldRuleset)
+ WHERE o.id=? AND o.queue_type=1`, e.Subject).Scan(&orderWorld, &city, &building, &level, &target, &status, &start, &finish, &effects, &ruleset, &worldRuleset, &code)
 	if err != nil {
 		return err
 	}
@@ -132,8 +130,21 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 	if actual != level {
 		return fmt.Errorf("unexpected effective building level")
 	}
+	effective := e.Due
+	var charge sql.NullInt64
+	if paid != nil {
+		if ruleCode != MistRuleset || !trialFinishType(code) || paid.At.Before(start) || !paid.At.Before(finish) ||
+			paid.Order != e.Subject || paid.City != city || paid.World != worldID {
+			return ErrInvalid
+		}
+		if err = paid.verify(ctx, tx); err != nil {
+			return err
+		}
+		effective = paid.At
+		charge = sql.NullInt64{Int64: paid.Ledger, Valid: true}
+	}
 	if ruleCode == MistRuleset {
-		if err = settleMistEvent(ctx, tx, worldID, city, ruleset, e); err != nil {
+		if err = settleMistEvent(ctx, tx, worldID, city, ruleset, e.ID, effective); err != nil {
 			return err
 		}
 	} else {
@@ -159,7 +170,14 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 	if _, err = tx.ExecContext(ctx, "UPDATE city_building SET level=? WHERE id=?", target, building); err != nil {
 		return err
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE game_order SET status=1,completed_at=finish_at WHERE id=?", e.Subject)
+	if _, err = tx.ExecContext(ctx, "UPDATE game_order SET status=1,completed_at=?,gold_ledger_id=? WHERE id=?", effective, charge, e.Subject); err != nil {
+		return err
+	}
+	processed := s.Now().UTC()
+	if processed.Before(effective) {
+		return ErrTime
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", processed, e.ID)
 	return err
 }
 

@@ -312,16 +312,18 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 	}}, nil
 }
 
-func settleMistEvent(ctx context.Context, tx *sql.Tx, world, city, ruleset int64, e event) error {
+// Read the old sites before the upgrade. The next read or write derives
+// rates and capacities from the new level, starting at this watermark.
+func settleMistEvent(ctx context.Context, tx *sql.Tx, world, city, ruleset, eventID int64, effective time.Time) error {
 	r, _, err := mistState(ctx, tx, city, ruleset)
 	if err != nil {
 		return err
 	}
-	settled, err := r.At(e.Due)
+	settled, err := r.At(effective)
 	if err != nil {
 		return err
 	}
-	if err = models.MistLedger(ctx, tx, world, city, 2, e.ID, 1, 1, r.Balance, settled.Balance, e.Due); err != nil {
+	if err = models.MistLedger(ctx, tx, world, city, 2, eventID, 1, 1, r.Balance, settled.Balance, effective); err != nil {
 		return err
 	}
 	return models.SaveMist(ctx, tx, city, settled)

@@ -28,10 +28,13 @@ func main() {
 }
 func run() error {
 	configPath := flag.String("config", "env/local/config.yaml", "YAML configuration")
-	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker")
+	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker | gold-preview | gold-enable-grants | gold-disable-grants | gold-backfill | gold-audit")
 	worldName := flag.String("world", "dev-world", "development world name")
 	uid := flag.String("player", "dev-player", "local player identifier")
 	playerID := flag.Int64("player-id", 0, "development token is bound to this player")
+	worldID := flag.Int64("world-id", 0, "numeric world ID for gold operations")
+	revision := flag.Int64("gold-revision", -1, "expected policy revision from gold-preview")
+	pageSize := flag.Int("page-size", 50, "number of members per gold backfill transaction (1..200)")
 	flag.Parse()
 	cfg, err := config.Load(*configPath)
 	if err != nil {
@@ -52,13 +55,16 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	if *action == "serve" || *action == "worker" || *action == "api" {
+	switch *action {
+	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
 		var version int
-		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&version); err != nil || version < 4 {
-			return fmt.Errorf("city delivery requires migration 4; run -action migrate before starting services")
+		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&version); err != nil || version < 8 {
+			return fmt.Errorf("game services require migration 8; run -action migrate before starting services")
 		}
 	}
 	switch *action {
+	case "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
+		return runGold(ctx, game, *action, *worldID, *revision, *pageSize, json.NewEncoder(os.Stdout))
 	case "migrate", "migrate-mist":
 		return settings.MigrateMist(ctx, pool, "migrations")
 	case "init", "init-mist":

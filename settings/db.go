@@ -74,7 +74,19 @@ func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
 	if err := applyMigration(ctx, db, filepath.Join(dir, "000003_service_relations.up.sql"), 3); err != nil {
 		return err
 	}
-	return applyMigration(ctx, db, filepath.Join(dir, "000004_city_delivery.up.sql"), 4)
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000004_city_delivery.up.sql"), 4); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000005_schema_comments.up.sql"), 5); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000006_world_gold_policy.up.sql"), 6); err != nil {
+		return err
+	}
+	if err := applyMigration(ctx, db, filepath.Join(dir, "000007_gold_wallet.up.sql"), 7); err != nil {
+		return err
+	}
+	return applyMigration(ctx, db, filepath.Join(dir, "000008_gold_completion.up.sql"), 8)
 }
 
 func applyMigration(ctx context.Context, db *sql.DB, path string, version int) error {

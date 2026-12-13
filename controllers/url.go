@@ -51,6 +51,7 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 		c.Next()
 	})
 	g.POST("/worlds/:world/join", ctl.Join)
+	g.GET("/worlds/:world/gold", ctl.Gold)
 	g.GET("/worlds/:world/cities/:city", ctl.City)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
@@ -100,6 +101,16 @@ func respond(c *gin.Context, result any, err error) {
 	}
 	slog.Error("game request failed", "error", err)
 	responses.FailCode(c, 500, "internal error", "internal_error", true)
+}
+
+func (ctl Controller) Gold(c *gin.Context) {
+	w, ok := id(c, "world")
+	if !ok {
+		return
+	}
+	c.Header("Cache-Control", "private, no-store")
+	out, err := ctl.Game.Gold(c.Request.Context(), w, ctl.PlayerID)
+	respond(c, out, err)
 }
 
 func (ctl Controller) Join(c *gin.Context) {
