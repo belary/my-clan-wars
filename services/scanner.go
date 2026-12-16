@@ -37,12 +37,24 @@ func (s *GameService) Tick(ctx context.Context) error {
 
 func (s *GameService) TickLegacy(ctx context.Context) error { return s.defaultScanner().Legacy(ctx) }
 
-func (s *Scanner) Legacy(ctx context.Context) error { return s.scan(ctx, &s.legacy, "e.city_id=0", 1) }
+func (s *Scanner) Legacy(ctx context.Context) error {
+	return s.scan(ctx, &s.legacy, "e.city_id=0", 1, nil)
+}
 func (s *Scanner) Cities(ctx context.Context) error {
-	return s.scan(ctx, &s.cities, "e.city_id>0", s.workers)
+	return s.scan(ctx, &s.cities, "e.city_id>0", s.workers, nil)
 }
 
-func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots int) error {
+// CityPage stages a shared cursor independently of the local fallback cursor.
+// The caller may publish it only after this page and its lease checks succeed.
+func (s *Scanner) CityPage(ctx context.Context, after QueueID, admit func() error) (QueueID, error) {
+	page := scanCursor{after: after}
+	if err := s.scan(ctx, &page, "e.city_id>0", s.workers, admit); err != nil {
+		return after, err
+	}
+	return page.after, nil
+}
+
+func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots int, admit func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
@@ -62,7 +74,17 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 			for index := i; index < len(ids) && ctx.Err() == nil; index += slots {
 				id := ids[index]
 				for range min(s.events, s.game.MaxCatchup) {
+					if admit != nil {
+						if err := admit(); err != nil {
+							failures[index] = err
+							return
+						}
+					}
 					done, e := s.game.processHead(ctx, id.World, id.City, 0, "scan")
+					if admit != nil && errors.Is(e, ErrBlocked) {
+						s.game.count("scan_blocked")
+						break
+					}
 					if e != nil {
 						failures[index] = fmt.Errorf("world %d city %d: %w", id.World, id.City, e)
 						break

@@ -25,6 +25,7 @@ func (r *recorder) count(name string) int64 {
 }
 
 func (d *dataset) startWorker(t *testing.T, c config.Config, r *recorder, scan bool) func() {
+	c.DSN = d.dsn
 	pool, err := settings.InitDb(d.dsn)
 	must(t, err)
 	g, err := services.New(pool)

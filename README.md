@@ -1,5 +1,7 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+最新接手说明见 [12 月 16 日交接](docs/handoffs/2026-12-16.md)，包含 R1–R3 结果、随身存档与素材恢复步骤、回归环境和下一步扩容 D1。
+
 Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合并运行或分别启动。默认由 Worker 扫描 MySQL，配置 Pulsar 后支持延迟投递。
 
 当前可试玩 [四资源经营与建造](docs/MIST_ECONOMY.md)。在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
@@ -10,7 +12,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。运行服务前需要迁移到版本 8。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
 
-下一阶段先读 [多副本与 Redis 实施方案](docs/ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](docs/SCALABILITY_TASKS.md) 验证跨节点重试、消息分发、扫描分工和容量。
+Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探测)与[城市扫描协调](docs/STARTUP_AND_UPGRADE.md#启用与关闭城市扫描协调)，两项默认关闭。启用协调后，多实例按轮次共享分页进度。Redis 不可用时，各实例可继续本地扫描。MySQL 仍负责事件顺序与结算。
 
 已有存档升级前，请先停止旧版服务并备份，再按[升级已有数据库](docs/STARTUP_AND_UPGRADE.md#升级已有数据库)执行版本校验、迁移和验收。
 

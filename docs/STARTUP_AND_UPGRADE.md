@@ -9,6 +9,8 @@
 | 拉取了新代码，已有存档需要保留 | [升级已有数据库](#升级已有数据库)，先停服备份 |
 | 需要自己指定玩家、分开启动 API 和 Worker | [手动启动](#手动启动) |
 | 需要验证多 Worker 延迟投递 | [启用 Pulsar](#启用-pulsar) |
+| 需要验证 Redis 连通、降级与恢复 | [可选 Redis 探测](#可选-redis-探测) |
+| 多实例只需一位 Worker 扫描到期城市 | [启用与关闭城市扫描协调](#启用与关闭城市扫描协调) |
 | 启动失败、看不到原村庄或订单未完工 | [故障排查](#故障排查) |
 
 ## 快捷启动
@@ -141,9 +143,68 @@ go run . -action worker
 
 `api` 不启动后台扫描。`worker` 不监听 HTTP，也不需要玩家令牌。可在更多终端运行同一版本的 Worker。使用独立 Worker 时，避免同时启动默认的 `serve`，否则会多出一个扫描者。每个进程的 MySQL 连接池上限为 12。
 
+## 可选 Redis 探测
+
+默认无需 Redis。启用时在本地 YAML 副本保留原有配置，再追加以下内容。地址和可选凭据通过进程环境传入。仅合并服务中启用的 Worker 或独立 Worker 建立连接。
+
+```yaml
+redis:
+  enabled: true
+  scan_enabled: false
+  environment: local
+  pool_size: 2
+  acquire_timeout: 200ms
+  dial_timeout: 100ms
+  io_timeout: 100ms
+```
+
+在已设置本机 `SLG_DSN` 的终端运行，配置副本路径以实际值为准。
+
+```powershell
+$env:SLG_REDIS_ADDR = '127.0.0.1:6379'
+go run . -config .local/redis-worker.yaml -action worker
+```
+
+可选 `SLG_REDIS_PASSWORD` 和 ACL 用户名 `SLG_REDIS_USERNAME` 只通过环境变量传入。两个开关默认关闭。上例仅探测连通性，各 Worker 仍独立扫描。移除整个 Redis 段并重启 Worker 可关闭全部 Redis 请求。
+
+上例池大小和超时均为默认值，省略或填 0 使用默认。每个 Worker 进程最多 2 条连接，1、2、4 个进程的总预算分别为 2、4、8，另计其他工具。池大小可设 1–16。获取连接共用 200 ms，包含排队、拨号和认证，拨号最多 100 ms。读写各 100 ms，单次探测总预算 400 ms，失败不在本轮重试。各超时可设 1 ms 至 1 s，拨号不能超过获取预算。
+
+扫描键前缀为 `my-clan-wars:<环境>:<数据库标识>:scan:v1:`。标识取 MySQL 网络类型、地址和库名的 SHA-256 前 16 字节，同库实例需使用一致的地址写法。凭据不参与计算。当前 PING 不读写业务键。
+
+启动后立即探测一次，随后每 5 秒一次。首次、状态变化及每 12 次探测输出 `redis health`。查看 `degraded`、`result`、单次耗时、累计超时、连接池等待与争用、降级和恢复次数。若出现 `server_rejection`，先核对认证及 PING 权限。连接错误检查地址和监听端口。超时时检查服务响应及连接池使用。恢复后下一次成功探测自动清除降级，无需重启。故障检测周期与单次调用预算分别计算，城市扫描不等待探测结果。
+
+### R2 租约验证
+
+租约组件按本机[单页实测](VALIDATION.md)暂用下列参数。它们是代码内的测试基线，尚无 YAML 开关用于更改租期。
+
+| 项目 | 当前值 |
+|---|---|
+| 所有者键 | 前缀加 `{mist}:owner`，租期 2 秒 |
+| 续租 | 每秒一次，最多两次。本地从首次申请起最多派发 4 秒 |
+| 游标和完成标记 | 前缀加 `{mist}:progress`，写入后保留 300 秒，缺失时允许重扫 |
+
+运行专项测试无需改动服务 YAML。使用回环 Redis 和独立测试库。重启用例只操作自己启动的临时子进程，使用随机端口和独立数据目录。未指定本机 Redis 可执行文件时会明确跳过该用例。只运行项目专用测试环境，不清库。
+
+```powershell
+.\scripts\local-mysql.ps1 -Action Start
+$env:SLG_TEST_DSN = 'root@tcp(127.0.0.1:13316)/'
+$env:SLG_TEST_REDIS_ADDR = '127.0.0.1:6379'
+$env:SLG_TEST_REDIS_SERVER = 'D:\tools\phpts2\apps\redis\phpts-redis-server.exe'
+go test ./worker ./internal/baseline -run '^TestLease' -count=1 -v
+```
+
+### 启用与关闭城市扫描协调
+
+1. 在所有参与同一测试库的 Worker 配置副本上同时设 `redis.enabled: true` 和 `redis.scan_enabled: true`。沿用上例嵌套 YAML。单独开启扫描会在配置校验阶段失败。需填写含库名的 `SLG_DSN`，统一 Redis 地址、环境名、MySQL 地址写法和 Pulsar 模式。不同测试批次使用不同环境名。
+2. 先确认 Redis 账号可在指定前缀执行带过期的 SET 和 Lua 脚本，允许脚本使用 TIME、GET、HMGET、HSET、EXPIRE、PEXPIRE、DEL。PING 成功只代表探测正常。重启测试 Worker，检查是否出现 `scan coordination unavailable`。该警告表示协调请求失败，未派发页面时会错峰转入本地扫描。恢复后检查 `scan coordination recovered`。
+3. 初始扫描立即竞争。无 Pulsar 时每秒一页，配置 Pulsar 后每 30 秒一页，默认每页最多 64 城、2 个并发城市、每城最多 64 个事件。旧世界队列仍由各实例每秒独立扫描。Redis 故障时额外错峰不足 250 ms，扫描保持原页大小与并发上限。故障中允许重扫。
+4. 若发现持续积压、漏单或对账异常，在所有实例将 `scan_enabled` 改回 `false`，重启 Worker。若也要关闭探测，再关闭 `enabled`。各实例从本地空游标开始，无需清理共享进度、重写事件或回滚迁移。检查待办能继续完工且余额、等级、订单、事件一致。混合开关期间可能有额外扫描。
+
+见[故障演练和对照数据](VALIDATION.md)。此功能只协调四资源城市的到期扫描，不影响旧队列、命令前补算和 Pulsar 收发。
+
 ## 启用 Pulsar
 
-不设置 `SLG_PULSAR_URL` 时，Worker 直接分页扫描 MySQL。当前 Redis 尚未接入。
+不设置 `SLG_PULSAR_URL` 时，Worker 直接分页扫描 MySQL。启用 Redis 探测不改变扫描间隔。
 
 ### 启动本机 Broker
 

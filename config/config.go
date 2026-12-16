@@ -9,6 +9,8 @@ import (
 )
 
 type Config struct {
+	Redis RedisConfig `yaml:"redis"`
+
 	Consumers          int    `yaml:"consumers"`
 	Prefetch           int    `yaml:"prefetch"`
 	Direct             bool   `yaml:"direct_consume"`
@@ -41,6 +43,9 @@ func Load(path string) (Config, error) {
 		return c, err
 	}
 	c.DSN = os.Getenv("SLG_DSN")
+	c.Redis.Addr = os.Getenv("SLG_REDIS_ADDR")
+	c.Redis.Username = os.Getenv("SLG_REDIS_USERNAME")
+	c.Redis.Password = os.Getenv("SLG_REDIS_PASSWORD")
 	c.DevToken = os.Getenv("SLG_DEV_TOKEN")
 	c.PulsarToken = os.Getenv("SLG_PULSAR_TOKEN")
 	c.PulsarURL = os.Getenv("SLG_PULSAR_URL")

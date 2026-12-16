@@ -1,6 +1,8 @@
 # MVP 研发计划与接手检查
 
-> 2026-12-13 更新。建造幂等、基线对账与多 Worker 恢复已完成，见[阶段记录](plans/2026-12-13.md)。下一步按 [12 月 14 日工作计划](plans/2026-12-14.md)验证 Redis 扫描协调。
+> 2026-12-16 更新。[12 月 17 日工作计划](plans/2026-12-17.md)的 R1–R3 已提前完成。城市扫描协调默认关闭，开关对照、断连和回退[验证通过](VALIDATION.md)。下一步从[扩容 D1](SCALABILITY_TASKS.md)处理请求身份。[金币与立即完工](plans/2026-12-13-gold-instant-completion.md)另从金币 D1 续做。
+
+> 2026-12-13 更新。建造幂等、基线对账与多 Worker 恢复已完成，见[阶段记录](plans/2026-12-13.md)。
 
 > 四资源经营后端的下一阶段先读 [架构调整与实施方案](ARCHITECTURE_EVOLUTION.md)，再按 [扩容与可靠性任务清单](SCALABILITY_TASKS.md) 推进。现有实现见 [架构与消息时序](CITY_DELIVERY.md)，验证范围见 [实测记录](VALIDATION.md)。
 

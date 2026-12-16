@@ -29,6 +29,12 @@ func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
 	cfg = cfg.WorkerDefaults()
 	scan := services.NewScanner(game, cfg.ScanPage, cfg.ScanEvents, cfg.ScanWorkers)
 	var wg sync.WaitGroup
+	client := newRedisClient(cfg.Redis)
+	if client != nil {
+		defer client.pool.Close()
+		client.observer = game.Observer
+		wg.Go(func() { poll(ctx, 5*time.Second, client.probe) })
+	}
 	interval := time.Second
 	if cfg.PulsarURL != "" {
 		interval = 30 * time.Second
@@ -44,7 +50,17 @@ func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
 		})
 	}
 	wg.Go(func() { poll(ctx, time.Second, scan.Legacy) })
-	poll(ctx, interval, scan.Cities)
+	if cfg.Redis.ScanEnabled {
+		store, err := newScanLeaseStore(client, cfg)
+		if err != nil {
+			report(err)
+		} else {
+			coordinator := cityCoordinator{store: store, interval: interval, scanner: scan}
+			coordinator.run(ctx)
+		}
+	} else {
+		poll(ctx, interval, scan.Cities)
+	}
 	wg.Wait()
 }
 

@@ -77,9 +77,18 @@ func TestBrokerScale(t *testing.T) {
 }
 
 func TestBrokerCompetition(t *testing.T) {
-	for _, n := range []int{1, 4} {
-		t.Run(fmt.Sprint(n), func(t *testing.T) {
+	for _, mode := range []string{"1", "4", "4-coordinated"} {
+		t.Run(mode, func(t *testing.T) {
 			cfg := testdb.Pulsar(t)
+			n := 4
+			if mode == "1" {
+				n = 1
+			}
+			scanners := n
+			if mode == "4-coordinated" {
+				cfg.Redis = scanRedis(t)
+				scanners = 1
+			}
 			const size = 16
 			d := pending(t, size, time.Now())
 			r := newRecorder()
@@ -94,7 +103,7 @@ func TestBrokerCompetition(t *testing.T) {
 				stops = append(stops, d.startWorker(t, cfg, r, true))
 			}
 			eventually(t, 10*time.Second, func() bool {
-				return r.count("queues") >= int64(n*size) && r.count("broker_connected") == int64(n) && r.count("received") > 0 && d.published(t) == size
+				return r.count("queues") >= int64(scanners*size) && r.count("broker_connected") == int64(n) && r.count("received") > 0 && d.published(t) == size && (!cfg.Redis.ScanEnabled || r.count("redis_lease_busy") == 3)
 			})
 			first := d.cities[0]
 			command := make(chan error, 1)
@@ -112,7 +121,7 @@ func TestBrokerCompetition(t *testing.T) {
 				stop()
 			}
 			must(t, r.scanError)
-			if r.count("repeated_queues") != int64((n-1)*size) {
+			if r.count("queues") != int64(scanners*size) || r.count("repeated_queues") != int64((scanners-1)*size) {
 				t.Fatal("discovery count mismatch")
 			}
 			t.Logf("workers=%d published=%d received=%d scanned=%d repeated=%d consumer=%d scan=%d", n, r.count("publish_confirmed"), r.count("received"), r.count("queues"), r.count("repeated_queues"), len(r.times["completion_consumer"]), len(r.times["completion_scan"]))

@@ -10,7 +10,7 @@ import (
 const DefaultSubscription = "mist-city-worker-v1"
 
 var persistentTopic = regexp.MustCompile(`^persistent://[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
-var subscriptionName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
+var simpleName = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
 
 func (c Config) WorkerDefaults() Config {
 	setDefault := func(field *int, value int) {
@@ -30,6 +30,14 @@ func (c Config) WorkerDefaults() Config {
 }
 
 func (c Config) ValidateWorker() error {
+	if err := c.Redis.validate(); err != nil {
+		return err
+	}
+	if c.Redis.ScanEnabled {
+		if _, err := c.Redis.ScanPrefix(c.DSN); err != nil {
+			return err
+		}
+	}
 	c = c.WorkerDefaults()
 	if c.Consumers < 1 || c.Consumers > 8 || c.Prefetch < 1 || c.Prefetch > 1024 || c.Shards < 1 || c.Shards > 64 || c.QueueDepth < 1 || c.QueueDepth > 64 {
 		return fmt.Errorf("invalid consumer, prefetch or shard limits")
@@ -59,7 +67,7 @@ func (c Config) ValidateWorker() error {
 	if !persistentTopic.MatchString(c.PulsarTopic) {
 		return fmt.Errorf("expected persistent://tenant/namespace/topic in SLG_PULSAR_TOPIC")
 	}
-	if !subscriptionName.MatchString(c.PulsarSubscription) {
+	if !simpleName.MatchString(c.PulsarSubscription) {
 		return fmt.Errorf("invalid SLG_PULSAR_SUBSCRIPTION")
 	}
 	return nil
