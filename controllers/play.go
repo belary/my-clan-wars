@@ -34,6 +34,6 @@ func (ctl Controller) Guide(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := ctl.Game.MistGuide(c.Request.Context(), w, ctl.PlayerID, city)
+	out, err := ctl.Game.MistGuide(c.Request.Context(), w, playerID(c), city)
 	respond(c, out, err)
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/apache/pulsar-client-go/pulsar"
 	"my-clan-wars/config"
+	"my-clan-wars/internal/health"
 	"my-clan-wars/services"
 )
 
@@ -22,6 +23,15 @@ func report(err error) {
 }
 
 func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
+	RunManaged(ctx, game, cfg, nil)
+}
+func RunManaged(ctx context.Context, game *services.GameService, cfg config.Config, state *health.State) {
+	timeout := cfg.ShutdownTimeout
+	if timeout == 0 {
+		timeout = 10 * time.Second
+	}
+	ctx, finish := services.DrainContext(ctx, timeout)
+	defer finish()
 	if err := cfg.ValidateWorker(); err != nil {
 		report(err)
 		return
@@ -40,7 +50,7 @@ func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
 		interval = 30 * time.Second
 		wg.Go(func() {
 			for ctx.Err() == nil {
-				report(ServeBroker(ctx, game, cfg))
+				report(serveBroker(ctx, game, cfg, state))
 				select {
 				case <-ctx.Done():
 					return
@@ -56,10 +66,23 @@ func Run(ctx context.Context, game *services.GameService, cfg config.Config) {
 			report(err)
 		} else {
 			coordinator := cityCoordinator{store: store, interval: interval, scanner: scan}
+			if state != nil {
+				coordinator.onResult = func(err error) {
+					if !errors.Is(err, errLeaseLost) && !errors.Is(err, context.Canceled) {
+						state.ScanFailed.Store(err != nil)
+					}
+				}
+			}
 			coordinator.run(ctx)
 		}
 	} else {
-		poll(ctx, interval, scan.Cities)
+		poll(ctx, interval, func(call context.Context) error {
+			err := scan.Cities(call)
+			if state != nil {
+				state.ScanFailed.Store(err != nil && call.Err() == nil)
+			}
+			return err
+		})
 	}
 	wg.Wait()
 }
@@ -68,7 +91,7 @@ func poll(ctx context.Context, every time.Duration, scan func(context.Context) e
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for ctx.Err() == nil {
-		report(scan(ctx))
+		report(scan(services.WorkContext(ctx)))
 		select {
 		case <-ctx.Done():
 			return
@@ -79,6 +102,9 @@ func poll(ctx context.Context, every time.Duration, scan func(context.Context) e
 
 // ServeBroker runs a single broker session without HTTP or fallback scans.
 func ServeBroker(ctx context.Context, game *services.GameService, cfg config.Config) error {
+	return serveBroker(ctx, game, cfg, nil)
+}
+func serveBroker(ctx context.Context, game *services.GameService, cfg config.Config, state *health.State) error {
 	if err := cfg.ValidateWorker(); err != nil {
 		return err
 	}
@@ -107,6 +133,10 @@ func ServeBroker(ctx context.Context, game *services.GameService, cfg config.Con
 		return err
 	}
 	defer producer.Close()
+	if state != nil {
+		state.Broker.Store(true)
+		defer state.Broker.Store(false)
+	}
 	if game.Observer != nil {
 		game.Observer.Count("broker_connected")
 	}
@@ -137,7 +167,7 @@ func RunPublishers(ctx context.Context, game *services.GameService, send service
 	for range min(4, max(1, slots)) {
 		group.Go(func() {
 			for ctx.Err() == nil {
-				sent, err := game.PublishOne(ctx, send)
+				sent, err := game.PublishOne(services.WorkContext(ctx), send)
 				if sent && err == nil {
 					continue
 				}

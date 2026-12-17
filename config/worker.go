@@ -49,7 +49,7 @@ func (c Config) ValidateWorker() error {
 		return fmt.Errorf("publishers must be 0..4")
 	}
 	// Reserve one connection for the legacy scan and one for other requests.
-	if c.Publishers+c.Consumers+c.ScanWorkers > 10 {
+	if c.Publishers+c.Consumers+c.ScanWorkers+2 > c.Database.Defaults().MaxOpen {
 		return fmt.Errorf("worker concurrency exceeds pool budget")
 	}
 	if c.PulsarURL == "" {

@@ -1,0 +1,30 @@
+auth_mode: deployment
+role: worker
+max_procs: 2
+memory_mib: 384
+publishers: 1
+consumers: 4
+scan_workers: 2
+scan_page: 64
+scan_events: 64
+redis:
+  enabled: false
+  scan_enabled: false
+database:
+  max_open: 12
+  max_idle: 6
+  max_lifetime: 3m
+  max_idle_time: 1m
+  timeout: 15s
+connection_budget:
+  limit: 80
+  reserved: 10
+  api_replicas: 2
+  api_surge: 1
+  api_max: 6
+  worker_replicas: 2
+  worker_surge: 1
+  worker_max: 12
+  migration_max: 2
+shutdown_timeout: 10s
+health_addr: 127.0.0.1:18082

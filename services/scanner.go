@@ -71,9 +71,12 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 	var group sync.WaitGroup
 	for i := range min(slots, len(ids)) {
 		group.Go(func() {
-			for index := i; index < len(ids) && ctx.Err() == nil; index += slots {
+			for index := i; index < len(ids) && !IntakeStopped(ctx); index += slots {
 				id := ids[index]
 				for range min(s.events, s.game.MaxCatchup) {
+					if IntakeStopped(ctx) {
+						return
+					}
 					if admit != nil {
 						if err := admit(); err != nil {
 							failures[index] = err
@@ -101,6 +104,8 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 }
 
 func (s *GameService) discover(ctx context.Context, query string, args ...any) ([]QueueID, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	run := s.DB.QueryContext
 	var conn *sql.Conn
 	if s.Observer != nil {

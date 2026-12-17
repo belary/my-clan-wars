@@ -35,6 +35,16 @@ type Publish func(context.Context, Wake, time.Time) error
 // world_event doubles as a transactional outbox. SKIP LOCKED is safe only
 // here: send order never determines the order of business effects.
 func (s *GameService) PublishOne(ctx context.Context, send Publish) (bool, error) {
+	if IntakeStopped(ctx) {
+		return false, context.Canceled
+	}
+	if s.Ready != nil {
+		if err := s.Ready(ctx); err != nil {
+			return false, err
+		}
+	}
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err

@@ -6,11 +6,19 @@
 
 ## 系统架构
 
-API 与 Worker 使用同一个 Go 模块，可以合并运行或分别启动。图中实线表示常规调用或数据流，虚线表示到期补算路径。蓝色表示 HTTP 请求，绿色表示 Worker，橙色表示可选的 Pulsar，紫色表示持久化数据。
+[D4 健康与退出](plans/2026-12-17-d4.md)在业务准入前复查数据库只读状态与版本。API 停止新流量后排空请求。Worker 先停止消息接收与投递领取，当前事务和消息确认限时完成，订阅随后关闭。Broker 中断而扫描可用时报告降级。API 诊断与 Worker 回环监控均提供 /livez、/readyz、/status，退出控制通过独立环境令牌启用。
+
+[D3 数据库配置](plans/2026-12-17-d3.md)由 GORM 与业务 SQL 共用同一连接池。API、Worker、迁移示例分别为 6、12、2 条上限。启动时核对滚动副本最坏总额和 MySQL max_connections，API 有并发准入和请求期限，Worker 的服务操作也有期限。等待超时后保留原请求号重试，数据库仍负责事务原子性。
+
+六条业务路由先经过[请求身份中间件](../controllers/auth.go)。开发模式校验本机令牌。部署模式逐次比对隔离测试名单，再通过 MySQL 检查玩家启用状态。控制器只读取当前请求的玩家编号，服务层按世界成员和城市归属授权。跨 API 重放仍按世界玩家和请求号找回原订单，换令牌不改变订单归属。见 [D1 设计](plans/2026-12-17-d1.md)。
+
+开发模式可以合并运行 API 与 Worker。[D2 发布包](plans/2026-12-17-d2.md)用同一个程序分进程启动三个角色。先执行一次 migrate，再启动 API 和 Worker。入口 Nginx 终止 TLS，将业务请求转发给内网 API。API 不启动后台扫描，写入前仍可按原事务规则补算。Worker 不提供 HTTP。图中实线表示常规调用或数据流，虚线表示到期补算路径。蓝色表示 HTTP 请求，绿色表示 Worker，橙色表示可选的 Pulsar，紫色表示持久化数据。
 
 ```mermaid
 flowchart TB
-    UI["浏览器<br/>资源田、村庄、地图"] -->|HTTP| API
+    UI["本机试玩页面"] -->|开发模式 HTTP| API
+    Client["隔离测试客户端"] -->|HTTPS| Ingress["Nginx"]
+    Ingress -->|内网 HTTP| API
     subgraph HTTP["Go API"]
         API["鉴权与请求校验"] --> Build["同步开工 · 幂等检查"]
         API --> Query["查询城市 · 估算库存"]
@@ -23,6 +31,7 @@ flowchart TB
     Broker["Pulsar · 延迟投递"]
     Settle["共用结算 · 锁城并复查队头"]
     DB[("MySQL<br/>城市、库存、流水<br/>订单、事件")]
+    Migrate["一次性迁移任务"] -->|校验与迁移| DB
     Build -->|开工事务| DB
     Query -->|只读快照| DB
     Build -.->|新指令前补算| Settle
@@ -36,8 +45,8 @@ flowchart TB
     classDef job fill:#e3f6ee,stroke:#30866c,color:#164d3d
     classDef mq fill:#fff1d5,stroke:#bf7b1a,color:#75400c
     classDef data fill:#f0eaff,stroke:#7954aa,color:#462873
-    class UI,API,Build,Query web
-    class Relay,Consumer,Sweep job
+    class UI,Client,Ingress,API,Build,Query web
+    class Migrate,Relay,Consumer,Sweep job
     class Broker mq
     class DB data
 ```

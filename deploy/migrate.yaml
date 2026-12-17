@@ -1,0 +1,21 @@
+auth_mode: deployment
+role: migrate
+max_procs: 1
+memory_mib: 128
+database:
+  max_open: 2
+  max_idle: 1
+  max_lifetime: 3m
+  max_idle_time: 1m
+  timeout: 60s
+connection_budget:
+  limit: 80
+  reserved: 10
+  api_replicas: 2
+  api_surge: 1
+  api_max: 6
+  worker_replicas: 2
+  worker_surge: 1
+  worker_max: 12
+  migration_max: 2
+shutdown_timeout: 10s

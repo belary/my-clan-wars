@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
+	"my-clan-wars/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,7 +20,13 @@ import (
 )
 
 // Open pins every pooled connection to UTC, strict SQL semantics and integer seconds.
-func Open(dsn string) (*sql.DB, error) {
+func Open(dsn string) (*sql.DB, error) { return OpenPool(dsn, config.Database{}) }
+
+func OpenPool(dsn string, limits config.Database) (*sql.DB, error) {
+	if err := limits.Validate(); err != nil {
+		return nil, err
+	}
+	limits = limits.Defaults()
 	c, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return nil, err
@@ -38,14 +46,18 @@ func Open(dsn string) (*sql.DB, error) {
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(12)
-	db.SetMaxIdleConns(12)
-	db.SetConnMaxLifetime(3 * time.Minute)
+	db.SetMaxOpenConns(limits.MaxOpen)
+	db.SetMaxIdleConns(limits.MaxIdle)
+	db.SetConnMaxLifetime(limits.MaxLifetime)
+	db.SetConnMaxIdleTime(limits.MaxIdleTime)
 	return db, nil
 }
 
 func InitDb(dsn string) (*gorm.DB, error) {
-	db, err := Open(dsn)
+	return InitDbPool(dsn, config.Database{})
+}
+func InitDbPool(dsn string, limits config.Database) (*gorm.DB, error) {
+	db, err := OpenPool(dsn, limits)
 	if err != nil {
 		return nil, err
 	}
@@ -59,38 +71,36 @@ func InitDb(dsn string) (*gorm.DB, error) {
 
 // Migrate uses a connection-scoped lock; MySQL DDL is deliberately not treated as transactional.
 func Migrate(ctx context.Context, db *sql.DB, path string) error {
-	return applyMigration(ctx, db, path, 1)
+	return applyMigration(ctx, db, os.DirFS(filepath.Dir(path)), filepath.Base(path), 1)
 }
 
 // MigrateMist verifies the original DDL before upgrading both supported worlds.
 // A database may already contain v1 or v2 and live cities.
 func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
-	if err := Migrate(ctx, db, filepath.Join(dir, "000001_init.up.sql")); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000002_mist_economy.up.sql"), 2); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000003_service_relations.up.sql"), 3); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000004_city_delivery.up.sql"), 4); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000005_schema_comments.up.sql"), 5); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000006_world_gold_policy.up.sql"), 6); err != nil {
-		return err
-	}
-	if err := applyMigration(ctx, db, filepath.Join(dir, "000007_gold_wallet.up.sql"), 7); err != nil {
-		return err
-	}
-	return applyMigration(ctx, db, filepath.Join(dir, "000008_gold_completion.up.sql"), 8)
+	return MigrateFS(ctx, db, os.DirFS(dir))
 }
 
-func applyMigration(ctx context.Context, db *sql.DB, path string, version int) error {
-	data, err := os.ReadFile(path)
+// MigrateFS uses the same version order and checksums for disk and embedded SQL.
+func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
+	for i, name := range []string{
+		"000001_init.up.sql",
+		"000002_mist_economy.up.sql",
+		"000003_service_relations.up.sql",
+		"000004_city_delivery.up.sql",
+		"000005_schema_comments.up.sql",
+		"000006_world_gold_policy.up.sql",
+		"000007_gold_wallet.up.sql",
+		"000008_gold_completion.up.sql",
+	} {
+		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, version int) error {
+	data, err := fs.ReadFile(source, name)
 	if err != nil {
 		return err
 	}

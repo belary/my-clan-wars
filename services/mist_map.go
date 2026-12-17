@@ -79,6 +79,8 @@ type MistGuide struct {
 // Only send the visible neighbourhood, never player identifiers, hidden
 // settlement names or the world seed. The static catalog is read on entry.
 func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID int64) (MistGuide, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	var out MistGuide
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

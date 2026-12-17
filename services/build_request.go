@@ -81,6 +81,8 @@ func (k buildKey) lookup(ctx context.Context, tx *sql.Tx, world, member int64, o
 var errCommandRace = errors.New("command already inserted")
 
 func (s *GameService) readWinner(ctx context.Context, replay func(*sql.Tx) (bool, error)) error {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return err

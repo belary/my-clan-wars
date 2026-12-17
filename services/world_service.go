@@ -11,6 +11,8 @@ import (
 
 // SeedDev creates an immutable, deliberately small economy test ruleset, not live balancing.
 func (s *GameService) SeedDev(ctx context.Context) (int64, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -92,6 +94,8 @@ func (s *GameService) CreateDevWorld(ctx context.Context, name string, seed int6
 }
 
 func (s *GameService) createWorld(ctx context.Context, name string, seed, ruleset int64, mist bool) (int64, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	conn, err := s.DB.Conn(ctx)
 	if err != nil {
 		return 0, err
@@ -164,6 +168,8 @@ func (s *GameService) createWorld(ctx context.Context, name string, seed, rulese
 
 // CreateDevPlayer is a local CLI helper; it does not expose an unauthenticated account API.
 func (s *GameService) CreateDevPlayer(ctx context.Context, uid string) (int64, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	if len(uid) < 1 || len(uid) > 64 {
 		return 0, ErrInvalid
 	}

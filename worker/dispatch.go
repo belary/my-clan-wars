@@ -32,7 +32,11 @@ func dispatch(parent context.Context, cfg config.Config, consumer pulsar.Consume
 	var group sync.WaitGroup
 	defer func() {
 		stop()
-		timer := time.AfterFunc(8*time.Second, cancel)
+		timeout := cfg.ShutdownTimeout
+		if timeout == 0 {
+			timeout = 8 * time.Second
+		}
+		timer := time.AfterFunc(timeout, cancel)
 		group.Wait()
 		timer.Stop()
 		cancel()
@@ -55,7 +59,12 @@ func dispatch(parent context.Context, cfg config.Config, consumer pulsar.Consume
 				}
 			})
 		}
-		return <-failures
+		select {
+		case err := <-failures:
+			return err
+		case <-intake.Done():
+			return intake.Err()
+		}
 	}
 	// One reader preserves receive order even when two cities hash to the same shard.
 	slots := make(chan struct{}, cfg.Consumers)

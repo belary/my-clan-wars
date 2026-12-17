@@ -71,6 +71,12 @@ func newDataset(t *testing.T, n int, start time.Time) *dataset {
 	g, err := services.New(pool)
 	must(t, err)
 	must(t, settings.MigrateMist(ctx, g.DB, "../../migrations"))
+	return seedDataset(t, g, dsn, n, start)
+}
+
+func seedDataset(t *testing.T, g *services.GameService, dsn string, n int, start time.Time) *dataset {
+	t.Helper()
+	ctx := t.Context()
 	g.Now = func() time.Time { return start.Add(-5 * time.Second) }
 	legacySample(t, g, start.Add(-5*time.Second))
 	w, err := g.CreateMistWorld(ctx, "mist", 42, os.DirFS("../../docs/design"))

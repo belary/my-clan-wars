@@ -21,6 +21,7 @@ if not p[4] or p[4]=='' then return {now,0,'0','0'} end
 return {now,tonumber(p[1]) or 0,p[2] or '0',p[3] or '0'}`
 
 type cityCoordinator struct {
+	onResult  func(error)
 	store     *scanLeaseStore
 	interval  time.Duration
 	scanner   *services.Scanner
@@ -31,6 +32,9 @@ type cityCoordinator struct {
 func (c *cityCoordinator) run(ctx context.Context) {
 	for ctx.Err() == nil {
 		wait, err := c.round(ctx)
+		if c.onResult != nil {
+			c.onResult(err)
+		}
 		report(err)
 		select {
 		case <-ctx.Done():
@@ -41,6 +45,7 @@ func (c *cityCoordinator) run(ctx context.Context) {
 }
 
 func (c *cityCoordinator) round(ctx context.Context) (time.Duration, error) {
+	ctx = services.WorkContext(ctx)
 	wait := c.interval
 	s := c.store
 	started := false
@@ -64,8 +69,8 @@ func (c *cityCoordinator) round(ctx context.Context) (time.Duration, error) {
 		l.nextAt = now + c.interval.Milliseconds()
 		l.mu.Unlock()
 		admit := func() error {
-			if ctx.Err() != nil {
-				return ctx.Err()
+			if services.IntakeStopped(ctx) {
+				return context.Canceled
 			}
 			if !l.canDispatch() {
 				return errLeaseLost

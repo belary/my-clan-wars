@@ -1,25 +1,28 @@
 package controllers
 
 import (
-	"crypto/subtle"
+	"context"
+	"encoding/json"
 	"errors"
-	"github.com/gin-gonic/gin"
+	"io"
 	"log/slog"
-	"my-clan-wars/forms"
-	"my-clan-wars/responses"
-	"my-clan-wars/services"
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
+
+	"my-clan-wars/forms"
+	"my-clan-wars/responses"
+	"my-clan-wars/services"
 )
 
 type Controller struct {
-	Game     *services.GameService
-	PlayerID int64
+	Game *services.GameService
 }
 
-func InitController(s *services.GameService, token string, playerID int64) *gin.Engine {
-	gin.EnableJsonDecoderDisallowUnknownFields()
+func routes(s *services.GameService, authenticate resolver, development bool) *gin.Engine {
 	r := gin.New()
 	if s.Observer != nil {
 		r.Use(func(c *gin.Context) {
@@ -32,7 +35,9 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 		})
 	}
 	r.Use(gin.Recovery())
-	mountPlay(r)
+	if development {
+		mountPlay(r)
+	}
 	r.GET("/healthCheck", func(c *gin.Context) {
 		if err := s.DB.PingContext(c.Request.Context()); err != nil {
 			responses.FailCode(c, 503, "database unavailable", "database_unavailable", true)
@@ -40,16 +45,9 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 		}
 		responses.Success(c, "ok")
 	})
-	ctl := Controller{Game: s, PlayerID: playerID}
+	ctl := Controller{Game: s}
 	g := r.Group("/api/v1")
-	g.Use(func(c *gin.Context) {
-		if token == "" || subtle.ConstantTimeCompare([]byte(c.GetHeader("Authorization")), []byte("Bearer "+token)) != 1 {
-			responses.Fail(c, 401, "invalid development token")
-			return
-		}
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024)
-		c.Next()
-	})
+	g.Use(requirePlayer(authenticate, development))
 	g.POST("/worlds/:world/join", ctl.Join)
 	g.GET("/worlds/:world/gold", ctl.Gold)
 	g.GET("/worlds/:world/cities/:city", ctl.City)
@@ -58,6 +56,14 @@ func InitController(s *services.GameService, token string, playerID int64) *gin.
 	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
 	return r
 }
+
+// Require exactly one JSON object, including when a second value follows a valid command.
+func validBody(c *gin.Context, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024))
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst) == nil && dec.Decode(new(any)) == io.EOF && binding.Validator.ValidateStruct(dst) == nil
+}
+
 func id(c *gin.Context, name string) (int64, bool) {
 	v, e := strconv.ParseInt(c.Param(name), 10, 64)
 	if e != nil || v <= 0 {
@@ -73,6 +79,8 @@ var gameErrors = []struct {
 	code      string
 	retryable bool
 }{
+	{context.DeadlineExceeded, 503, "database_timeout", true},
+	{context.Canceled, 503, "database_timeout", true},
 	{services.ErrInvalid, 400, "invalid_request", false},
 	{services.ErrForbidden, 403, "forbidden", false},
 	{services.ErrConflict, 409, "request_id_conflict", false},
@@ -108,8 +116,7 @@ func (ctl Controller) Gold(c *gin.Context) {
 	if !ok {
 		return
 	}
-	c.Header("Cache-Control", "private, no-store")
-	out, err := ctl.Game.Gold(c.Request.Context(), w, ctl.PlayerID)
+	out, err := ctl.Game.Gold(c.Request.Context(), w, playerID(c))
 	respond(c, out, err)
 }
 
@@ -119,7 +126,7 @@ func (ctl Controller) Join(c *gin.Context) {
 		return
 	}
 	var f forms.JoinForm
-	if c.ShouldBindJSON(&f) != nil {
+	if !validBody(c, &f) {
 		responses.Fail(c, 400, "invalid join payload")
 		return
 	}
@@ -127,7 +134,7 @@ func (ctl Controller) Join(c *gin.Context) {
 	if f.MistOnly {
 		join = ctl.Game.JoinMist
 	}
-	out, err := join(c.Request.Context(), w, ctl.PlayerID, f.FactionID, f.Name)
+	out, err := join(c.Request.Context(), w, playerID(c), f.FactionID, f.Name)
 	respond(c, out, err)
 }
 func (ctl Controller) City(c *gin.Context) {
@@ -139,7 +146,7 @@ func (ctl Controller) City(c *gin.Context) {
 	if !ok {
 		return
 	}
-	out, err := ctl.Game.City(c.Request.Context(), w, ctl.PlayerID, city)
+	out, err := ctl.Game.City(c.Request.Context(), w, playerID(c), city)
 	respond(c, out, err)
 }
 func (ctl Controller) Build(c *gin.Context) {
@@ -152,11 +159,11 @@ func (ctl Controller) Build(c *gin.Context) {
 		return
 	}
 	var f forms.BuildForm
-	if c.ShouldBindJSON(&f) != nil {
+	if !validBody(c, &f) {
 		responses.Fail(c, 400, "invalid building payload")
 		return
 	}
-	out, err := ctl.Game.Build(c.Request.Context(), w, ctl.PlayerID, city, services.SiteCommand{Slot: f.Slot, Code: f.Code, TargetLevel: f.TargetLevel}, f.RequestID)
+	out, err := ctl.Game.Build(c.Request.Context(), w, playerID(c), city, services.SiteCommand{Slot: f.Slot, Code: f.Code, TargetLevel: f.TargetLevel}, f.RequestID)
 	respond(c, out, err)
 }
 
@@ -170,10 +177,10 @@ func (ctl Controller) Upgrade(c *gin.Context) {
 		return
 	}
 	var f forms.UpgradeForm
-	if c.ShouldBindJSON(&f) != nil {
+	if !validBody(c, &f) {
 		responses.Fail(c, 400, "invalid upgrade payload")
 		return
 	}
-	out, err := ctl.Game.Upgrade(c.Request.Context(), w, ctl.PlayerID, city, f.BuildingID, f.RequestID)
+	out, err := ctl.Game.Upgrade(c.Request.Context(), w, playerID(c), city, f.BuildingID, f.RequestID)
 	respond(c, out, err)
 }

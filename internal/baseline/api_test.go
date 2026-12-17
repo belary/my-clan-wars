@@ -27,15 +27,28 @@ type api struct {
 
 func startAPI(t *testing.T, binary, dsn string, player int64) api {
 	t.Helper()
+	return startTestAPI(t, binary, dsn, player, "")
+}
+
+func startTestAPI(t *testing.T, binary, dsn string, player int64, identities string) api {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	must(t, err)
 	addr := listener.Addr().String()
 	cfg := filepath.Join(t.TempDir(), "test.yaml")
-	must(t, os.WriteFile(cfg, []byte("addr: "+addr+"\nworker: false\n"), 0600))
-	a := api{"http://" + addr, rand.Text(), &http.Client{Timeout: 10 * time.Second}}
-	cmd := exec.CommandContext(t.Context(), binary, "-config", cfg, "-action", "api", "-player-id", fmt.Sprint(player))
+	yaml := "addr: " + addr + "\nworker: false\n"
+	a := api{"http://" + addr, "", &http.Client{Timeout: 10 * time.Second}}
+	args := []string{"-config", cfg, "-action", "api"}
+	if identities == "" {
+		a.token = rand.Text()
+		args = append(args, "-player-id", fmt.Sprint(player))
+	} else {
+		yaml += "auth_mode: deployment\n"
+	}
+	must(t, os.WriteFile(cfg, []byte(yaml), 0600))
+	cmd := exec.CommandContext(t.Context(), binary, args...)
 	cmd.Dir = "../.."
-	cmd.Env = append(os.Environ(), "SLG_DSN="+dsn, "SLG_DEV_TOKEN="+a.token, "GIN_MODE=release")
+	cmd.Env = append(os.Environ(), "SLG_DSN="+dsn, "SLG_DEV_TOKEN="+a.token, "SLG_TEST_IDENTITIES_FILE="+identities, "GIN_MODE=release")
 	must(t, listener.Close())
 	must(t, cmd.Start())
 	t.Cleanup(func() {

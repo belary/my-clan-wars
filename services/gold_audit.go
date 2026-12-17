@@ -62,6 +62,8 @@ SELECT COUNT(balance),COALESCE(SUM(balance),0),COALESCE(SUM(credits),0),COALESCE
     COALESCE(SUM(mismatch),0),COALESCE(MIN(IF(mismatch,member,NULL)),0) FROM comparison`
 
 func (s *GameService) AuditGold(ctx context.Context, worldID int64) (GoldAudit, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return GoldAudit{}, err

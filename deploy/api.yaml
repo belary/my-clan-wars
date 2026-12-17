@@ -1,0 +1,24 @@
+auth_mode: deployment
+role: api
+addr: 127.0.0.1:18081
+worker: false
+max_procs: 2
+memory_mib: 256
+database:
+  max_open: 6
+  max_idle: 3
+  max_lifetime: 3m
+  max_idle_time: 1m
+  timeout: 5s
+api_concurrency: 6
+connection_budget:
+  limit: 80
+  reserved: 10
+  api_replicas: 2
+  api_surge: 1
+  api_max: 6
+  worker_replicas: 2
+  worker_surge: 1
+  worker_max: 12
+  migration_max: 2
+shutdown_timeout: 10s

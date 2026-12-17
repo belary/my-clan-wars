@@ -1,12 +1,14 @@
 # 雾海诸邦：SLG 经营闭环原型
 
-最新接手说明见 [12 月 16 日交接](docs/handoffs/2026-12-16.md)，包含 R1–R3 结果、随身存档与素材恢复步骤、回归环境和下一步扩容 D1。
+[扩容 D4 健康与退出](docs/plans/2026-12-17-d4.md) · [打包与复跑](docs/STARTUP_AND_UPGRADE.md#扩容-d2-打包与验证) · [D1 请求身份](docs/plans/2026-12-17-d1.md) · [12 月 16 日存档与素材交接](docs/handoffs/2026-12-16.md)
 
 Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合并运行或分别启动。默认由 Worker 扫描 MySQL，配置 Pulsar 后支持延迟投递。
 
 当前可试玩 [四资源经营与建造](docs/MIST_ECONOMY.md)。在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
 
-两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟、正式登录与部署暂未开放。
+两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟和正式登录暂未开放。
+
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.17-d4` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–8，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
@@ -22,7 +24,7 @@ Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探�
 
 ## 开发环境
 
-本轮验证使用 Windows、Go 1.25.12；用户开发库为 MySQL 8.4.11，独立便携测试实例为 MySQL 8.4.7。`go.mod` 固定依赖版本。运行命令时工作目录为仓库根目录。
+12 月 17 日验证使用 Windows、Go 1.25.12。办公室开发库为 MySQL 8.4.13，独立便携测试实例为 MySQL 8.4.7。`go.mod` 固定依赖版本。运行命令时工作目录为仓库根目录。
 
 ### 旧版五资源 API 的开发库用法
 
@@ -92,11 +94,14 @@ Invoke-RestMethod -Uri "$base/cities/$cityId" -Headers $headers
 | API | 用途 |
 | --- | --- |
 | `GET /healthCheck` | 数据库健康检查 |
-| `POST /api/v1/worlds/:world/join` | 当前开发玩家加入世界并创建首都 |
+| `POST /api/v1/worlds/:world/join` | 当前玩家加入世界并创建首都 |
+| `GET /api/v1/worlds/:world/gold` | 本人在该世界的金币余额 |
 | `GET /api/v1/worlds/:world/cities/:city` | 私有资源预估、建筑与订单 |
-| `POST /api/v1/worlds/:world/cities/:city/upgrades` | 建造或升级，参数见示例 |
+| `GET /api/v1/worlds/:world/cities/:city/guide` | 四资源城市指南与周边地图 |
+| `POST /api/v1/worlds/:world/cities/:city/buildings` | 四资源建造与升级 |
+| `POST /api/v1/worlds/:world/cities/:city/upgrades` | 旧版五资源建造或升级，参数见示例 |
 
-响应格式参考 `digital-cash`：`{code,msg,data}`，同时使用相应 HTTP 状态码。ID 和微单位金额为 JSON 字符串；1 单位资源 = 1000000 微单位。请求不能指定玩家身份，token 只绑定启动时的 `-player-id`；服务强制监听 loopback。这个机制用于本机试玩，不是正式账号系统。
+响应使用 `{code,msg,data}` 和相应 HTTP 状态码。ID 和微单位金额为 JSON 字符串，1 单位资源 = 1000000 微单位。默认开发模式只监听回环地址，开发令牌绑定启动时的 `-player-id`。隔离测试可使用 `auth_mode: deployment` 和 `-action api`，同一进程按每个请求的 Bearer 凭据识别不同玩家。六条业务路由共用身份校验，客户端不能指定玩家编号。正式账号系统待定。
 
 `resources` 为 `estimated_at` 时刻的只读预估，不持久化余额和流水。若存在未处理的到期事件，预估最多到世界队头事件时间，并返回 `pending_events=true`，等待 Worker 或新命令先补算。每次查询不会扫描或更新所有城镇。
 
@@ -123,6 +128,7 @@ go build ./...
 | 位置 | 职责 |
 | --- | --- |
 | `main.go`, `config/`, `env/local/` | 启动、配置、优雅停机 |
+| `deploy/`, `scripts/package.ps1` | 隔离测试包、角色配置、Nginx 入口和启动清单 |
 | `controllers/`, `forms/`, `responses/` | Gin 路由、身份及输入、统一响应 |
 | `services/` | 世界、经营指令、调度与业务事务 |
 | `worker/` | Pulsar 延迟投递、消息确认、补偿扫描 |

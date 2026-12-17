@@ -11,6 +11,8 @@ import (
 )
 
 func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	var city int64
 	err := s.DB.QueryRowContext(ctx, "SELECT city_id FROM world_event WHERE world_id=? AND status<>1 ORDER BY due_at,priority,id LIMIT 1", worldID).Scan(&city)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -22,6 +24,13 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 // A delivery may wake a queue. Only the due database head can commit.
 // target=0 is used by the scanner and synchronous catch-up.
 func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
+	if s.Ready != nil {
+		if err := s.Ready(ctx); err != nil {
+			return false, err
+		}
+	}
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
@@ -183,6 +192,8 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 
 // The failed business transaction has rolled back. Retry metadata takes the same world lock.
 func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, failed event, cause error) error {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return err

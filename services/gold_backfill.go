@@ -63,6 +63,8 @@ func previewGold(ctx context.Context, tx *sql.Tx, worldID int64) (GoldPreview, e
 }
 
 func (s *GameService) PreviewGold(ctx context.Context, worldID int64) (GoldPreview, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
 	if err != nil {
 		return GoldPreview{}, err
@@ -80,6 +82,8 @@ type GoldPage struct {
 // Serialize only a single batch page. Policy changes and founding take the
 // exclusive world lock. Ordinary city commands can still run concurrently.
 func (s *GameService) BackfillGoldPage(ctx context.Context, worldID, expected int64, limit int) (GoldPage, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	var page GoldPage
 	if limit < 1 || limit > 200 || expected < 1 {
 		return page, ErrInvalid

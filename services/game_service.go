@@ -26,12 +26,14 @@ var (
 )
 
 type GameService struct {
-	scanOnce   sync.Once
-	scanner    *Scanner
-	DB         *sql.DB
-	Now        func() time.Time
-	MaxCatchup int
-	Observer   Observer
+	Ready           func(context.Context) error
+	DatabaseTimeout time.Duration
+	scanOnce        sync.Once
+	scanner         *Scanner
+	DB              *sql.DB
+	Now             func() time.Time
+	MaxCatchup      int
+	Observer        Observer
 }
 
 func New(db *gorm.DB) (*GameService, error) {
@@ -121,6 +123,8 @@ func watermark(ctx context.Context, tx *sql.Tx, id int64, at time.Time) error {
 
 // mutate drains one event per transaction, then rechecks under the world lock.
 func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), apply func(*sql.Tx, world, time.Time) error) error {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	for n := 0; n <= s.MaxCatchup; n++ {
 		tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 		if err != nil {
@@ -314,6 +318,8 @@ func authorize(ctx context.Context, tx *sql.Tx, worldID, playerID, cityID int64)
 }
 
 func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64) (models.City, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	out := models.City{ID: cityID, Buildings: []models.Building{}, Orders: []models.Order{}}
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	if err != nil {

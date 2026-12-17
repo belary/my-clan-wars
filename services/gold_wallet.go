@@ -23,6 +23,8 @@ type GoldBalance struct {
 // Gold is shared by a member's cities. Resolve the owner from the authenticated
 // player in the same read as the balance, never from client-supplied member IDs.
 func (s *GameService) Gold(ctx context.Context, worldID, playerID int64) (GoldBalance, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	var out GoldBalance
 	err := s.DB.QueryRowContext(ctx, `SELECT COALESCE(g.balance,0) FROM city c `+cityRelations+`
         JOIN cfg_ruleset r ON r.id=w.ruleset_id

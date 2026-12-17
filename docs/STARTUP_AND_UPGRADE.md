@@ -1,6 +1,6 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发和试玩，最新迁移为 **8**。API、Worker、合并服务和金币管理命令均要求至少版本 8。在 PowerShell 中进入仓库根目录（含 `go.mod` 和 `main.go`），以下命令均从这里运行。
+适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **8**。API、Worker、合并服务和金币管理命令均要求至少版本 8。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
 
 | 现在要做什么 | 从哪里开始 |
 |---|---|
@@ -8,6 +8,9 @@
 | 第一次试玩，希望与已有数据库隔离 | [快捷启动](#快捷启动)，使用便携 MySQL |
 | 拉取了新代码，已有存档需要保留 | [升级已有数据库](#升级已有数据库)，先停服备份 |
 | 需要自己指定玩家、分开启动 API 和 Worker | [手动启动](#手动启动) |
+| 验证同一 API 接收多个玩家、跨进程重试或撤销 | [扩容 D1 隔离测试身份](#扩容-d1-隔离测试身份) |
+| 构建同一程序并分别启动迁移、API、Worker | [扩容 D2 打包与验证](#扩容-d2-打包与验证) |
+| 检查存活、就绪、降级或退出 | [扩容 D4 健康与退出](#扩容-d4-健康与退出) |
 | 需要验证多 Worker 延迟投递 | [启用 Pulsar](#启用-pulsar) |
 | 需要验证 Redis 连通、降级与恢复 | [可选 Redis 探测](#可选-redis-探测) |
 | 多实例只需一位 Worker 扫描到期城市 | [启用与关闭城市扫描协调](#启用与关闭城市扫描协调) |
@@ -53,7 +56,7 @@ Get-NetTCPConnection -State Listen -LocalPort 8081,3308,13316 -ErrorAction Silen
 
 ## 手动启动
 
-适合只启动服务、复用已有玩家或分别管理 API 与 Worker。默认配置来自 [env/local/config.yaml](../env/local/config.yaml)，可用 `-config` 指定另一个 YAML 文件。保留仓库中的 `migrations/`、`docs/design/` 和 `.local/field-draft/`，仅复制可执行文件会缺少迁移、首次发布配置或页面素材。
+以下为源码开发模式，适合复用已有玩家或分别管理 API 与 Worker。默认配置来自 [env/local/config.yaml](../env/local/config.yaml)，可用 `-config` 指定另一个 YAML 文件。开发模式从磁盘读取 `migrations/`、`docs/design/` 和 `.local/field-draft/`。D2 发布程序使用内嵌迁移，禁用开发初始化和试玩页面。
 
 ### 设置当前终端的数据库
 
@@ -141,7 +144,138 @@ go run . -action api -player-id $playerId
 go run . -action worker
 ```
 
-`api` 不启动后台扫描。`worker` 不监听 HTTP，也不需要玩家令牌。可在更多终端运行同一版本的 Worker。使用独立 Worker 时，避免同时启动默认的 `serve`，否则会多出一个扫描者。每个进程的 MySQL 连接池上限为 12。
+`api` 不启动后台扫描。`worker` 不监听 HTTP，也不需要玩家令牌。可在更多终端运行同一版本的 Worker。使用独立 Worker 时，避免同时启动默认的 `serve`，否则会多出一个扫描者。开发模式默认每进程最多 12 条连接。发布配置使用各角色独立上限，见[数据库连接预算](#扩容-d3-数据库连接预算)。
+
+## 扩容 D1 隔离测试身份
+
+默认 `auth_mode: development` 保留上述本机玩法。要复现两名玩家通过两个 API 下单和重试，在项目根目录运行以下命令。测试自动创建和清理独立数据库、测试玩家、临时名单和两个回环 API 进程。无需填写办公室存档的密码或开发令牌。
+
+```powershell
+.\scripts\local-mysql.ps1 -Action Start
+$env:SLG_TEST_DSN = 'root@tcp(127.0.0.1:13316)/'
+go test ./internal/baseline -run '^TestDeploymentIdentity$' -count=1 -v
+```
+
+### 手工配置测试 API
+
+仅用于已经准备好版本 8 和测试玩家的隔离库。两个进程用相同的测试库和名单，分别指定不同端口。将以下内容写入 `.local/d1.yaml`。部署模式只允许明确的回环或私网 IP，本轮仅在回环验证。HTTP 服务本身没有启用 TLS。
+
+```yaml
+auth_mode: deployment
+addr: 127.0.0.1:18081
+worker: false
+```
+
+在独立的 PowerShell 7 终端将 `SLG_DSN` 指向该测试库。下面的命令生成一份新名单，令牌只保留在当前终端变量中。每行由摘要、该库中的 `player.id` 和 UTC 过期秒组成。用实际测试玩家编号，勿填 `world_player.id` 或城市编号。
+
+```powershell
+Remove-Item Env:SLG_DEV_TOKEN -ErrorAction SilentlyContinue
+$testPlayer = [long](Read-Host '测试库 player.id')
+$testToken = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLowerInvariant()
+$digest = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::ASCII.GetBytes($testToken))).ToLowerInvariant()
+$expires = [DateTimeOffset]::UtcNow.AddHours(1).ToUnixTimeSeconds()
+$env:SLG_TEST_IDENTITIES_FILE = Join-Path (Resolve-Path .local) ("d1-" + [guid]::NewGuid() + ".txt")
+"$digest $testPlayer $expires" | Set-Content -LiteralPath $env:SLG_TEST_IDENTITIES_FILE -Encoding ascii
+go run . -config .local/d1.yaml -action api
+```
+
+客户端使用单个 `Authorization: Bearer <令牌>` 请求头。部署 API 不接收查询串、`X-Player-ID`、`X-World-Player-ID` 或 JSON 中的身份字段。只保留六条业务路由和数据库探活 `/healthCheck`。启动时混用开发令牌、固定玩家或缺少有效名单会退出。部署模式禁止 `serve`、`init`、`init-mist`。
+
+### 撤销和恢复
+
+名单最多 64 KiB，每个摘要只能出现一次。增加玩家、换发或撤销时，在同一目录写好完整的新文件，再原子替换原路径。删除对应行即可撤销，清空全部行后所有凭据都失效，重新启动前需至少一条未过期记录。已通过认证的请求仍可能完成。更换测试库时重新生成名单。
+
+| 现象 | 处理 |
+|---|---|
+| 401 | 核对令牌、失效时间、名单和玩家启用状态。重新认证后确认仍是原玩家再重试 |
+| 403 | 核对世界与城市归属 |
+| 503 identity_unavailable | 检查名单可读性、格式和数据库。修复后保留原请求号与参数重试。探活成功只表示数据库可连接 |
+
+回到试玩时停止测试 API，另开终端按[快捷启动](#快捷启动)操作。无需迁移或恢复数据。详细边界见 [D1 设计](plans/2026-12-17-d1.md)。
+
+## 扩容 D2 打包与验证
+
+在 Windows amd64、PowerShell 和 Go 环境中执行[打包脚本](../scripts/package.ps1)。版本号由构建者指定，最长 64 位，首位为字母或数字，后续可含点、横线和下划线。每次打包创建独立的 `.local/releases/<随机目录>/`，输出 ZIP 路径和 SHA-256。复制到其他机器时一并传递校验值，秘密通过目标环境提供。
+
+```powershell
+$build = .\scripts\package.ps1 -Version '2026.12.17-d2'
+$build | Format-List
+$dir = Join-Path (Split-Path -Parent $build.Archive) 'verify'
+Expand-Archive -LiteralPath $build.Archive -DestinationPath $dir
+& (Join-Path $dir 'slg.exe') -version
+```
+
+按 [START.md](../deploy/START.md) 核对清单、备份、准备凭据和 TLS 证书。三份 YAML 中的 role 必须匹配 action，SLG_INSTANCE_ID 由环境注入。每个进程的启动日志会给出版本、实例、角色和实际资源预算。不要将上一节的开发配置直接传给发布程序。
+
+| 配置 | 运行行为 |
+|---|---|
+| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–8。成功退出后才能启动服务 |
+| [api.yaml](../deploy/api.yaml) | 只提供内部 HTTP，默认 127.0.0.1:18081。[Nginx 样例](../deploy/nginx.conf) 在 127.0.0.1:18443 终止 TLS |
+| [worker.yaml](../deploy/worker.yaml) | 独立进程处理到期事件，不提供 HTTP。Redis 与扫描协调均关闭，未提供 Broker 时用 MySQL 扫描 |
+
+要验证实际 ZIP，先在当前终端按上文解压。在下方填入本机支持 TLS 的 Nginx 可执行文件路径。测试自动创建一次性证书和独立前缀目录，使用随机回环端口，不改已有 Nginx 配置或系统信任库。
+
+```powershell
+.\scripts\local-mysql.ps1 -Action Start
+$env:SLG_TEST_DSN = 'root@tcp(127.0.0.1:13316)/'
+$env:SLG_TEST_RELEASE_DIR = $dir
+$env:SLG_TEST_NGINX = (Get-Command nginx.exe -CommandType Application).Source
+go test ./internal/baseline -run '^TestReleaseRoles$' -count=1 -v
+```
+
+若本机 Nginx 不在 PATH，直接将 `SLG_TEST_NGINX` 设为其绝对路径。未指定发布目录时跳过 TestReleaseRoles，未指定 Nginx 时只跳过其 https 子测试。修改程序或包内配置后须重新打包，测试只验证传入的目录。完整集成回归也会使用这两个环境变量。
+
+## 扩容 D3 数据库连接预算
+
+发布包的三份 YAML 配置使用相同的 connection_budget，声明实际副本数量及滚动时额外副本。每个角色的 database.max_open 必须匹配预算中的 api_max、worker_max 或 migration_max，不能只改一份配置。
+
+| 配置项 | API | Worker | 迁移 |
+|---|---|---|---|
+| max_open / max_idle | 6 / 3 | 12 / 6 | 2 / 1 |
+| max_lifetime / max_idle_time | 3m / 1m | 3m / 1m | 3m / 1m |
+| timeout | 5s | 15s | 60s |
+
+timeout 包含等待连接和执行数据库操作的时间，超时回滚事务。API 对整次请求设期限，Worker 对数据库服务操作设期限。更短的调用方期限优先。API api_concurrency 为 6，超过该值直接返回可重试 503 database_busy。Worker 的投递、消费和扫描并发合计加上旧队列与余量 2，不得超过池上限。
+
+样例稳定运行两个 API、两个 Worker，滚动时各增加一个。连接总额为 `3×6 + 3×12 + 2 + 10 = 66`，包含一次迁移任务及 10 条监控应急预留，限额为 80。启动先验证计算结果，再验证限额不超过 MySQL max_connections。超额时应降低副本、池或并发。配置预算不会自动统计实际启动的进程数量，部署前需按实际拓扑同步三份配置。共享数据库的其他项目必须计入预留。
+
+按[D2 打包步骤](#扩容-d2-打包与验证)改用版本 `2026.12.17-d3` 重新构建并解压，再执行发布包用例。单独复验饱和、取消和恢复可运行以下命令。
+
+```powershell
+$env:SLG_TEST_DSN = 'root@tcp(127.0.0.1:13316)/'
+go test ./config ./controllers -count=1
+go test ./internal/baseline -run '^TestDatabaseSaturation$' -count=1 -v
+```
+
+完整设计和逐项验收见 [D3 设计](plans/2026-12-17-d3.md)。数据库等待或连接超时不能修改原请求编号。恢复后重新认证并用原参数重试。
+
+## 扩容 D4 健康与退出
+
+发布包版本改用 2026.12.17-d4。API 的诊断接口与内部 API 共用端口。Worker 样例通过 health_addr 单独监听 127.0.0.1:18082，提供诊断和控制。它不提供游戏接口，同机增加 Worker 时须改为不同端口。所有这些路径都不经 Nginx 对外代理。
+
+| 路径 | 含义 |
+|---|---|
+| GET /livez | 进程能响应即为 200，不访问数据库 |
+| GET /readyz | 未退出、数据库可用、服务器两种只读标记均关闭、版本记录数量和最大版本均为 8。否则 503 |
+| GET /status | 返回 ready、degraded、unready 或 draining。启用 Broker 且会话未建立或 TCP 不可达，但扫描可用时为 degraded，仍返回 200 |
+| GET /healthCheck | API 保留旧数据库连接探活。此项无法替代 /readyz，Worker 监控端不提供旧探活 |
+| POST /internal/drain | 仅回环且正确提供 SLG_CONTROL_TOKEN 才触发与系统停止信号相同的流程，成功为 202，其余为 404 |
+
+就绪检查设置 500 毫秒期限。API 新业务在并发准入后复查就绪。诊断路径使用独立准入，不占用业务槽位。Worker 在开始事件事务和领取投递任务前复查数据库，不会因超时累计业务终止失败。Broker 状态综合会话建立状态和 TCP 可达性，无法证明任意特定消息已经持久化。
+
+配置 shutdown_timeout 默认为 10 秒。API 收到停止指令后标记 draining 并关闭监听入口，等待已进入的请求。新连接可能直接失败，在入口尚存时也会被拒绝。超时关闭剩余连接。Worker 停止接收和领取，当前扫描事务、已领取投递及收到的消息使用独立上下文限时排空，提交后确认。消息订阅在排空后才关闭。
+
+在启动前注入至少 24 字节的随机控制令牌，再在回环终端执行[包内退出步骤](../deploy/START.md)。令牌不写入 YAML。信号与控制入口均可用于优雅退出。进程管理器应在 10 秒外预留清理时间，Worker 的监控关闭另预留 1 秒。Broker 建连阶段受客户端已有的 3 秒连接、6 秒操作期限限制。强杀后，事务由 MySQL 回滚或保留已提交结果，未确认消息由 Broker 重投，投递租约及扫描负责接管。
+
+按 D2 步骤构建并解压 D4 包，设置 SLG_TEST_RELEASE_DIR、SLG_TEST_NGINX、SLG_TEST_DSN 和本机 Broker 后可运行以下测试。所有写入都在随机测试库，不修改服务器全局只读设置。
+
+```powershell
+go test ./internal/health ./config -count=1
+go test ./worker -run '^TestDispatch' -count=1
+go test ./internal/baseline -run '^Test(HealthDatabase|APIGracefulDrain|WorkerGracefulDrain|WorkerDrainTimeout|BrokerGracefulDrain|BrokerCrash|WorkerHealthControl)$' -count=1 -v
+```
+
+只读检查通过探测器测试注入失败，真实 MySQL 验证版本不兼容和恢复。未验证运行中任意授权变更或实际负载均衡摘流传播。详细验收见 [D4 计划](plans/2026-12-17-d4.md)。
 
 ## 可选 Redis 探测
 

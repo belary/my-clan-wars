@@ -2,23 +2,37 @@ package main
 
 import (
 	"context"
+	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"my-clan-wars/config"
 	"my-clan-wars/controllers"
+	"my-clan-wars/internal/health"
 	"my-clan-wars/services"
 	"my-clan-wars/settings"
 	"my-clan-wars/worker"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"runtime"
+	"runtime/debug"
 	"sync"
 	"syscall"
 	"time"
 )
+
+// Set by scripts/package.ps1. An ordinary source build keeps local commands.
+var version = "dev"
+var release = "no"
+
+//go:embed migrations/*.up.sql
+var embeddedSQL embed.FS
 
 func main() {
 	if err := run(); err != nil {
@@ -27,6 +41,7 @@ func main() {
 	}
 }
 func run() error {
+	showVersion := flag.Bool("version", false, "print build version and platform, then exit")
 	configPath := flag.String("config", "env/local/config.yaml", "YAML configuration")
 	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker | gold-preview | gold-enable-grants | gold-disable-grants | gold-backfill | gold-audit")
 	worldName := flag.String("world", "dev-world", "development world name")
@@ -36,11 +51,39 @@ func run() error {
 	revision := flag.Int64("gold-revision", -1, "expected policy revision from gold-preview")
 	pageSize := flag.Int("page-size", 50, "number of members per gold backfill transaction (1..200)")
 	flag.Parse()
+	if *showVersion {
+		fmt.Printf("my-clan-wars %s %s/%s\n", version, runtime.GOOS, runtime.GOARCH)
+		return nil
+	}
 	cfg, err := config.Load(*configPath)
 	if err != nil {
+		if release == "yes" {
+			return fmt.Errorf("cannot load release configuration (check YAML and environment)")
+		}
 		return err
 	}
-	db, err := settings.InitDb(cfg.DSN)
+	if release == "yes" {
+		if err := cfg.ValidateRelease(); err != nil {
+			return err
+		}
+	}
+	if err := cfg.ValidateAction(*action, *playerID); err != nil {
+		return err
+	}
+	if cfg.InstanceID == "" {
+		cfg.InstanceID = fmt.Sprintf("local-%d", os.Getpid())
+	}
+	slog.SetDefault(slog.Default().With("version", version, "role", *action, "instance", cfg.InstanceID))
+	if cfg.MaxProcs > 0 {
+		runtime.GOMAXPROCS(cfg.MaxProcs)
+	}
+	if cfg.MemoryMiB > 0 {
+		debug.SetMemoryLimit(int64(cfg.MemoryMiB) << 20)
+	}
+	if cfg.AuthMode == config.Deployment {
+		slog.Info("starting", "max_procs", runtime.GOMAXPROCS(0), "memory_bytes", debug.SetMemoryLimit(-1))
+	}
+	db, err := settings.InitDbPool(cfg.DSN, cfg.Database)
 	if err != nil {
 		return fmt.Errorf("database initialization failed (check local DSN)")
 	}
@@ -49,23 +92,68 @@ func run() error {
 		return err
 	}
 	defer pool.Close()
+	if cfg.ConnectionBudget.Limit > 0 {
+		var actual int
+		if err := pool.QueryRow("SELECT @@max_connections").Scan(&actual); err != nil {
+			return fmt.Errorf("cannot check database connection budget")
+		}
+		if cfg.ConnectionBudget.Limit > actual {
+			return fmt.Errorf("connection_budget limit exceeds MySQL max_connections")
+		}
+		slog.Info("database budget", "max_open", cfg.Database.Defaults().MaxOpen, "total", cfg.ConnectionBudget.Total(), "limit", cfg.ConnectionBudget.Limit)
+	}
 	game, err := services.New(db)
 	if err != nil {
 		return err
 	}
+	game.DatabaseTimeout = cfg.Database.Defaults().Timeout
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	state := &health.State{Probe: health.Database(pool), Stop: cancel, Token: cfg.ControlToken}
+	state.BrokerEnabled = cfg.PulsarURL != "" && (*action == "worker" || *action == "serve")
+	if state.BrokerEnabled {
+		u, _ := url.Parse(cfg.PulsarURL)
+		state.BrokerProbe = func(call context.Context) bool {
+			probe, stop := context.WithTimeout(call, 300*time.Millisecond)
+			defer stop()
+			conn, err := (&net.Dialer{}).DialContext(probe, "tcp", u.Host)
+			if err != nil {
+				return false
+			}
+			conn.Close()
+			return true
+		}
+	}
+	game.Ready = func(call context.Context) error {
+		probe, stop := context.WithTimeout(call, 500*time.Millisecond)
+		defer stop()
+		if state.Probe(probe) != nil {
+			return services.ErrUnavailable
+		}
+		return nil
+	}
 	switch *action {
 	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
-		var version int
-		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&version); err != nil || version < 8 {
+		var schemaVersion int
+		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&schemaVersion); err != nil || schemaVersion != 8 {
 			return fmt.Errorf("game services require migration 8; run -action migrate before starting services")
 		}
 	}
+	var handler http.Handler
 	switch *action {
 	case "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
 		return runGold(ctx, game, *action, *worldID, *revision, *pageSize, json.NewEncoder(os.Stdout))
 	case "migrate", "migrate-mist":
+		var stop context.CancelFunc
+		ctx, stop = context.WithTimeout(ctx, cfg.Database.Defaults().Timeout)
+		defer stop()
+		if release == "yes" {
+			source, err := fs.Sub(embeddedSQL, "migrations")
+			if err != nil {
+				return err
+			}
+			return settings.MigrateFS(ctx, pool, source)
+		}
 		return settings.MigrateMist(ctx, pool, "migrations")
 	case "init", "init-mist":
 		var world int64
@@ -88,37 +176,57 @@ func run() error {
 		out := map[string]string{"world_id": fmt.Sprint(world), "player_id": fmt.Sprint(player), "faction_id": fmt.Sprint(faction)}
 		return json.NewEncoder(os.Stdout).Encode(out)
 	case "worker":
-		worker.Run(ctx, game, cfg)
-		return nil
+		return runWorker(ctx, cancel, game, cfg, state)
 	case "serve", "api":
-		if len(cfg.DevToken) < 24 || *playerID <= 0 {
-			return fmt.Errorf("serve requires SLG_DEV_TOKEN (at least 24 characters) and -player-id")
+		if cfg.AuthMode == config.Deployment {
+			handler, err = controllers.DeploymentAPI(game, cfg.IdentitiesFile)
+			if err != nil {
+				return err
+			}
+		} else {
+			handler = controllers.InitController(game, cfg.DevToken, *playerID)
 		}
 	default:
 		return fmt.Errorf("unknown action %q", *action)
 	}
-	server := &http.Server{Addr: cfg.Addr, Handler: controllers.InitController(game, cfg.DevToken, *playerID), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
+	concurrency := cfg.APIConcurrency
+	if concurrency == 0 && cfg.Role == "api" {
+		concurrency = cfg.Database.Defaults().MaxOpen
+	}
+	handler = state.Wrap(handler)
+	handler = controllers.DatabaseBoundary(handler, concurrency, cfg.Database.Defaults().Timeout)
+	server := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	var workers sync.WaitGroup
 	if cfg.Worker && *action == "serve" {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			worker.Run(ctx, game, cfg)
+			worker.RunManaged(ctx, game, cfg, state)
 		}()
 	}
 	failures := make(chan error, 1)
 	go func() { failures <- server.ListenAndServe() }()
-	slog.Info("development server started", "address", cfg.Addr)
+	slog.Info("HTTP server starting", "address", cfg.Addr, "auth_mode", cfg.AuthMode)
 	var serveErr error
 	select {
 	case <-ctx.Done():
 	case serveErr = <-failures:
 	}
-	cancel()
-	shutdown, stop := context.WithTimeout(context.Background(), 10*time.Second)
+	state.Draining.Store(true)
+	shutdown, stop := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 	defer stop()
 	err = server.Shutdown(shutdown)
-	workers.Wait()
+	if err != nil {
+		server.Close()
+	}
+	cancel()
+	done := make(chan struct{})
+	go func() { workers.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-shutdown.Done():
+		return shutdown.Err()
+	}
 	if serveErr != nil && !errors.Is(serveErr, http.ErrServerClosed) {
 		return serveErr
 	}

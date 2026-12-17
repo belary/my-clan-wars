@@ -127,6 +127,8 @@ func (s *GameService) CreateMistWorld(ctx context.Context, name string, seed int
 }
 
 func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

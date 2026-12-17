@@ -53,6 +53,8 @@ func latestGoldPolicy(ctx context.Context, tx *sql.Tx, worldID int64) (goldPolic
 // Internal rollout only. Opening spend requires an already committed grant
 // stage. Once open, either switch can be stopped independently.
 func (s *GameService) changeGoldPolicy(ctx context.Context, worldID, expected int64, grant, spend bool) (goldPolicy, error) {
+	ctx, cancelDatabase := s.databaseContext(ctx)
+	defer cancelDatabase()
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return goldPolicy{}, err
