@@ -251,7 +251,7 @@ go test ./internal/baseline -run '^TestDatabaseSaturation$' -count=1 -v
 
 ## 扩容 D4 健康与退出
 
-发布包版本改用 2026.12.17-d4。API 的诊断接口与内部 API 共用端口。Worker 样例通过 health_addr 单独监听 127.0.0.1:18082，提供诊断和控制。它不提供游戏接口，同机增加 Worker 时须改为不同端口。所有这些路径都不经 Nginx 对外代理。
+12 月 18 日续作使用发布包 2026.12.18-d4。API 的诊断接口与内部 API 共用端口。Worker 样例通过 health_addr 单独监听 127.0.0.1:18082，提供诊断和控制。它不提供游戏接口，同机增加 Worker 时须改为不同端口。所有这些路径都不经 Nginx 对外代理。
 
 | 路径 | 含义 |
 |---|---|

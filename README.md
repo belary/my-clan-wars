@@ -1,5 +1,7 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+**周末接手**　拉取 main 后，把「按 docs/handoffs/2026-12-18.md 接手，继续扩容 D5」发给 Codex。见[交接步骤与完整提示词](docs/handoffs/2026-12-18.md)。
+
 [扩容 D4 健康与退出](docs/plans/2026-12-17-d4.md) · [打包与复跑](docs/STARTUP_AND_UPGRADE.md#扩容-d2-打包与验证) · [D1 请求身份](docs/plans/2026-12-17-d1.md) · [12 月 16 日存档与素材交接](docs/handoffs/2026-12-16.md)
 
 Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合并运行或分别启动。默认由 Worker 扫描 MySQL，配置 Pulsar 后支持延迟投递。
@@ -8,7 +10,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.17-d4` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–8，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.18-d4` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–8，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 

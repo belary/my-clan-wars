@@ -1,5 +1,15 @@
 # 本轮实测记录
 
+## 2026-12-18 · D4 续作核对
+
+当前基线为 `264c901`（12 月 17 日 WIP）。恢复工作时工作区干净，没有遗留测试进程。已读取昨天实际结束的 JSON 与脚本日志，完整回归为 **176 通过、0 失败、1 跳过**，vet 与 build 均成功。昨天唯一跳过为 TestScanMatrix。旧 JSON 已留存为本机 `.local/d4-1217-full.jsonl`，脚本日志为 `.local/d4-full.log`。
+
+今日从已格式化源码重打包，版本 `2026.12.18-d4`，ZIP SHA-256 为 `F41CA37921C6605EFD21597857E7F1756FD482E6610274DD91C8EF124984DA49`。已核对解压后的 6 个交付文件及校验清单，版本查询正确。运行环境仍为 Go 1.25.12，测试数据库使用本机 13316 随机独立库。Redis 使用本次任务在 127.0.0.1:16379 启动的临时实例，Pulsar 使用 127.0.0.1:6650。本轮未连接或修改 3308 存档。
+
+**今日复验结果**　设置本次 SLG_TEST_RELEASE_DIR、SLG_TEST_NGINX，以及上述 Redis、Pulsar 和浏览器环境后运行 `scripts/test.ps1 -Integration`，含子测试 **176 通过、0 失败、1 跳过**。唯一跳过为 TestScanMatrix，未重复执行 R3 的 36 组长矩阵。发布包的独立角色、HTTPS、Worker 监控和控制退出通过，其中 Worker 控制退出用例耗时 7.45 秒。API 真实行锁排空、Worker 限时取消、Broker 强杀恢复和对账通过。gofmt 无待格式化文件，go mod verify、go vet ./...、go build ./... 和 git diff --check 均通过。
+
+原始 JSON 和脚本日志在本机 `.local/d4-1218-full.jsonl`、`.local/d4-1218-full.log`。已完成 D4.4、D4.5 勾选，总清单为 **22/37**，下一项 D5 校验时钟。历史只读探测和跨主机验证限制见下方 D4 记录，范围没有扩大。
+
 ## 2026-12-17 · 扩容 D4 健康检查与退出
 
 基线为 468083d 加本地 D1–D4。[详细设计](plans/2026-12-17-d4.md) · [诊断与退出操作](STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)。沿用办公室 Windows、Go 1.25.12、MySQL 8.4.7、Pulsar 4.0.14、Redis 和浏览器工具。数据库写入仅在 13316 的随机库，Broker 使用随机测试 Topic。
