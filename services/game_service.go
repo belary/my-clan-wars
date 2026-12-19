@@ -26,6 +26,7 @@ var (
 )
 
 type GameService struct {
+	CheckUTC        func(time.Time, time.Time, time.Time) error
 	Ready           func(context.Context) error
 	DatabaseTimeout time.Duration
 	scanOnce        sync.Once
@@ -148,7 +149,12 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 				return e
 			}
 		}
-		now := s.now()
+		ref, err := s.businessTime(ctx, tx)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		now := ref.Truncate(time.Second)
 		if err = w.commandAt(now); err != nil {
 			tx.Rollback()
 			return err
@@ -179,7 +185,7 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			tx.Rollback()
 			return err
 		}
-		err = tx.Commit()
+		err = s.commitAt(ctx, tx, ref)
 		if s.Observer != nil && err == nil {
 			s.Observer.Duration("command_tx", time.Since(started))
 		}
@@ -336,7 +342,11 @@ func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64)
 	if err = tx.QueryRowContext(ctx, "SELECT r.id,r.code FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE w.id=?", worldID).Scan(&ruleID, &ruleCode); err != nil {
 		return out, err
 	}
-	at := s.now()
+	ref, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	at := ref.Truncate(time.Second)
 	e, err := head(ctx, tx, worldID, cityID, ruleCode)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return out, err

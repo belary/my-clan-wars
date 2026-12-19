@@ -85,6 +85,7 @@ var gameErrors = []struct {
 	{services.ErrForbidden, 403, "forbidden", false},
 	{services.ErrConflict, 409, "request_id_conflict", false},
 	{services.ErrFunds, 409, "insufficient_resources", false},
+	{services.ErrClock, 503, "clock_unavailable", true},
 	{services.ErrTime, 409, "clock_regression", true},
 	{services.ErrPending, 409, "order_pending", false},
 	{services.ErrUnavailable, 409, "world_unavailable", false},

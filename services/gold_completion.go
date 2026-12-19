@@ -52,12 +52,19 @@ func (p paidCompletion) verify(ctx context.Context, tx *sql.Tx) error {
 // Caller has already locked world, city, stock and wallet before taking At.
 func (s *GameService) commitPaidCompletion(ctx context.Context, tx *sql.Tx, p paidCompletion) error {
 	defer tx.Rollback()
-	if p.City <= 0 || p.Ledger <= 0 || p.Request == "" || p.At.Nanosecond() != 0 || p.At.After(s.now()) {
+	if p.City <= 0 || p.Ledger <= 0 || p.Request == "" || p.At.Nanosecond() != 0 {
 		return ErrInvalid
 	}
 	w, err := lockScope(ctx, tx, p.World, p.City)
 	if err != nil {
 		return err
+	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if p.At.After(now) {
+		return ErrInvalid
 	}
 	if err = w.commandAt(p.At); err != nil {
 		return err
@@ -72,10 +79,10 @@ func (s *GameService) commitPaidCompletion(ctx context.Context, tx *sql.Tx, p pa
 	if !p.At.Before(e.Due) {
 		return ErrInvalid
 	}
-	if err = s.completeBuilding(ctx, tx, p.World, p.City, w.Code, e, &p); err != nil {
+	if err = s.completeBuilding(ctx, tx, p.World, p.City, w.Code, e, &p, now); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = s.commitAt(ctx, tx, now); err != nil {
 		return err
 	}
 	if s.Observer != nil {

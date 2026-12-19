@@ -12,6 +12,7 @@ import (
 )
 
 type State struct {
+	Clock         *Clock
 	Probe         func(context.Context) error
 	Stop          func()
 	Token         string
@@ -23,9 +24,17 @@ type State struct {
 }
 
 func Database(db *sql.DB) func(context.Context) error {
+	return DatabaseWithClock(db, nil)
+}
+func DatabaseWithClock(db *sql.DB, c *Clock) func(context.Context) error {
 	return func(ctx context.Context) error {
+		var ref time.Time
+		start := time.Now()
 		var ro, super, count, max int
-		err := db.QueryRowContext(ctx, "SELECT @@global.read_only,@@global.super_read_only,(SELECT COUNT(*) FROM schema_migration),(SELECT COALESCE(MAX(version),0) FROM schema_migration)").Scan(&ro, &super, &count, &max)
+		err := db.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6),@@global.read_only,@@global.super_read_only,(SELECT COUNT(*) FROM schema_migration),(SELECT COALESCE(MAX(version),0) FROM schema_migration)").Scan(&ref, &ro, &super, &count, &max)
+		if c != nil && c.Check(start, ref, time.Now()) != nil {
+			return ErrClock
+		}
 		if err != nil {
 			return err
 		}
@@ -52,6 +61,20 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/readyz", "/status":
 		ready := s.Ready(r.Context())
 		state := "ready"
+		result := map[string]any{}
+		if s.Clock != nil {
+			n, b, blocked := s.Clock.Snapshot()
+			result["node_vs_db"] = n
+			if s.BrokerEnabled {
+				result["broker_vs_db"] = b
+				result["broker_clock_blocked"] = blocked
+				if blocked {
+					ready = false
+				} else if b.State != "ok" {
+					state = "degraded"
+				}
+			}
+		}
 		broker := s.Broker.Load()
 		if s.BrokerEnabled && s.BrokerProbe != nil {
 			broker = broker && s.BrokerProbe(r.Context())
@@ -67,7 +90,8 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !ready {
 			w.WriteHeader(503)
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"ready": ready, "state": state})
+		result["ready"], result["state"] = ready, state
+		_ = json.NewEncoder(w).Encode(result)
 	case "/internal/drain":
 		host, _, _ := net.SplitHostPort(r.RemoteAddr)
 		if r.Method != "POST" || !net.ParseIP(host).IsLoopback() || s.Token == "" || len(r.Header.Values("Authorization")) != 1 || subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), []byte("Bearer "+s.Token)) != 1 {

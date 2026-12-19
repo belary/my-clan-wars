@@ -10,6 +10,7 @@
 | 需要自己指定玩家、分开启动 API 和 Worker | [手动启动](#手动启动) |
 | 验证同一 API 接收多个玩家、跨进程重试或撤销 | [扩容 D1 隔离测试身份](#扩容-d1-隔离测试身份) |
 | 构建同一程序并分别启动迁移、API、Worker | [扩容 D2 打包与验证](#扩容-d2-打包与验证) |
+| 排查时钟偏差和暂停结算 | [扩容 D5 校验时钟](#扩容-d5-校验时钟) |
 | 检查存活、就绪、降级或退出 | [扩容 D4 健康与退出](#扩容-d4-健康与退出) |
 | 需要验证多 Worker 延迟投递 | [启用 Pulsar](#启用-pulsar) |
 | 需要验证 Redis 连通、降级与恢复 | [可选 Redis 探测](#可选-redis-探测) |
@@ -256,7 +257,7 @@ go test ./internal/baseline -run '^TestDatabaseSaturation$' -count=1 -v
 | 路径 | 含义 |
 |---|---|
 | GET /livez | 进程能响应即为 200，不访问数据库 |
-| GET /readyz | 未退出、数据库可用、服务器两种只读标记均关闭、版本记录数量和最大版本均为 8。否则 503 |
+| GET /readyz | 未退出、数据库可用、服务器两种只读标记均关闭、版本记录数量和最大版本均为 8，时钟检查通过。否则 503 |
 | GET /status | 返回 ready、degraded、unready 或 draining。启用 Broker 且会话未建立或 TCP 不可达，但扫描可用时为 degraded，仍返回 200 |
 | GET /healthCheck | API 保留旧数据库连接探活。此项无法替代 /readyz，Worker 监控端不提供旧探活 |
 | POST /internal/drain | 仅回环且正确提供 SLG_CONTROL_TOKEN 才触发与系统停止信号相同的流程，成功为 202，其余为 404 |
@@ -276,6 +277,14 @@ go test ./internal/baseline -run '^Test(HealthDatabase|APIGracefulDrain|WorkerGr
 ```
 
 只读检查通过探测器测试注入失败，真实 MySQL 验证版本不兼容和恢复。未验证运行中任意授权变更或实际负载均衡摘流传播。详细验收见 [D4 计划](plans/2026-12-17-d4.md)。
+
+## 扩容 D5 校验时钟
+
+API、Worker 和合并服务默认启用。无需迁移。先确保系统与 MySQL、Pulsar 所在主机正常授时。启用 Pulsar 时，Worker 直连同主机 HTTP 8080 的 `/admin/v2/brokers/health`。端口或协议不同时在启动前设置 `SLG_BROKER_CLOCK_URL` 为对应的完整直连 URL。不要使用网关、缓存、带凭据的地址或重定向。管理端不必向公网开放。
+
+检查内部 /status 的 node_vs_db 和启用消息时的 broker_vs_db。offset_ms 为相对 MySQL 的有符号偏差，正数表示快，uncertainty_ms 为误差预算。以未取整值判断，绝对偏差加预算超过 2 秒时为 skew。节点采样往返超过 500 ms、检测到回拨或数据库探测失败时拒绝准入。数据库使用下次合格探测恢复。Broker 每 5 秒取样，缺失 Date 或 15 秒无新样本时显示 unknown，未确认超限时降级并保留扫描。broker_clock_blocked 为真时必须等到合格样本才能恢复该进程。
+
+遇到 503 先摘流并核对时钟、数据库延迟和管理端 Date。恢复后确认 ready、队头进度和库存。命令遇到 clock_unavailable 或 clock_regression 时保留原请求号，等待校时或水位追平后再试。切勿回写 settled_at。需要回退时先排空，校时后换回 D4 包。详见[设计及验证范围](plans/2026-12-19-d5.md)。
 
 ## 可选 Redis 探测
 

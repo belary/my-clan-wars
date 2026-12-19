@@ -110,9 +110,31 @@ func run() error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	state := &health.State{Probe: health.Database(pool), Stop: cancel, Token: cfg.ControlToken}
+	if *action == "worker" || *action == "serve" || *action == "api" {
+		state.Clock = &health.Clock{}
+		game.CheckUTC = state.Clock.Check
+		state.Probe = health.DatabaseWithClock(pool, state.Clock)
+	}
 	state.BrokerEnabled = cfg.PulsarURL != "" && (*action == "worker" || *action == "serve")
 	if state.BrokerEnabled {
 		u, _ := url.Parse(cfg.PulsarURL)
+		endpoint := os.Getenv("SLG_BROKER_CLOCK_URL")
+		if endpoint == "" {
+			endpoint = "http://" + net.JoinHostPort(u.Hostname(), "8080") + "/admin/v2/brokers/health"
+		}
+		state.Clock.ProbeBroker(ctx, pool, endpoint)
+		go func() {
+			ticker := time.NewTicker(5 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					state.Clock.ProbeBroker(ctx, pool, endpoint)
+				}
+			}
+		}()
 		state.BrokerProbe = func(call context.Context) bool {
 			probe, stop := context.WithTimeout(call, 300*time.Millisecond)
 			defer stop()
@@ -127,7 +149,10 @@ func run() error {
 	game.Ready = func(call context.Context) error {
 		probe, stop := context.WithTimeout(call, 500*time.Millisecond)
 		defer stop()
-		if state.Probe(probe) != nil {
+		if err := state.Probe(probe); err != nil {
+			if err == health.ErrClock {
+				return services.ErrClock
+			}
 			return services.ErrUnavailable
 		}
 		return nil

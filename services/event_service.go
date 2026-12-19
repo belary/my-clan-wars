@@ -44,6 +44,10 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if err != nil {
 		return false, err
 	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return false, err
+	}
 	if w.Status != 1 || w.Speed != "1.00" {
 		return false, ErrUnavailable
 	}
@@ -63,7 +67,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 			}
 			return false, nil
 		}
-		if due.After(s.now()) {
+		if due.After(now) {
 			return false, ErrEarly
 		}
 	}
@@ -74,16 +78,16 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if err != nil {
 		return false, err
 	}
-	if e.Due.After(s.now()) {
+	if e.Due.After(now) {
 		return false, nil
 	}
-	if e.Global || e.Status == 2 || (e.Retry.Valid && e.Retry.Time.After(s.Now().UTC())) {
+	if e.Global || e.Status == 2 || (e.Retry.Valid && e.Retry.Time.After(now)) {
 		return false, ErrBlocked
 	}
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e, nil)
+		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e, nil, now)
 	}
 	if err == nil && scope == 0 {
 		err = watermark(ctx, tx, worldID, e.Due)
@@ -99,18 +103,18 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 		return false, err
 	}
 	s.count("event_precommit")
-	if err = tx.Commit(); err != nil {
+	if err = s.commitAt(ctx, tx, now); err != nil {
 		return false, err
 	}
 	if s.Observer != nil {
 		s.Observer.Duration("event_tx", time.Since(started))
-		s.Observer.Duration("completion_"+source, s.Now().UTC().Sub(e.Due))
+		s.Observer.Duration("completion_"+source, now.Sub(e.Due))
 	}
 	// For an explicit wake, continue only if we settled an earlier head.
 	return target == 0 || target != e.ID, nil
 }
 
-func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, ruleCode string, e event, paid *paidCompletion) error {
+func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, ruleCode string, e event, paid *paidCompletion, processed time.Time) error {
 	if e.Type != 1 || e.SubjectType != 1 || e.Priority != 10 {
 		return fmt.Errorf("unsupported event type or priority")
 	}
@@ -182,7 +186,7 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 	if _, err = tx.ExecContext(ctx, "UPDATE game_order SET status=1,completed_at=?,gold_ledger_id=? WHERE id=?", effective, charge, e.Subject); err != nil {
 		return err
 	}
-	processed := s.Now().UTC()
+
 	if processed.Before(effective) {
 		return ErrTime
 	}
@@ -213,6 +217,10 @@ func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, f
 	if current.ID != failed.ID || current.Status != 0 || current.Retries != failed.Retries {
 		return nil
 	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return err
+	}
 	status := 0
 	if current.Retries+1 >= 3 {
 		status = 2
@@ -221,11 +229,11 @@ func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, f
 	if len(message) > 1024 {
 		message = message[:1024]
 	}
-	_, err = tx.ExecContext(ctx, "UPDATE world_event SET retry_count=retry_count+1,retry_after=?,last_error=?,status=? WHERE id=?", s.Now().UTC().Add(time.Second), string(message), status, failed.ID)
+	_, err = tx.ExecContext(ctx, "UPDATE world_event SET retry_count=retry_count+1,retry_after=?,last_error=?,status=? WHERE id=?", now.Add(time.Second), string(message), status, failed.ID)
 	if err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = s.commitAt(ctx, tx, now); err != nil {
 		return err
 	}
 	if status == 2 {

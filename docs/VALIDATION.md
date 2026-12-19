@@ -1,5 +1,15 @@
 # 本轮实测记录
 
+## 2026-12-19 · D5 校验时钟
+
+基线 `8f930fc`，本地工作区续作。按 [12 月 18 日交接](handoffs/2026-12-18.md)从 Git 历史恢复缺失的 336 个页面素材，恢复后工作区干净。未连接 3308 家中存档，未恢复办公室备份。使用本地脚本启动 MySQL 13316，测试通过 internal/testdb 新建随机库并按用例清理。Pulsar 6650 使用独立测试主题，管理端为同机 8080。Redis 新启 16389，未复用 6379。另启用 Nginx、Playwright 和本机 Chrome。
+
+- [D5.1–2](plans/2026-12-19-d5.md) 通过。TestClockBounds、TestBrokerClock、TestClockAdmission 覆盖正负偏差、误差边界、回拨、拒绝重定向、超限后失联、恢复与排空。TestClockBrokerUTC 直连真实 Pulsar，单次定向样本的节点偏差为 0 ms，Broker 偏差为 −140 ms，误差预算 518 ms。仅代表当次观测。
+- D5.3 通过。TestClockCommand 在提交前注入快钟并检查库存，使用原请求号重试，模拟已有水位领先并确认不回退。全套启动后补充了锁后偏移断言，单独复跑该用例通过。TestClockSettlement 注入快慢各 5 分钟及提交前回拨，检查认领、重试次数和水位不变，恢复后重复唤醒并对账。TestClockEarlyWake 注入快 1.5 秒的节点，在其本地已到期、MySQL 尚未到期的窗口拒绝提前结算，随后自然完工对账通过。
+- D5.4 使用 `scripts/package.ps1 -Version 2026.12.19-d5` 新打 Windows amd64 包，ZIP SHA-256 为 `91b2a6041c942dacda55b4ad07e6ee963cb57a398796834179ad60c87e1ee9da`。设置 SLG_TEST_RELEASE_DIR 为本次 package 目录，配置 SLG_TEST_NGINX、SLG_TEST_PULSAR_URL、SLG_TEST_REDIS_ADDR、SLG_TEST_REDIS_SERVER、NODE_PATH 和 SLG_TEST_BROWSER=1。运行 `scripts/test.ps1 -Integration` 含子测试 **183 通过、0 失败、1 跳过**。仅跳过 TestScanMatrix 的 36 组长矩阵。独立角色、HTTPS、浏览器恢复、投递竞争和故障恢复通过。gofmt、go test ./...、go vet ./...、go build ./...、go mod verify、git diff --check 通过。
+
+**限制**　快慢钟和回拨通过注入完成，未调整系统或数据库主机时钟。未运行手动 Broker 重启分支、可选大数据集、跨主机 D6、全节点共同漂移或多 Broker 授时验证。事务新增采样往返，未量化跨机吞吐影响。
+
 ## 2026-12-18 · D4 续作核对
 
 当前基线为 `264c901`（12 月 17 日 WIP）。恢复工作时工作区干净，没有遗留测试进程。已读取昨天实际结束的 JSON 与脚本日志，完整回归为 **176 通过、0 失败、1 跳过**，vet 与 build 均成功。昨天唯一跳过为 TestScanMatrix。旧 JSON 已留存为本机 `.local/d4-1217-full.jsonl`，脚本日志为 `.local/d4-full.log`。

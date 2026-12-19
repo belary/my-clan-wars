@@ -62,12 +62,16 @@ func (s *GameService) PublishOne(ctx context.Context, send Publish) (bool, error
 	if err != nil {
 		return false, err
 	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return false, err
+	}
 	attempt++
 	_, err = tx.ExecContext(ctx, `UPDATE world_event SET publish_attempts=?,publish_after=UTC_TIMESTAMP(3)+INTERVAL 30 SECOND WHERE id=?`, attempt, w.Event)
 	if err != nil {
 		return false, err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = s.commitAt(ctx, tx, now); err != nil {
 		return false, err
 	}
 
