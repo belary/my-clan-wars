@@ -1,10 +1,18 @@
 [CmdletBinding()]
-param([ValidateSet('api','worker')][string]$Role='api')
+param([ValidateSet('api','worker')][string]$Role='api',[switch]$ResumeExited)
 $ErrorActionPreference='Stop'
 $repo=Split-Path -Parent $PSScriptRoot
 $work=Join-Path $repo '.local\d6-vm'
 $receipt=Join-Path $work ("host-"+$Role+".json")
-if(Test-Path -LiteralPath $receipt){throw 'Host role receipt exists; inspect before restarting'}
+if(Test-Path -LiteralPath $receipt){
+ if(!$ResumeExited){throw 'Host role receipt exists; inspect before restarting'}
+ $previous=Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+ if(Get-Process -Id $previous.processId -ErrorAction SilentlyContinue){throw 'Recorded PID is still alive; inspect without killing it'}
+ $port=18081;if($Role -eq 'worker'){$port=18082}
+ if(Get-NetTCPConnection -LocalPort $port -State Listen -ErrorAction SilentlyContinue){throw 'Role port occupied'}
+ Copy-Item -LiteralPath $receipt -Destination ($receipt+'.'+[guid]::NewGuid().ToString('N')+'.previous')
+ Remove-Item -LiteralPath $receipt
+}
 $d=Get-Content -LiteralPath (Join-Path $work 'database.json') -Raw | ConvertFrom-Json
 $b=Get-Content -LiteralPath (Join-Path $work 'broker.json') -Raw | ConvertFrom-Json
 $config=Join-Path $work ("host-"+$Role+".yaml")
