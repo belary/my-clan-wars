@@ -81,6 +81,22 @@ func checkEntry(t *testing.T, dir string, backend api, path string) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	entry.check(t, path, "", 200, nil)
+	// A rejected candidate must never replace or reload the live file.
+	candidate := filepath.Join(work, "candidate.conf")
+	validate := func(content string) error {
+		must(t, os.WriteFile(candidate, []byte(content), 0600))
+		check := exec.CommandContext(t.Context(), exe, "-p", filepath.ToSlash(work)+"/", "-c", "candidate.conf", "-t")
+		check.Dir = work
+		return check.Run()
+	}
+	must(t, validate(config))
+	if err := validate(config + "\ninvalid_d6_directive;\n"); err == nil {
+		t.Fatal("invalid config accepted")
+	}
+	if readReleaseFile(t, work, "nginx.conf") != config {
+		t.Fatal("live config changed")
+	}
+	entry.check(t, path, "", 200, nil)
 	entry.as("forged").check(t, path, "", 401, nil)
 	for _, internal := range []string{"/healthCheck", "/play/"} {
 		res, err := client.Get(entry.url + internal)

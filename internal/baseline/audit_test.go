@@ -175,6 +175,7 @@ func TestReconciliation(t *testing.T) {
          FROM resource_ledger WHERE city_id=? AND resource_type=1 AND reason=2`, "duplicate debit"},
 		{"missing", "DELETE FROM resource_ledger WHERE city_id=? AND source_type=2 AND resource_type=6", "stock mismatch"},
 		{"difference", "UPDATE city_mist_stock SET iron=iron+1 WHERE city_id=?", "stock mismatch"},
+		{"order", "DELETE FROM game_order WHERE city_id=?", "missing or inconsistent build"},
 		{"event", "DELETE FROM world_event WHERE city_id=?", "missing or inconsistent build"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

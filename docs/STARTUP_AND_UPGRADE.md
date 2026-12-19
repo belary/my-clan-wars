@@ -10,6 +10,7 @@
 | 需要自己指定玩家、分开启动 API 和 Worker | [手动启动](#手动启动) |
 | 验证同一 API 接收多个玩家、跨进程重试或撤销 | [扩容 D1 隔离测试身份](#扩容-d1-隔离测试身份) |
 | 构建同一程序并分别启动迁移、API、Worker | [扩容 D2 打包与验证](#扩容-d2-打包与验证) |
+| D6.1 本机准备与复验 | [本机检查脚本](#d61-本机准备与复验) |
 | 排查时钟偏差和暂停结算 | [扩容 D5 校验时钟](#扩容-d5-校验时钟) |
 | 检查存活、就绪、降级或退出 | [扩容 D4 健康与退出](#扩容-d4-健康与退出) |
 | 需要验证多 Worker 延迟投递 | [启用 Pulsar](#启用-pulsar) |
@@ -285,6 +286,22 @@ API、Worker 和合并服务默认启用。无需迁移。先确保系统与 MyS
 检查内部 /status 的 node_vs_db 和启用消息时的 broker_vs_db。offset_ms 为相对 MySQL 的有符号偏差，正数表示快，uncertainty_ms 为误差预算。以未取整值判断，绝对偏差加预算超过 2 秒时为 skew。节点采样往返超过 500 ms、检测到回拨或数据库探测失败时拒绝准入。数据库使用下次合格探测恢复。Broker 每 5 秒取样，缺失 Date 或 15 秒无新样本时显示 unknown，未确认超限时降级并保留扫描。broker_clock_blocked 为真时必须等到合格样本才能恢复该进程。
 
 遇到 503 先摘流并核对时钟、数据库延迟和管理端 Date。恢复后确认 ready、队头进度和库存。命令遇到 clock_unavailable 或 clock_regression 时保留原请求号，等待校时或水位追平后再试。切勿回写 settled_at。需要回退时先排空，校时后换回 D4 包。详见[设计及验证范围](plans/2026-12-19-d5.md)。
+
+## D6.1 本机准备与复验
+
+在 backend 目录操作。需要 Windows amd64、Go、PowerShell、带 TLS 的 Nginx 和项目本地 MySQL。先设置 SLG_TEST_NGINX 指向本机 nginx.exe，确保 Worker 监控端口 18082 空闲。不要与另一轮发布角色测试同时使用该端口。
+
+```powershell
+$pkg = .\scripts\package.ps1 -Version 2026.12.19-d6-local
+.\scripts\local-pulsar.ps1 -Action Start
+.\scripts\d6-local.ps1 -Archive $pkg.Archive -SHA256 $pkg.SHA256 -Nginx $env:SLG_TEST_NGINX -WithLocalBroker
+```
+
+[脚本](../scripts/d6-local.ps1)只接收受信任的本机发布包。校验 ZIP 与包内摘要、版本后解压至新的 .local/d6 轮次目录，保留 release 和不含连接串的 result.json。若跨机搬运，先从独立可信渠道取得原始摘要。脚本固定调用 local-mysql.ps1，所有测试仅在回环 13316 由 internal/testdb 随机建库。不会接收存档库名、目标目录或远程地址。32 城样本只在测试期间存在。
+
+省略 -WithLocalBroker 可只执行数据库、身份、对账及 HTTPS 检查。启用时额外要求项目回环 Broker 6650 和管理端 8080，使用随机独立主题。确认结果中 cleaned 为 true，全部必需测试通过。该字段只复核 D6 随机账号和对应库，其他用例由各自清理流程负责。脚本结束后 MySQL 保持可用，便于继续集成回归。若本轮自行启动了依赖，最后分别执行 `scripts/local-pulsar.ps1 -Action Stop` 与 `scripts/local-mysql.ps1 -Action Stop`。不要停止其他会话预先启动的服务。
+
+完整回归仍按原流程配置 SLG_TEST_RELEASE_DIR、Nginx、Pulsar、Redis、浏览器并运行 `scripts/test.ps1 -Integration`。本机结果与[双机验收](plans/2026-12-19-d6.md)分开记录。
 
 ## 可选 Redis 探测
 
