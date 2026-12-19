@@ -12,6 +12,7 @@ import (
 
 	"github.com/apache/pulsar-client-go/pulsar"
 	"my-clan-wars/config"
+	"my-clan-wars/internal/fault"
 	"my-clan-wars/internal/health"
 	"my-clan-wars/services"
 )
@@ -59,7 +60,14 @@ func RunManaged(ctx context.Context, game *services.GameService, cfg config.Conf
 			}
 		})
 	}
-	wg.Go(func() { poll(ctx, time.Second, scan.Legacy) })
+	wg.Go(func() {
+		poll(ctx, time.Second, func(call context.Context) error {
+			if fault.SkipScan() {
+				return nil
+			}
+			return scan.Legacy(call)
+		})
+	})
 	if cfg.Redis.ScanEnabled {
 		store, err := newScanLeaseStore(client, cfg)
 		if err != nil {
@@ -77,6 +85,9 @@ func RunManaged(ctx context.Context, game *services.GameService, cfg config.Conf
 		}
 	} else {
 		poll(ctx, interval, func(call context.Context) error {
+			if fault.SkipScan() {
+				return nil
+			}
 			err := scan.Cities(call)
 			if state != nil {
 				state.ScanFailed.Store(err != nil && call.Err() == nil)

@@ -202,6 +202,9 @@ func execute(config, auditPath, resumePath string) (ret error) {
 		if e = r.audit(); e != nil {
 			return e
 		}
+		if r.m.Mode == "d6-fault" {
+			return nil
+		}
 		previous, e := os.ReadFile(filepath.Join(r.out, "result.json"))
 		if e != nil {
 			return e

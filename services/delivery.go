@@ -96,6 +96,17 @@ func (s *GameService) PublishOne(ctx context.Context, send Publish) (bool, error
 		return true, errors.Join(sendErr, err)
 	}
 	s.count("publish_confirmed")
-	_, err = s.DB.ExecContext(ctx, `UPDATE world_event SET publish_after=NULL,published_at=UTC_TIMESTAMP(3) WHERE id=? AND publish_attempts=?`, w.Event, attempt)
+	result, err := s.DB.ExecContext(ctx, `UPDATE world_event SET publish_after=NULL,published_at=UTC_TIMESTAMP(3) WHERE id=? AND publish_attempts=?`, w.Event, attempt)
+	if err == nil {
+		if rows, e := result.RowsAffected(); e == nil {
+			if rows == 0 {
+				s.count("publish_stale_receipt")
+			} else {
+				s.count("publish_receipt")
+			}
+		}
+	} else {
+		s.count("publish_receipt_failed")
+	}
 	return true, err
 }

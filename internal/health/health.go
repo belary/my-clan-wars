@@ -29,10 +29,10 @@ func Database(db *sql.DB) func(context.Context) error {
 func DatabaseWithClock(db *sql.DB, c *Clock) func(context.Context) error {
 	return func(ctx context.Context) error {
 		var ref time.Time
-		start := time.Now()
+		start := c.LocalNow()
 		var ro, super, count, max int
 		err := db.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6),@@global.read_only,@@global.super_read_only,(SELECT COUNT(*) FROM schema_migration),(SELECT COALESCE(MAX(version),0) FROM schema_migration)").Scan(&ref, &ro, &super, &count, &max)
-		if c != nil && c.Check(start, ref, time.Now()) != nil {
+		if c != nil && c.Check(start, ref, c.LocalNow()) != nil {
 			return ErrClock
 		}
 		if err != nil {

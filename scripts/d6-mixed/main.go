@@ -47,6 +47,7 @@ type expected struct {
 	Order          models.Order
 }
 type manifest struct {
+	Mode          string
 	Run           string
 	World, Legacy int64
 	InitialCounts [3]int64
@@ -575,7 +576,30 @@ func main() {
 	config := flag.String("config", "", "owned D6 entry config")
 	auditPath := flag.String("audit", "", "existing manifest to audit without new writes")
 	resumePath := flag.String("resume", "", "resume owned run after M2 and before load")
+	faultPhase := flag.String("fault-phase", "", "F1A | F1B | F2A | F2B | F3")
+	faultAggregate := flag.Bool("fault-aggregate", false, "read-only aggregate all owned fault manifests, including failed orchestration")
 	flag.Parse()
+	if *faultAggregate {
+		if e := aggregateFaults(*config); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *faultPhase != "" {
+		if *faultPhase == "F4P" || *faultPhase == "F4A" || *faultPhase == "F5" {
+			if e := executeInstrumented(*config, *faultPhase); e != nil {
+				fmt.Fprintln(os.Stderr, e)
+				os.Exit(1)
+			}
+			return
+		}
+		if e := executeFault(*config, *faultPhase); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
 	if e := execute(*config, *auditPath, *resumePath); e != nil {
 		fmt.Fprintln(os.Stderr, e)
 		os.Exit(1)

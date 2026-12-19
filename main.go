@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"my-clan-wars/config"
 	"my-clan-wars/controllers"
+	"my-clan-wars/internal/fault"
 	"my-clan-wars/internal/health"
 	"my-clan-wars/services"
 	"my-clan-wars/settings"
@@ -156,6 +157,9 @@ func run() error {
 			return services.ErrUnavailable
 		}
 		return nil
+	}
+	if err = fault.Attach(ctx, game, state); err != nil {
+		return err
 	}
 	switch *action {
 	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":

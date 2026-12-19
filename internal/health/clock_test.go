@@ -53,6 +53,22 @@ func TestClockBounds(t *testing.T) {
 		}
 	}
 }
+
+func TestClockStatusRecoversAfterFutureSample(t *testing.T) {
+	var c Clock
+	real := time.Now()
+	fast := real.Add(5 * time.Minute)
+	if c.Check(fast, real, fast) == nil {
+		t.Fatal("fast node accepted")
+	}
+	if c.Check(real, real, real) != nil {
+		t.Fatal("corrected node refused")
+	}
+	n, _, _ := c.Snapshot()
+	if n.State != "ok" {
+		t.Fatal("status retained future skew sample")
+	}
+}
 func TestBrokerClock(t *testing.T) {
 	var c Clock
 	a := time.Now()

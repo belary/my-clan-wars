@@ -12,6 +12,7 @@ import (
 
 	"github.com/apache/pulsar-client-go/pulsar"
 	"my-clan-wars/config"
+	"my-clan-wars/internal/fault"
 	"my-clan-wars/services"
 )
 
@@ -80,6 +81,9 @@ func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Co
 	}
 	w, err := decodeWake(msg.Key(), msg.Payload())
 	if err == nil {
+		if fault.TraceEnabled() {
+			fault.TraceDelivery("received", msg.ID().String(), msg.Key(), w.Event, msg.RedeliveryCount())
+		}
 		err = game.HandleWake(ctx, w)
 	}
 	if errors.Is(err, services.ErrInvalid) {
@@ -109,6 +113,9 @@ func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Co
 		return err
 	}
 	err = consumer.Ack(msg)
+	if err == nil && fault.TraceEnabled() {
+		fault.TraceDelivery("acked", msg.ID().String(), msg.Key(), w.Event, msg.RedeliveryCount())
+	}
 	if err == nil && game.Observer != nil {
 		game.Observer.Count("ack")
 	}

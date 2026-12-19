@@ -124,3 +124,34 @@ func TestStaleReceipt(t *testing.T) {
 	must(t, d.game.Tick(ctx))
 	d.reconcile(t)
 }
+
+// A synthetic lease expiry isolates the successful-send CAS predicate. The
+// two-node D6 rehearsal separately waits for the real 30-second lease.
+func TestStaleSuccessfulReceipt(t *testing.T) {
+	d := pending(t, 1, time.Now())
+	r := newRecorder()
+	d.game.Observer = r
+	var newer time.Time
+	_, err := d.game.PublishOne(t.Context(), func(ctx context.Context, w services.Wake, _ time.Time) error {
+		_, err := d.game.DB.Exec("UPDATE world_event SET publish_after=UTC_TIMESTAMP(3) WHERE id=?", w.Event)
+		must(t, err)
+		sent, err := d.game.PublishOne(ctx, func(context.Context, services.Wake, time.Time) error { return nil })
+		must(t, err)
+		if !sent {
+			t.Fatal("no newer send")
+		}
+		must(t, d.game.DB.QueryRow("SELECT published_at FROM world_event WHERE id=?", w.Event).Scan(&newer))
+		// Ensure an unguarded late success would visibly change the millisecond receipt.
+		time.Sleep(10 * time.Millisecond)
+		return nil
+	})
+	must(t, err)
+	var published time.Time
+	var attempts int
+	must(t, d.game.DB.QueryRow("SELECT published_at,publish_attempts FROM world_event WHERE world_id=?", d.world).Scan(&published, &attempts))
+	if attempts != 2 || !published.Equal(newer) || r.count("publish_stale_receipt") != 1 || r.count("publish_receipt") != 1 {
+		t.Fatal("late success overwrote newer receipt", attempts, r.count("publish_stale_receipt"))
+	}
+	must(t, d.game.Tick(t.Context()))
+	d.reconcile(t)
+}

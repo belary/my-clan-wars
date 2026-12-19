@@ -11,7 +11,7 @@ import (
 )
 
 func (r *runner) audit() error {
-	if len(r.m.Commands) != 22 {
+	if (r.m.Mode != "d6-fault" && len(r.m.Commands) != 22) || (r.m.Mode == "d6-fault" && (len(r.m.Commands) < 1 || len(r.m.Commands) > 32)) {
 		return errors.New("audit requires all 22 expected commands")
 	}
 	cities := map[int64]bool{}

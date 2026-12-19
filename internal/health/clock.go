@@ -21,9 +21,17 @@ type Sample struct {
 }
 
 type Clock struct {
+	Now          func() time.Time
 	mu           sync.Mutex
 	node, broker Sample
 	blocked      bool
+}
+
+func (c *Clock) LocalNow() time.Time {
+	if c != nil && c.Now != nil {
+		return c.Now()
+	}
+	return time.Now()
 }
 
 // Use monotonic elapsed time for the round trip and wall time for UTC.
@@ -49,9 +57,9 @@ func (c *Clock) Check(a, db, b time.Time) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if !b.Before(c.node.at) || b.Before(a) {
-		c.node = s
-	}
+	// Keep the latest completed sample even after a corrected fast wall clock.
+	s.at = time.Now()
+	c.node = s
 	if s.State != "ok" || c.blocked {
 		return ErrClock
 	}
