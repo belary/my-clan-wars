@@ -4,7 +4,7 @@
 
 ## 1. 已部署结果
 
-宿主 Windows A 和 Ubuntu 虚拟机 B 已同时运行 API、Worker，共享本轮脚本新建的独立 MySQL 和 Pulsar。B 的两个应用已安装为 systemd 服务并启用开机启动。单笔真实工期建造、跨节点原号重放、自然完工和只读对账通过。修正网络配置后，来宾重启恢复通过。
+宿主 Windows A 和 Ubuntu 虚拟机 B 已同时运行 API、Worker，共享本轮脚本新建的独立 MySQL 和 Pulsar。B 的两个应用已安装为 systemd 服务并启用开机启动。初始单笔与后续 D6.2 的 22 笔真实工期建造、跨节点原号重放、自然完工和只读对账通过。修正网络配置后，来宾重启恢复通过。
 
 本轮使用同一物理宿主，尚未验收完整 D6。物理机掉电会同时影响 A/B，不能据此宣称通过跨物理机故障或容量验证。[Nginx 双上游、无粘性与健康摘流](D6_NGINX_ENTRY.md)已验证。滚动替换和故障窗口精确注入仍待后续执行。
 
@@ -44,6 +44,7 @@ Default Switch 网段可能随宿主重启变化。再次启动整套环境前�
 - [x] 来宾首次重启暴露 DHCP 变化，改用静态地址后再次重启，两个服务自动恢复且仍 ready。
 - [ ] 独立授时长期稳定性。相对数据库的 D5 检查通过，NTP 状态需持续观察。
 - [x] Nginx 双节点无粘性入口与 API 健康摘流，详见入口专项记录。
+- [x] [D6.2](D6_MIXED_LOAD.md) 的 60 秒预热、180 秒混合负载、双节点幂等及 22 城对账。
 - [ ] 滚动替换、Worker 故障窗口与完整 D6 故障演练。
 
 ## 3. 实际遇到的问题和修正
@@ -144,11 +145,17 @@ $d=Get-Content .local/d6-vm/database.json -Raw | ConvertFrom-Json
 $env:SLG_D6_ADMIN_DSN="root:$($d.rootPassword)@tcp(127.0.0.1:13326)/$($d.database)"
 $env:SLG_D6_OUTPUT=(Join-Path (Resolve-Path .local/d6-vm) 'fixture')
 # 首次空库准备执行 go run ./scripts/d6-fixture，已准备后不要重复初始化。
-go run ./scripts/d6-fixture -audit
+# 历史单笔命令已停用，当前使用下方 d6-mixed.ps1 Audit。
 Remove-Item Env:SLG_D6_ADMIN_DSN,Env:SLG_D6_OUTPUT
 ~~~
 
-当前 -audit 专门验证本轮首个 d6-vm-first 命令及“恰有一笔订单”的样本。继续添加订单前应扩展审计清单，不能沿用其单笔前提宣称全局通过。工具核对完成状态、等级、水位、费用快照、资源流水连续性和库存；它不替代全负载产率证明。
+上方 d6-fixture -audit 是初始单笔环境的历史命令，其“恰有一笔订单”前提已被 D6.2 新增订单改变。当前请使用下方批量清单审计，不执行初始化或删除订单来满足旧前提。
+
+~~~powershell
+.\scripts\d6-mixed.ps1 -Action Audit -Manifest .local/d6-vm/entry/mixed-d6m1797673739763210300/manifest.json
+~~~
+
+本轮新增 22 项命令，世界内命令、订单与事件各为 23。工具核对完成状态、等级、水位、费用快照、资源流水连续性和库存；它不替代全负载产率证明。
 
 ## 7. 构建和部署 B
 
@@ -241,7 +248,7 @@ Invoke-RestMethod http://127.0.0.1:18081/status
 Invoke-RestMethod http://127.0.0.1:18082/status
 ~~~
 
-本轮只验证单笔命令，B 下单时间为 01:24:03 UTC，原定完工 01:26:33 UTC。未改写到期时间，也未调用付费加速。B Worker 完工时 A Worker 尚未启动，避免 A 掩盖 B 的结算能力。随后 A Worker 加入，同一订阅出现两个消费者。
+初始部署轮只验证单笔命令，B 下单时间为 01:24:03 UTC，原定完工 01:26:33 UTC。未改写到期时间，也未调用付费加速。B Worker 完工时 A Worker 尚未启动，避免 A 掩盖 B 的结算能力。随后 A Worker 加入，同一订阅出现两个消费者。
 
 B 重启恢复时 A 仍能返回原请求结果；最后两端相对 MySQL 的偏差约为毫秒级。NTP 独立来源稳定性尚待确认。来宾启用开机服务，宿主 VM 的 AutomaticStartAction 保持 Nothing，因此重启整个宿主后需要人工核对网段并启动 VM 和依赖。
 
