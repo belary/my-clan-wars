@@ -289,6 +289,12 @@ API、Worker 和合并服务默认启用。无需迁移。先确保系统与 MyS
 
 ## D6.1 本机准备与复验
 
+已部署环境的接手顺序和运行边界见 [12 月 19 日 Hyper-V 交接](handoffs/2026-12-19.md)。
+
+宿主机加虚拟节点的实际准备、Hyper-V 创建脚本及重启后操作见 [Hyper-V 搭建记录](D6_HYPERV_SETUP.md)。
+
+第二台主机的软件清单、发布包检查、私网配置、启动及排空步骤见 [D6 第二台主机操作手册](D6_SECOND_HOST_SETUP.md)。
+
 在 backend 目录操作。需要 Windows amd64、Go、PowerShell、带 TLS 的 Nginx 和项目本地 MySQL。先设置 SLG_TEST_NGINX 指向本机 nginx.exe，确保 Worker 监控端口 18082 空闲。不要与另一轮发布角色测试同时使用该端口。
 
 ```powershell

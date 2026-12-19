@@ -1,0 +1,32 @@
+[CmdletBinding()]
+param([ValidateSet('api','worker')][string]$Role='api')
+$ErrorActionPreference='Stop'
+$repo=Split-Path -Parent $PSScriptRoot
+$work=Join-Path $repo '.local\d6-vm'
+$receipt=Join-Path $work ("host-"+$Role+".json")
+if(Test-Path -LiteralPath $receipt){throw 'Host role receipt exists; inspect before restarting'}
+$d=Get-Content -LiteralPath (Join-Path $work 'database.json') -Raw | ConvertFrom-Json
+$b=Get-Content -LiteralPath (Join-Path $work 'broker.json') -Raw | ConvertFrom-Json
+$config=Join-Path $work ("host-"+$Role+".yaml")
+Copy-Item -LiteralPath (Join-Path $repo ("deploy\"+$Role+".yaml")) -Destination $config
+$names=@('SLG_DSN','SLG_INSTANCE_ID','SLG_DEV_TOKEN','SLG_CONTROL_TOKEN','SLG_TEST_IDENTITIES_FILE','SLG_PULSAR_URL','SLG_PULSAR_TOPIC','SLG_PULSAR_SUBSCRIPTION','SLG_BROKER_CLOCK_URL','SLG_PULSAR_TOKEN','GIN_MODE')
+$old=@{}
+foreach($n in $names){$old[$n]=[Environment]::GetEnvironmentVariable($n,'Process')}
+try{
+ $env:SLG_DEV_TOKEN=$null
+ $env:SLG_PULSAR_TOKEN=$null
+ $env:SLG_DSN="$($d.user):$($d.password)@tcp(127.0.0.1:13326)/$($d.database)"
+ $env:SLG_INSTANCE_ID="$Role-a-v1"
+ $env:SLG_CONTROL_TOKEN=[guid]::NewGuid().ToString('N')+[guid]::NewGuid().ToString('N')
+ $env:GIN_MODE='release'
+ if($Role -eq 'api'){$env:SLG_TEST_IDENTITIES_FILE=Join-Path $work 'fixture\identities.txt'}
+ else{
+ $env:SLG_PULSAR_URL="pulsar://$($b.host):16650"
+ $env:SLG_PULSAR_TOPIC=$b.topic
+ $env:SLG_PULSAR_SUBSCRIPTION=$b.subscription
+ $env:SLG_BROKER_CLOCK_URL="http://$($b.host):18080/admin/v2/brokers/health"
+ }
+ $p=Start-Process -FilePath (Join-Path $work 'slg.exe') -ArgumentList '-config',$config,'-action',$Role -WorkingDirectory $repo -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $work ("host-"+$Role+".stdout.log")) -RedirectStandardError (Join-Path $work ("host-"+$Role+".stderr.log"))
+ [ordered]@{processId=$p.Id;role=$Role;controlToken=$env:SLG_CONTROL_TOKEN;config=$config} | ConvertTo-Json | Set-Content -LiteralPath $receipt -Encoding UTF8
+ Write-Output "Started host $Role; readiness requires separate verification."
+}finally{foreach($n in $names){[Environment]::SetEnvironmentVariable($n,$old[$n],'Process')}}
