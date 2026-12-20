@@ -573,6 +573,11 @@ func (r *runner) metrics() error {
 	return nil
 }
 func main() {
+	e1Prepare := flag.String("e1-prepare", "", "prepare retained E1 worlds in owned existing test database")
+	e1Run := flag.String("e1-run", "", "run once against a prepared E1 dataset")
+	e1Audit := flag.String("e1-audit", "", "read-only audit of an existing finished E1 measurement")
+	e1Reads := flag.Int("e1-reads", 50, "fixed offered read requests per second")
+	e1Writes := flag.Int("e1-writes", 5, "fixed offered new build requests per second")
 	config := flag.String("config", "", "owned D6 entry config")
 	auditPath := flag.String("audit", "", "existing manifest to audit without new writes")
 	resumePath := flag.String("resume", "", "resume owned run after M2 and before load")
@@ -588,6 +593,26 @@ func main() {
 	backlogSettleManifest := flag.String("backlog-settle-manifest", "", "verify recorded ACK replays then test cursor after a 15-second stable interval")
 	backlogFinishManifest := flag.String("backlog-finish-manifest", "", "ACK only the last two known probe replays, no more crash or reset")
 	flag.Parse()
+	if *e1Audit != "" {
+		if e := auditRecordedE1(*config, *e1Audit); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *e1Prepare != "" || *e1Run != "" {
+		var e error
+		if *e1Prepare != "" {
+			e = prepareE1(*config, *e1Prepare, *e1Reads, *e1Writes)
+		} else {
+			e = runE1(*config, *e1Run)
+		}
+		if e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
 	if *backlogFinishManifest != "" {
 		if e := finishBacklogKnown(*backlogFinishManifest); e != nil {
 			fmt.Fprintln(os.Stderr, e)

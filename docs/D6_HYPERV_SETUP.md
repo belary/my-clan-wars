@@ -1,5 +1,7 @@
 # D6 本机 Hyper-V 第二节点搭建与部署记录
 
+> 后续按 [D6 分级门槛](plans/2026-12-20-d6-gates.md)与[最新交接](handoffs/2026-12-20-d6-gates.md)推进。当前会话 Hyper-V 管理查询权限拒绝，未新验物理机；业务复审通过、生产边界待验，不清理已有环境。
+
 2026-12-19 · [D6 计划](plans/2026-12-19-d6.md) · [Windows 第二主机手册](D6_SECOND_HOST_SETUP.md) · [验证记录](VALIDATION.md)
 
 > 后续 [Broker 积压恢复](D6_BROKER_BACKLOG.md)在同宿主进程强退范围按原消息 ID 通过；ACK 后不重投的强条件失败。原存储与主题/订阅保留、Worker 已恢复，最新状态见 [交接](handoffs/2026-12-20-d6-broker-backlog.md)，不自动清理或重建。

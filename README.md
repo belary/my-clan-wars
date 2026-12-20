@@ -1,5 +1,9 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+[E1 已测基线与用户截止记录](docs/E1_BASELINE.md) · [最新交接](docs/handoffs/2026-12-20-e1.md)：完成 50/5、100/10 两档各三次稳态和对账；更高档未测，不自动续跑。
+
+[D6 分级验收与后续研发门槛](docs/plans/2026-12-20-d6-gates.md) · [最新交接](docs/handoffs/2026-12-20-d6-gates.md)：当前已验证范围内业务门槛通过；生产前事项、基础设施研究及暂缓清理分别跟踪。
+
 [扩容 D5 校验时钟](docs/plans/2026-12-19-d5.md) · [时钟排障](docs/STARTUP_AND_UPGRADE.md#扩容-d5-校验时钟) · [家中存档和素材交接](docs/handoffs/2026-12-18.md)
 
 [扩容 D4 健康与退出](docs/plans/2026-12-17-d4.md) · [打包与复跑](docs/STARTUP_AND_UPGRADE.md#扩容-d2-打包与验证) · [D1 请求身份](docs/plans/2026-12-17-d1.md) · [12 月 16 日存档与素材交接](docs/handoffs/2026-12-16.md)
