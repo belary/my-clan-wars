@@ -35,7 +35,7 @@ func aggregateFaults(config string) (ret error) {
 		if e = json.Unmarshal(b, &m); e != nil {
 			return e
 		}
-		if !strings.HasPrefix(m.Run, "d6f") && !strings.HasPrefix(m.Run, "d6x") {
+		if !strings.HasPrefix(m.Run, "d6f") && !strings.HasPrefix(m.Run, "d6x") && !strings.HasPrefix(m.Run, "d6r") {
 			continue
 		}
 		if m.Mode != "d6-fault" || m.World != r.f.World || m.Legacy != r.f.Legacy {

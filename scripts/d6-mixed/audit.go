@@ -30,6 +30,11 @@ func (r *runner) audit() error {
 		return e
 	}
 	defer tx.Rollback()
+	return r.auditSnapshot(ctx, tx)
+}
+
+// D6.5 shares one read-only snapshot across both worlds and the global checks.
+func (r *runner) auditSnapshot(ctx context.Context, tx *sql.Tx) error {
 	current, e := counts(ctx, tx, r.m.World)
 	if e != nil {
 		return e

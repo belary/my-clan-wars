@@ -578,7 +578,79 @@ func main() {
 	resumePath := flag.String("resume", "", "resume owned run after M2 and before load")
 	faultPhase := flag.String("fault-phase", "", "F1A | F1B | F2A | F2B | F3")
 	faultAggregate := flag.Bool("fault-aggregate", false, "read-only aggregate all owned fault manifests, including failed orchestration")
+	rollingPackages := flag.String("rolling-packages", "", "owned V1/V2 package manifest for D6.4")
+	rollingRoutes := flag.Bool("rolling-routes", false, "read-only D6.4 routing transition check")
+	rollingReport := flag.String("rolling-report", "", "verify completed D6.4 report against entry logs")
+	closurePlan := flag.String("closure-plan", "", "read-only D6.5 manifest reconciliation plan")
+	closureArchive := flag.String("closure-archive", "", "seal sanitized D6.5 report, never raw fixtures or credentials")
+	backlogDirectory := flag.String("backlog-directory", "", "owned persistent broker backlog recovery evidence directory")
+	backlogRecoverManifest := flag.String("backlog-recover-manifest", "", "consume only existing recorded probe messages, no republishing or reset")
+	backlogSettleManifest := flag.String("backlog-settle-manifest", "", "verify recorded ACK replays then test cursor after a 15-second stable interval")
+	backlogFinishManifest := flag.String("backlog-finish-manifest", "", "ACK only the last two known probe replays, no more crash or reset")
 	flag.Parse()
+	if *backlogFinishManifest != "" {
+		if e := finishBacklogKnown(*backlogFinishManifest); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *backlogSettleManifest != "" {
+		if e := settleBacklogManifest(*backlogSettleManifest); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *backlogRecoverManifest != "" {
+		if e := recoverBacklogManifest(*backlogRecoverManifest); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *backlogDirectory != "" {
+		if e := executeBacklog(*config, *backlogDirectory); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *closureArchive != "" {
+		if e := archiveClosure(*closureArchive); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *closurePlan != "" {
+		if e := executeClosure(*config, *closurePlan); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *rollingReport != "" {
+		if e := verifyRollingReport(*config, *rollingReport); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *rollingRoutes {
+		if e := checkRollingRoutes(*config); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
+	if *rollingPackages != "" {
+		if e := executeRolling(*config, *rollingPackages); e != nil {
+			fmt.Fprintln(os.Stderr, e)
+			os.Exit(1)
+		}
+		return
+	}
 	if *faultAggregate {
 		if e := aggregateFaults(*config); e != nil {
 			fmt.Fprintln(os.Stderr, e)
