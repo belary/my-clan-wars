@@ -1,6 +1,6 @@
 # 雾海诸邦 · Windows amd64 隔离环境启动清单
 
-本包面向已有测试玩家的版本 8 游戏库。一个 slg.exe 分别启动迁移任务、API 和 Worker。默认入口为回环 HTTPS，默认 Worker 使用 MySQL 扫描。包中没有凭据、证书、数据库或试玩页面。
+本包面向已有测试玩家的版本 11 游戏库（版本 9、10 均不能启动本版服务）。城市 Redis 缓存默认关闭，独立于 Worker 扫描协调。一个 slg.exe 分别启动迁移任务、API 和 Worker。默认入口为回环 HTTPS，默认 Worker 使用 MySQL 扫描。包中没有凭据、证书、数据库或试玩页面。
 
 ## 1. 核对文件和环境
 
@@ -34,7 +34,7 @@ $env:SLG_INSTANCE_ID = 'migration-01'
 if ($LASTEXITCODE -ne 0) { throw '迁移失败，停止启动并检查 DDL 和版本表' }
 ```
 
-程序内嵌迁移 1–8。已执行版本校验原摘要。空库迁移后无游戏世界和玩家，需要预先准备隔离测试数据。禁止在部署模式执行 init、init-mist 或合并启动 serve。
+程序内嵌迁移 1–11。已执行版本校验原摘要。空库迁移后无游戏世界和玩家，需要预先准备隔离测试数据。禁止在部署模式执行 init、init-mist 或合并启动 serve。
 
 ## 3. 启动 API 和 HTTPS 入口
 
@@ -73,7 +73,7 @@ $env:SLG_INSTANCE_ID = 'worker-01'
 
 扫描协调默认关闭。检查到期订单是否完成，核对库存、流水和等级。
 
-API 内部端口和 Worker 的 health_addr 提供 /livez、/readyz、/status。Worker 样例监控地址为 127.0.0.1:18082，仅提供监控和退出控制。存活不依赖数据库。就绪要求服务器非只读、版本恰为 1–8且未退出。Broker 不可达而扫描正常时 /status 显示 degraded，仍可就绪。数据库探活 /healthCheck 保留旧含义，仅用于 API。监控路径不经 Nginx 对外代理。
+API 内部端口和 Worker 的 health_addr 提供 /livez、/readyz、/status。Worker 样例监控地址为 127.0.0.1:18082，仅提供监控和退出控制。存活不依赖数据库。就绪要求服务器非只读、版本恰为 1–11且未退出。Broker 不可达而扫描正常时 /status 显示 degraded，仍可就绪。数据库探活 /healthCheck 保留旧含义，仅用于 API。监控路径不经 Nginx 对外代理。
 
 退出时先摘除入口流量，独立 Nginx 可在上述前缀目录执行 `nginx.exe -p "$($PWD.Path)/" -c nginx.conf -s quit`。API 和 Worker 分别用 Ctrl+C 停止。Windows 后台进程可预先从环境注入至少 24 字节的随机 SLG_CONTROL_TOKEN，再从回环地址发起以下请求，控制令牌与玩家令牌分别配置。
 

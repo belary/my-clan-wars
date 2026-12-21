@@ -1,0 +1,188 @@
+package citystate
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"reflect"
+
+	"my-clan-wars/internal/sqlstats"
+	"my-clan-wars/models"
+)
+
+const Columns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.ruleset_id,s.ruleset_published_at,
+ s.wood,s.clay,s.iron,s.crop,s.wood_carry,s.clay_carry,s.iron_carry,s.crop_carry,s.settled_at,
+ s.wood_rate,s.clay_rate,s.iron_rate,s.crop_rate,s.population,s.base_crop,s.warehouse_capacity,s.granary_capacity,
+ s.buildings,s.active_order,s.next_event_at,s.read_rev`
+
+type Record struct {
+	State
+	sites, order []byte
+}
+
+func (s *Record) Dest() []any {
+	r := &s.Economy
+	return []any{&s.World, &s.Member, &s.Player, &s.Faction, &s.Rule, &s.Published,
+		&r.Balance.Wood, &r.Balance.Clay, &r.Balance.Iron, &r.Balance.Crop, &r.Carry[0], &r.Carry[1], &r.Carry[2], &r.Carry[3], &r.SettledAt,
+		&r.Rate.Wood, &r.Rate.Clay, &r.Rate.Iron, &r.Rate.Crop, &r.Population, &r.BaseCrop, &r.Warehouse, &r.Granary, &s.sites, &s.order, &s.Due, &s.Revision}
+}
+func (s *Record) Decode() error {
+	if len(s.sites) > 16384 || len(s.order) > 1024 {
+		return errors.New("oversized city state")
+	}
+	if err := json.Unmarshal(s.sites, &s.Buildings); err != nil {
+		return err
+	}
+	if s.order != nil {
+		s.Active = new(models.Order)
+		if err := json.Unmarshal(s.order, s.Active); err != nil {
+			return err
+		}
+	}
+	return s.Validate()
+}
+
+const derived = `world_id=?,world_player_id=?,player_id=?,faction_id=?,ruleset_id=?,ruleset_published_at=?,
+ wood_rate=?,clay_rate=?,iron_rate=?,crop_rate=?,population=?,base_crop=?,warehouse_capacity=?,granary_capacity=?,
+ buildings=?,active_order=?,next_event_at=?,read_rev=1`
+
+func (s State) params() ([]any, error) {
+	b, a, err := s.values(true)
+	if err != nil {
+		return nil, err
+	}
+	r := s.Economy
+	return []any{s.World, s.Member, s.Player, s.Faction, s.Rule, s.Published,
+		r.Rate.Wood, r.Rate.Clay, r.Rate.Iron, r.Rate.Crop, r.Population, r.BaseCrop, r.Warehouse, r.Granary, b, a, s.Due}, nil
+}
+
+// Insert constructs a new city only after its building IDs are known.
+func Insert(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) error {
+	s, err := Derive(ctx, tx, city, r)
+	if err != nil {
+		return err
+	}
+	args, err := s.params()
+	if err != nil {
+		return err
+	}
+	args = append(args, city, r.Balance.Wood, r.Balance.Clay, r.Balance.Iron, r.Balance.Crop, r.Carry[0], r.Carry[1], r.Carry[2], r.Carry[3], r.SettledAt)
+	_, err = tx.ExecContext(ctx, `INSERT INTO city_mist_stock SET `+derived+`,city_id=?,wood=?,clay=?,iron=?,crop=?,wood_carry=?,clay_carry=?,iron_carry=?,crop_carry=?,settled_at=?`, args...)
+	return err
+}
+
+// Save runs once per visible mutation, after all order/event changes. Read
+// the actual city head, including terminal and deferred events.
+func (s State) Save(ctx context.Context, tx *sql.Tx, city int64, sitesChanged bool) error {
+	if err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_head"), "SELECT "+NextEvent, s.World, city).Scan(&s.Due); err != nil {
+		return err
+	}
+	b, a, err := s.values(sitesChanged)
+	if err != nil {
+		return err
+	}
+	r := s.Economy
+	q := `UPDATE city_mist_stock SET wood=?,clay=?,iron=?,crop=?,wood_carry=?,clay_carry=?,iron_carry=?,crop_carry=?,settled_at=?,
+ wood_rate=?,clay_rate=?,iron_rate=?,crop_rate=?,population=?,base_crop=?,warehouse_capacity=?,granary_capacity=?,
+ active_order=?,next_event_at=?,read_rev=read_rev+1`
+	args := []any{r.Balance.Wood, r.Balance.Clay, r.Balance.Iron, r.Balance.Crop, r.Carry[0], r.Carry[1], r.Carry[2], r.Carry[3], r.SettledAt,
+		r.Rate.Wood, r.Rate.Clay, r.Rate.Iron, r.Rate.Crop, r.Population, r.BaseCrop, r.Warehouse, r.Granary, a, s.Due}
+	if sitesChanged {
+		q += ",buildings=?"
+		args = append(args, b)
+	}
+	res, err := tx.ExecContext(sqlstats.Stage(ctx, "city_save"), q+" WHERE city_id=? AND read_rev=? AND settled_at<=?", append(args, city, s.Revision, r.SettledAt)...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("city state version or watermark mismatch")
+	}
+	return nil
+}
+
+// Backfill runs under the migration lock with writers stopped. Only derived
+// columns change. Recheck completed batches after an interrupted run.
+func Backfill(ctx context.Context, conn *sql.Conn) error {
+	var bad int
+	err := conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM city c JOIN game_world w ON w.id=c.world_id
+ JOIN cfg_ruleset r ON r.id=w.ruleset_id LEFT JOIN city_mist_stock s ON s.city_id=c.id
+ WHERE r.code=? AND s.city_id IS NULL)`, Ruleset).Scan(&bad)
+	if err != nil {
+		return err
+	}
+	if bad != 0 {
+		return errors.New("missing mist inventory")
+	}
+	var after int64
+	for {
+		rows, err := conn.QueryContext(ctx, "SELECT city_id FROM city_mist_stock WHERE city_id>? ORDER BY city_id LIMIT 64", after)
+		if err != nil {
+			return err
+		}
+		var ids []int64
+		for rows.Next() {
+			if err = rows.Scan(&after); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, after)
+		}
+		rows.Close()
+		if err = rows.Err(); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		tx, err := conn.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		for _, id := range ids {
+			if err = backfillCity(ctx, tx, id); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("city %d: %w", id, err)
+			}
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+	}
+}
+
+func backfillCity(ctx context.Context, tx *sql.Tx, id int64) error {
+	r, err := models.LoadMist(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	s, err := Derive(ctx, tx, id, r)
+	if err != nil {
+		return err
+	}
+	args, err := s.params()
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE city_mist_stock SET "+derived+" WHERE city_id=? AND read_rev IS NULL", append(args, id)...); err != nil {
+		return err
+	}
+	var got Record
+	if err = tx.QueryRowContext(ctx, "SELECT "+Columns+" FROM city_mist_stock s WHERE s.city_id=?", id).Scan(got.Dest()...); err != nil {
+		return err
+	}
+	if err = got.Decode(); err != nil {
+		return err
+	}
+	s.Revision = got.Revision
+	if !reflect.DeepEqual(got.State, s) {
+		return errors.New("backfill differs from authoritative details")
+	}
+	return nil
+}

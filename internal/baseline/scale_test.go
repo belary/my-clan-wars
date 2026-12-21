@@ -189,7 +189,9 @@ func TestBrokerReorder(t *testing.T) {
 	g.Now = func() time.Time { return next.FinishAt }
 	city, err := g.City(t.Context(), d.world, s.player, s.city)
 	must(t, err)
-	if len(city.Orders) != 2 || city.Orders[1].Status != 1 || city.Economy.Rate.Crop != 16000000 || city.Economy.Balance.Crop != 681683333 {
+	page, err := g.History(t.Context(), d.world, s.player, s.city, 0, 20)
+	must(t, err)
+	if len(page.Items) != 2 || city.ActiveOrder != nil || city.Economy.Rate.Crop != 16000000 || city.Economy.Balance.Crop != 681683333 {
 		t.Fatal("incorrect post-completion state", city.Economy)
 	}
 }

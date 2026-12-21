@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/models"
 	"my-clan-wars/services"
 )
 
@@ -306,7 +308,6 @@ func prepareE1(config, directory string, reads, writes int) (ret error) {
 						args []any
 					}{
 						{"INSERT INTO city_building(city_id,building_type_id,slot_no,instance_no,level) SELECT ?,building_type_id,slot_no,instance_no,level FROM city_building WHERE city_id=?", []any{a.Actor.City, template.Actor.City}},
-						{"INSERT INTO city_mist_stock(city_id,wood,clay,iron,crop,wood_carry,clay_carry,iron_carry,crop_carry,settled_at) SELECT ?,wood,clay,iron,crop,wood_carry,clay_carry,iron_carry,crop_carry,settled_at FROM city_mist_stock WHERE city_id=?", []any{a.Actor.City, template.Actor.City}},
 						{"INSERT INTO resource_ledger(world_id,city_id,resource_type,source_type,source_id,line_no,reason,delta,balance_before,balance_after,effective_at) SELECT world_id,?,resource_type,3,?,line_no,reason,delta,balance_before,balance_after,effective_at FROM resource_ledger WHERE city_id=? AND source_type=3", []any{a.Actor.City, a.Actor.City, template.Actor.City}},
 					}
 					for _, q := range queries {
@@ -314,6 +315,14 @@ func prepareE1(config, directory string, reads, writes int) (ret error) {
 							tx.Rollback()
 							return e
 						}
+					}
+					stock, err := models.LoadMist(ctx, tx, template.Actor.City)
+					if err == nil {
+						err = citystate.Insert(ctx, tx, a.Actor.City, stock)
+					}
+					if err != nil {
+						tx.Rollback()
+						return err
 					}
 					additions = append(additions, a)
 				}

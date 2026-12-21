@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -14,9 +15,12 @@ import (
 	"github.com/gin-gonic/gin/binding"
 
 	"my-clan-wars/forms"
+	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/responses"
 	"my-clan-wars/services"
 )
+
+const historyRoute = "/api/v1/worlds/:world/cities/:city/orders"
 
 type Controller struct {
 	Game *services.GameService
@@ -51,6 +55,7 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.POST("/worlds/:world/join", ctl.Join)
 	g.GET("/worlds/:world/gold", ctl.Gold)
 	g.GET("/worlds/:world/cities/:city", ctl.City)
+	g.GET("/worlds/:world/cities/:city/orders", ctl.History)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
 	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
@@ -85,6 +90,7 @@ var gameErrors = []struct {
 	{services.ErrForbidden, 403, "forbidden", false},
 	{services.ErrConflict, 409, "request_id_conflict", false},
 	{services.ErrFunds, 409, "insufficient_resources", false},
+	{services.ErrCacheGuard, 503, "city_cache_guard", true},
 	{services.ErrClock, 503, "clock_unavailable", true},
 	{services.ErrTime, 409, "clock_regression", true},
 	{services.ErrPending, 409, "order_pending", false},
@@ -104,6 +110,9 @@ func respond(c *gin.Context, result any, err error) {
 	}
 	for _, e := range gameErrors {
 		if errors.Is(err, e.cause) {
+			if c.Request != nil {
+				sqlstats.Reject(c.Request.Context(), e.code)
+			}
 			responses.FailCode(c, e.status, e.cause.Error(), e.code, e.retryable)
 			return
 		}
@@ -150,6 +159,50 @@ func (ctl Controller) City(c *gin.Context) {
 	out, err := ctl.Game.City(c.Request.Context(), w, playerID(c), city)
 	respond(c, out, err)
 }
+func (ctl Controller) History(c *gin.Context) {
+	w, ok := id(c, "world")
+	if !ok {
+		return
+	}
+	city, ok := id(c, "city")
+	if !ok {
+		return
+	}
+	q, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	var before int64
+	limit := 20
+	for k, values := range q {
+		if len(values) != 1 {
+			respond(c, nil, services.ErrInvalid)
+			return
+		}
+		v, e := strconv.ParseInt(values[0], 10, 64)
+		if e != nil || v <= 0 || strconv.FormatInt(v, 10) != values[0] {
+			respond(c, nil, services.ErrInvalid)
+			return
+		}
+		switch k {
+		case "before_id":
+			before = v
+		case "limit":
+			if v > 100 {
+				respond(c, nil, services.ErrInvalid)
+				return
+			}
+			limit = int(v)
+		default:
+			respond(c, nil, services.ErrInvalid)
+			return
+		}
+	}
+	out, err := ctl.Game.History(c.Request.Context(), w, playerID(c), city, before, limit)
+	respond(c, out, err)
+}
+
 func (ctl Controller) Build(c *gin.Context) {
 	w, ok := id(c, "world")
 	if !ok {

@@ -81,7 +81,7 @@ func TestPulsarDelayedCity(t *testing.T) {
 				t.Fatal("unexpected completion")
 			}
 			after, err := game.City(ctx, world, pid, city.CityID)
-			if err != nil || after.Buildings[1].Level != 1 || after.Orders[0].Status != 1 {
+			if err != nil || after.Buildings[1].Level != 1 || after.ActiveOrder != nil {
 				t.Fatal(after, err)
 			}
 			t.Log("broker completion lag", time.Since(order.FinishAt))

@@ -44,29 +44,7 @@ func TestMySQLSchemaComments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mistFaction := scalar(t, f.s.DB, "SELECT MIN(f.id) FROM cfg_faction f JOIN game_world w ON w.ruleset_id=f.ruleset_id WHERE w.id=?", mistWorld)
-	// Seed the historic v4 capital before the policy and wallet tables exist.
-	ruleset := scalar(t, f.s.DB, "SELECT ruleset_id FROM game_world WHERE id=?", mistWorld)
-	exec(t, f.s.DB, `INSERT INTO world_player(world_id,ruleset_id,player_id,faction_id,lord_name) VALUES (?,?,?,?,'注释验证村')`, mistWorld, ruleset, mistPlayer, mistFaction)
-	exec(t, f.s.DB, `INSERT INTO city(world_id,world_player_id,tile_id,name,is_capital)
-        SELECT wp.world_id,wp.id,t.id,wp.lord_name,1 FROM world_player wp JOIN map_tile t ON t.world_id=wp.world_id
-        WHERE wp.world_id=? AND wp.player_id=? AND t.x=61 AND t.y=63`, mistWorld, mistPlayer)
-	mistCityID := scalar(t, f.s.DB, "SELECT id FROM city WHERE world_id=?", mistWorld)
-	tx, err := f.s.DB.BeginTx(testContext, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Rollback()
-	if err = initMistCity(testContext, tx, mistWorld, ruleset, mistCityID, f.s.now()); err != nil {
-		t.Fatal(err)
-	}
-	err = tx.Commit()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err = f.s.Build(testContext, mistWorld, mistPlayer, mistCityID, SiteCommand{Slot: 2, Code: "crop", TargetLevel: 1}, "before-comments-mist"); err != nil {
-		t.Fatal(err)
-	}
+	seedHistoricMist(t, f.s, mistWorld, mistPlayer)
 	rows, err := f.s.DB.Query("SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME")
 	if err != nil {
 		t.Fatal(err)

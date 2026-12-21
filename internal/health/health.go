@@ -9,11 +9,15 @@ import (
 	"net/http"
 	"sync/atomic"
 	"time"
+
+	"my-clan-wars/internal/sqlstats"
+	"my-clan-wars/settings"
 )
 
 type State struct {
 	Clock         *Clock
 	Probe         func(context.Context) error
+	IdentityReady func() bool
 	Stop          func()
 	Token         string
 	Draining      atomic.Bool
@@ -21,6 +25,7 @@ type State struct {
 	BrokerProbe   func(context.Context) bool
 	Broker        atomic.Bool
 	ScanFailed    atomic.Bool
+	probeFailures atomic.Uint64
 }
 
 func Database(db *sql.DB) func(context.Context) error {
@@ -31,14 +36,14 @@ func DatabaseWithClock(db *sql.DB, c *Clock) func(context.Context) error {
 		var ref time.Time
 		start := c.LocalNow()
 		var ro, super, count, max int
-		err := db.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6),@@global.read_only,@@global.super_read_only,(SELECT COUNT(*) FROM schema_migration),(SELECT COALESCE(MAX(version),0) FROM schema_migration)").Scan(&ref, &ro, &super, &count, &max)
+		err := db.QueryRowContext(sqlstats.Stage(ctx, "ready"), "SELECT UTC_TIMESTAMP(6),@@global.read_only,@@global.super_read_only,(SELECT COUNT(*) FROM schema_migration),(SELECT COALESCE(MAX(version),0) FROM schema_migration)").Scan(&ref, &ro, &super, &count, &max)
 		if c != nil && c.Check(start, ref, c.LocalNow()) != nil {
 			return ErrClock
 		}
 		if err != nil {
 			return err
 		}
-		if ro != 0 || super != 0 || count != 8 || max != 8 {
+		if ro != 0 || super != 0 || count != settings.SchemaVersion || max != settings.SchemaVersion {
 			return context.Canceled
 		}
 		return nil
@@ -50,7 +55,11 @@ func (s *State) Ready(ctx context.Context) bool {
 	}
 	call, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
 	defer cancel()
-	return s.Probe == nil || s.Probe(call) == nil
+	if s.Probe != nil && s.Probe(call) != nil {
+		s.probeFailures.Add(1)
+		return false
+	}
+	return true
 }
 func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
@@ -59,7 +68,7 @@ func (s *State) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/livez":
 		_ = json.NewEncoder(w).Encode(map[string]any{"live": true})
 	case "/readyz", "/status":
-		ready := s.Ready(r.Context())
+		ready := s.Ready(r.Context()) && (s.IdentityReady == nil || s.IdentityReady())
 		state := "ready"
 		result := map[string]any{}
 		if s.Clock != nil {
@@ -116,6 +125,7 @@ func (s *State) Wrap(next http.Handler) http.Handler {
 			return
 		}
 		if r.URL.Path != "/healthCheck" && !s.Ready(r.Context()) {
+			sqlstats.Reject(r.Context(), "not_ready")
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "1")
 			w.WriteHeader(503)

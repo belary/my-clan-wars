@@ -6,6 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"gorm.io/gorm"
+	"my-clan-wars/internal/citycache"
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/models"
 	"sync"
 	"time"
@@ -26,9 +29,11 @@ var (
 )
 
 type GameService struct {
+	CityCache       *citycache.Client
 	CheckUTC        func(time.Time, time.Time, time.Time) error
 	Ready           func(context.Context) error
 	DatabaseTimeout time.Duration
+	catalogs        catalogCache
 	scanOnce        sync.Once
 	scanner         *Scanner
 	DB              *sql.DB
@@ -53,6 +58,8 @@ type world struct {
 	Speed        string
 	Start        time.Time
 	End, Through sql.NullTime
+	State        citystate.State
+	Guard        citycache.Guard
 }
 
 // City writes take a shared world lock (maintenance barrier), then one
@@ -63,7 +70,13 @@ func lockScope(ctx context.Context, tx *sql.Tx, id, city int64) (world, error) {
 		lock = " FOR SHARE OF w"
 	}
 	var w world
-	err := tx.QueryRowContext(ctx, `SELECT w.ruleset_id,w.status,w.speed_multiplier,w.start_at,w.end_at,w.processed_through_at,r.code FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE w.id=?`+lock, id).Scan(&w.Ruleset, &w.Status, &w.Speed, &w.Start, &w.End, &w.Through, &w.Code)
+	fields := "w.ruleset_id,w.status,w.speed_multiplier,w.start_at,w.end_at,w.processed_through_at,r.code"
+	dest := []any{&w.Ruleset, &w.Status, &w.Speed, &w.Start, &w.End, &w.Through, &w.Code}
+	if city != 0 {
+		fields += "," + citycache.Columns
+		dest = append(dest, w.Guard.Dest()...)
+	}
+	err := tx.QueryRowContext(ctx, "SELECT "+fields+" FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE w.id=?"+lock, id).Scan(dest...)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnavailable
 	}
@@ -73,7 +86,21 @@ func lockScope(ctx context.Context, tx *sql.Tx, id, city int64) (world, error) {
 		}
 		// Every successful city write settles the stock in the same transaction.
 		// Its timestamp is also this city's logical watermark.
-		err = tx.QueryRowContext(ctx, `SELECT s.settled_at FROM city c JOIN city_mist_stock s ON s.city_id=c.id WHERE c.id=? AND c.world_id=? FOR UPDATE OF c,s`, city, id).Scan(&w.Through)
+		var record citystate.Record
+		err = tx.QueryRowContext(sqlstats.Stage(ctx, "city_lock"), `SELECT `+citystate.Columns+` FROM city c JOIN city_mist_stock s ON s.city_id=c.id AND s.world_id=c.world_id AND s.world_player_id=c.world_player_id
+ JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id AND wp.player_id=s.player_id AND wp.faction_id=s.faction_id AND wp.ruleset_id=s.ruleset_id
+ JOIN cfg_ruleset r ON r.id=s.ruleset_id AND r.status=1 AND r.published_at=s.ruleset_published_at
+ WHERE c.id=? AND c.world_id=? FOR UPDATE OF c,s`, city, id).Scan(record.Dest()...)
+		if err == nil {
+			if err = record.Decode(); err != nil {
+				return w, err
+			}
+			if record.Rule != w.Ruleset {
+				return w, ErrInvalid
+			}
+			w.State = record.State
+			w.Through = sql.NullTime{Time: w.State.Economy.SettledAt, Valid: true}
+		}
 		if errors.Is(err, sql.ErrNoRows) {
 			err = ErrForbidden
 		}
@@ -185,7 +212,7 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			tx.Rollback()
 			return err
 		}
-		err = s.commitAt(ctx, tx, ref)
+		err = s.commitCity(ctx, tx, ref, w, id, city)
 		if s.Observer != nil && err == nil {
 			s.Observer.Duration("command_tx", time.Since(started))
 		}
@@ -279,11 +306,21 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 			}
 			// This transaction already owns the exclusive world lock.
 			policy, err := latestGoldPolicy(ctx, tx, worldID)
-			if err != nil || !policy.Grant {
+			if err != nil {
 				return err
 			}
-			_, err = grantWelcome(ctx, tx, worldID, out.WorldPlayerID, out.CityID, policy, goldFounding, now)
-			return err
+			if policy.Grant {
+				if _, err = grantWelcome(ctx, tx, worldID, out.WorldPlayerID, out.CityID, policy, goldFounding, now); err != nil {
+					return err
+				}
+			}
+			// Join already owns the world exclusively. No negative keys exist,
+			// but require the same protection for a newly allocated city.
+			var guard citycache.Guard
+			if err = tx.QueryRowContext(ctx, "SELECT "+citycache.Columns+" FROM game_world w WHERE w.id=?", worldID).Scan(guard.Dest()...); err != nil {
+				return err
+			}
+			return s.invalidateCity(ctx, guard, worldID, out.CityID)
 		}
 		if w.Code != "dev-economy-v1" {
 			return fmt.Errorf("initialization unsupported for ruleset %s", w.Code)
@@ -314,9 +351,21 @@ const cityRelations = `
  JOIN player p ON p.id=wp.player_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=c.world_id `
 
+const cityOwnerFilter = ` WHERE c.id=? AND c.world_id=? AND wp.player_id=? AND c.status=1 AND wp.status=1 AND p.status=1`
+
+// Match head's queue scope and ordering, including blocked or retrying heads.
+// Only the boundary is needed to estimate resources. Bind the queue IDs as
+// constants so MySQL can use the city head index without a correlated scan.
+const cityReadSQL = `SELECT wp.id,wp.faction_id,r.id,r.code,
+ IF(r.status=1,r.published_at,NULL),UTC_TIMESTAMP(6),
+ IF(r.code=?,
+ (SELECT due_at FROM world_event WHERE world_id=? AND city_id IN (0,?) AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1),
+ (SELECT due_at FROM world_event WHERE world_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1))
+ FROM city c ` + cityRelations + ` JOIN cfg_ruleset r ON r.id=w.ruleset_id` + cityOwnerFilter
+
 func authorize(ctx context.Context, tx *sql.Tx, worldID, playerID, cityID int64) (int64, int64, error) {
 	var wp, faction int64
-	err := tx.QueryRowContext(ctx, `SELECT wp.id,wp.faction_id FROM city c `+cityRelations+` WHERE c.id=? AND c.world_id=? AND wp.player_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, cityID, worldID, playerID).Scan(&wp, &faction)
+	err := tx.QueryRowContext(ctx, `SELECT wp.id,wp.faction_id FROM city c `+cityRelations+cityOwnerFilter, cityID, worldID, playerID).Scan(&wp, &faction)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrForbidden
 	}
@@ -324,6 +373,23 @@ func authorize(ctx context.Context, tx *sql.Tx, worldID, playerID, cityID int64)
 }
 
 func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64) (models.City, error) {
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	if s.CityCache != nil && s.CityCache.Binding().World == worldID && ctx.Value(rebuildKey{}) == true {
+		if out, ok := s.rebuildCity(ctx, worldID, playerID, cityID); ok {
+			return out, nil
+		}
+	}
+	out, err := s.readCityState(ctx, worldID, playerID, cityID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// Legacy cities have no mist row. Never bypass a failed mist binding.
+		return s.cityDetails(ctx, worldID, playerID, cityID, false)
+	}
+	return out, err
+}
+
+// The original detail reader is also the independent integration-test oracle.
+func (s *GameService) cityDetails(ctx context.Context, worldID, playerID, cityID int64, allowMist bool) (models.City, error) {
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
 	out := models.City{ID: cityID, Buildings: []models.Building{}, Orders: []models.Order{}}
@@ -332,33 +398,44 @@ func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64)
 		return out, err
 	}
 	defer tx.Rollback()
-	var faction int64
-	out.WorldPlayerID, faction, err = authorize(ctx, tx, worldID, playerID, cityID)
-	if err != nil {
-		return out, err
-	}
-	var ruleID int64
+	var faction, ruleID int64
 	var ruleCode string
-	if err = tx.QueryRowContext(ctx, "SELECT r.id,r.code FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE w.id=?", worldID).Scan(&ruleID, &ruleCode); err != nil {
-		return out, err
+	var published, due sql.NullTime
+	var ref time.Time
+	start := s.Now()
+	err = tx.QueryRowContext(sqlstats.Stage(ctx, "city_context"), cityReadSQL,
+		MistRuleset, worldID, cityID, worldID, cityID, worldID, playerID).Scan(
+		&out.WorldPlayerID, &faction, &ruleID, &ruleCode, &published, &ref, &due)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrForbidden
 	}
-	ref, err := s.businessTime(ctx, tx)
 	if err != nil {
 		return out, err
 	}
-	at := ref.Truncate(time.Second)
-	e, err := head(ctx, tx, worldID, cityID, ruleCode)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return out, err
+	if ruleCode == MistRuleset && !allowMist {
+		return out, ErrForbidden
 	}
-	// Do not estimate past an unprocessed change of production. Reads never write.
-	if err == nil && !e.Due.After(at) {
-		at = e.Due
+	if s.CheckUTC == nil {
+		ref = start // offline simulations use an injected timeline
+	} else if s.CheckUTC(start, ref, s.Now()) != nil {
+		return out, ErrClock
+	}
+	at := ref.UTC().Truncate(time.Second)
+	if due.Valid && !due.Time.After(at) {
+		at = due.Time
 		out.PendingEvents = true
 	}
 	out.EstimatedAt = at
 	if ruleCode == MistRuleset {
-		r, sites, err := mistState(ctx, tx, cityID, ruleID)
+		out.Projection = &models.Projection{}
+		if due.Valid {
+			out.Projection.NextEvent = &due.Time
+		}
+		catalog, err := s.loadReadCatalog(ctx, tx, catalogKey{ruleID, faction, published.Time})
+		if err != nil {
+			return out, err
+		}
+		r, sites, err := mistStateWithCatalog(ctx, tx, cityID, ruleID, catalog)
 		if err != nil {
 			return out, err
 		}
@@ -367,6 +444,7 @@ func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64)
 			return out, err
 		}
 		out.Economy = &settled
+		out.Projection.Carry = settled.Carry
 		for _, p := range sites {
 			out.Buildings = append(out.Buildings, p.Building)
 		}
@@ -397,7 +475,12 @@ func (s *GameService) City(ctx context.Context, worldID, playerID, cityID int64)
 			return out, err
 		}
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.building_id,o.target_level,o.status,o.start_at,o.finish_at
+	if ruleCode == MistRuleset {
+		out.Orders = nil
+		out.ActiveOrder, err = citystate.ActiveOrder(ctx, tx, worldID, cityID)
+		return out, err
+	}
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "orders"), `SELECT o.id,o.building_id,o.target_level,o.status,o.start_at,o.finish_at
  FROM game_order o JOIN city_building cb ON cb.id=o.building_id AND cb.city_id=o.city_id
  WHERE o.city_id=? AND o.world_id=? AND o.queue_type=1 ORDER BY o.id`, cityID, worldID)
 	if err != nil {

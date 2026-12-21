@@ -93,7 +93,7 @@ type buildPlan struct {
 	cost       []byte
 	start      time.Time
 	seconds    int64
-	pay        func(int64) error
+	pay        func(int64, models.Order) error
 }
 
 func prepareLegacy(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldID, cityID, buildingID, faction int64) (buildPlan, error) {
@@ -177,7 +177,7 @@ func prepareLegacy(ctx context.Context, tx *sql.Tx, w world, now time.Time, worl
 		start = tail.Time
 	}
 
-	return buildPlan{buildingID, level, costRaw, start, seconds, func(commandID int64) error {
+	return buildPlan{buildingID, level, costRaw, start, seconds, func(commandID int64, _ models.Order) error {
 		if err = models.Ledger(ctx, tx, worldID, cityID, 1, commandID, 1, 1, r.Balance, settled.Balance, now); err != nil {
 			return err
 		}
@@ -207,8 +207,11 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 	if err != nil {
 		return out, err
 	}
+	// mutate always repeats authorization on a new transaction after catch-up.
+	var wp, faction int64
 	replay := func(tx *sql.Tx) (bool, error) {
-		wp, _, err := authorize(ctx, tx, worldID, playerID, cityID)
+		var err error
+		wp, faction, err = authorize(ctx, tx, worldID, playerID, cityID)
 		if err != nil {
 			return false, err
 		}
@@ -222,12 +225,8 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 		scope = cityID
 	}
 	err = s.mutate(ctx, worldID, scope, replay, func(tx *sql.Tx, w world, now time.Time) error {
-		wp, faction, err := authorize(ctx, tx, worldID, playerID, cityID)
-		if err != nil {
-			return err
-		}
-
 		var plan buildPlan
+		var err error
 		switch {
 		case w.Code == MistRuleset && site != nil:
 			plan, err = prepareMist(ctx, tx, w, now, worldID, cityID, faction, *site)
@@ -277,10 +276,10 @@ func (s *GameService) submitBuild(ctx context.Context, worldID, playerID, cityID
 		if err != nil {
 			return err
 		}
-		if err = plan.pay(commandID); err != nil {
+		out = models.Order{ID: orderID, BuildingID: buildingID, TargetLevel: level + 1, StartAt: start, FinishAt: finish}
+		if err = plan.pay(commandID, out); err != nil {
 			return err
 		}
-		out = models.Order{ID: orderID, BuildingID: buildingID, TargetLevel: level + 1, StartAt: start, FinishAt: finish}
 		payload, err := json.Marshal(out)
 		if err != nil {
 			return err

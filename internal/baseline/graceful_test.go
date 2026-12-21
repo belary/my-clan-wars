@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"my-clan-wars/config"
 	"my-clan-wars/internal/health"
+	"my-clan-wars/settings"
 	"my-clan-wars/worker"
 	"net/http"
 	"os/exec"
@@ -21,12 +22,12 @@ func TestHealthDatabase(t *testing.T) {
 	if !s.Ready(t.Context()) {
 		t.Fatal("not ready")
 	}
-	_, err := d.game.DB.Exec("INSERT INTO schema_migration(version,sha256) VALUES(9,REPEAT('0',64))")
+	_, err := d.game.DB.Exec("INSERT INTO schema_migration(version,sha256) VALUES(?,REPEAT('0',64))", settings.SchemaVersion+1)
 	must(t, err)
 	if s.Ready(t.Context()) {
 		t.Fatal("future version admitted")
 	}
-	_, err = d.game.DB.Exec("DELETE FROM schema_migration WHERE version=9")
+	_, err = d.game.DB.Exec("DELETE FROM schema_migration WHERE version=?", settings.SchemaVersion+1)
 	must(t, err)
 	if !s.Ready(t.Context()) {
 		t.Fatal("not recovered")

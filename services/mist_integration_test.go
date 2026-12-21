@@ -16,7 +16,8 @@ import (
 func mistFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := setupBaseline(t)
-	old := f.city(t)
+	// Read the pre-migration fixture directly: v1 has no city event queue yet.
+	oldStone := scalar(t, f.s.DB, "SELECT stone FROM city_resource WHERE city_id=?", f.joined.CityID)
 	other, err := f.s.CreateDevPlayer(testContext, "mist-neighbour")
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +53,7 @@ func mistFixture(t *testing.T) *fixture {
 	if err = f.s.Tick(testContext); err != nil {
 		t.Fatal(err)
 	}
-	if after := f.city(t); after.Economy != nil || after.Resources.Balance.Stone != old.Resources.Balance.Stone-10*models.Unit || after.Resources.Rate.Wood != 10000 {
+	if after := f.city(t); after.Economy != nil || after.Resources.Balance.Stone != oldStone-10*models.Unit || after.Resources.Rate.Wood != 10000 {
 		t.Fatal(after)
 	}
 	f.world = world
@@ -80,6 +81,78 @@ func mistFixture(t *testing.T) *fixture {
 
 func (f *fixture) order(c SiteCommand, key string) (models.Order, error) {
 	return f.s.Build(testContext, f.world, f.player, f.joined.CityID, c, key)
+}
+
+func TestMySQLCityReadBoundary(t *testing.T) {
+	f := mistFixture(t)
+	city := f.joined.CityID
+	db := f.s.DB
+	order, err := f.order(SiteCommand{2, "crop", 1}, "queue")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan string
+	if err = db.QueryRow("EXPLAIN ANALYZE "+cityReadSQL, MistRuleset, f.world, city, f.world, city, f.world, f.player).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(plan)
+	if err = db.QueryRow("EXPLAIN ANALYZE "+stateReadSQL, f.world, MistRuleset, city, f.world, f.player).Scan(&plan); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(plan)
+	// A foreign queue must not truncate this city's estimate. Moving it to the
+	// global scope must block even when it is in backoff or terminal failure.
+	other := scalar(t, db, "SELECT id FROM city WHERE world_id=? AND id<>? LIMIT 1", f.world, city)
+	exec(t, db, `INSERT INTO world_event(world_id,city_id,event_type,subject_type,subject_id,due_at,priority,retry_after)
+ VALUES(?,?,1,1,987654321,?,10,?)`, f.world, other, order.StartAt.Add(time.Second), order.FinishAt)
+	f.clock.Add(5)
+	got := f.city(t)
+	if got.PendingEvents || !got.Projection.NextEvent.Equal(order.FinishAt) {
+		t.Fatal("foreign city blocked read")
+	}
+	for _, status := range []int{0, 2} {
+		exec(t, db, "UPDATE world_event SET city_id=0,status=? WHERE world_id=? AND subject_id=987654321", status, f.world)
+		got = f.city(t)
+		if !got.PendingEvents || !got.EstimatedAt.Equal(order.StartAt.Add(time.Second)) || !got.Projection.NextEvent.Equal(got.EstimatedAt) {
+			t.Fatal("skipped global head", status)
+		}
+	}
+	f.s.CheckUTC = func(a, db, b time.Time) error { return ErrClock }
+	if _, err = f.s.City(testContext, f.world, f.player, city); !errors.Is(err, ErrClock) {
+		t.Fatal("clock error lost", err)
+	}
+	if _, err = f.s.City(testContext, f.world, f.player+1, city); !errors.Is(err, ErrForbidden) {
+		t.Fatal("owner error lost", err)
+	}
+}
+
+func TestMySQLMistProjection(t *testing.T) {
+	f := mistFixture(t)
+	order, err := f.order(SiteCommand{2, "crop", 1}, "projection")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Add(1)
+	first := f.city(t)
+	if first.Projection == nil || first.Projection.NextEvent == nil || !first.Projection.NextEvent.Equal(order.FinishAt) || first.Projection.Carry != first.Economy.Carry || first.Projection.Carry == [4]int64{} {
+		t.Fatal(first.Projection)
+	}
+	want, err := first.Economy.At(order.FinishAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Store(order.FinishAt.Unix() + 10)
+	pending := f.city(t)
+	if !pending.PendingEvents || !pending.EstimatedAt.Equal(order.FinishAt) || *pending.Economy != want || pending.ActiveOrder == nil || *pending.ActiveOrder != order {
+		t.Fatal(pending)
+	}
+	if done, err := f.s.ProcessOne(testContext, f.world); err != nil || !done {
+		t.Fatal(done, err)
+	}
+	after := f.city(t)
+	if after.PendingEvents || after.Projection.NextEvent != nil || after.ActiveOrder != nil || after.Economy.Rate == want.Rate {
+		t.Fatal(after)
+	}
 }
 
 func TestMySQLMistOpening(t *testing.T) {
@@ -149,6 +222,7 @@ func TestMySQLMistOpening(t *testing.T) {
 		if _, err = f.order(SiteCommand{4, "wood", 1}, "busy"); !errors.Is(err, ErrPending) {
 			t.Fatal(err)
 		}
+		checkStoredCity(t, f, int64(2*i+2))
 		f.clock.Store(order.FinishAt.Unix())
 		if !f.city(t).PendingEvents {
 			t.Fatal("read passed unfinished order")
@@ -156,6 +230,7 @@ func TestMySQLMistOpening(t *testing.T) {
 		if done, err := f.s.ProcessOne(testContext, f.world); !done || err != nil {
 			t.Fatal(err)
 		}
+		checkStoredCity(t, f, int64(2*i+3))
 		after := f.city(t).Economy
 		if after.Population != step.pop || after.Rate.Crop != step.food*models.Unit {
 			t.Fatal(i, *after)
@@ -181,7 +256,9 @@ func TestMySQLMistOpening(t *testing.T) {
 		t.Fatal(err)
 	}
 	after := f.city(t)
-	if len(after.Orders) != 8 || len(after.Buildings) != 23 {
+	checkStoredCity(t, f, 17)
+	history, err := f.s.History(t.Context(), f.world, f.player, f.joined.CityID, 0, 20)
+	if err != nil || len(history.Items) != 8 || after.ActiveOrder != nil || len(after.Buildings) != 23 {
 		t.Fatal("rejected order reserved a plot")
 	}
 }
@@ -203,8 +280,9 @@ func TestMySQLMistRetryAndRollback(t *testing.T) {
 		t.Fatal("failure not injected")
 	}
 	exec(t, db, "DROP TRIGGER stop_mist")
+	checkStoredCity(t, f, 1)
 	city := f.city(t)
-	if len(city.Buildings) != 21 || len(city.Orders) != 0 || city.Economy.Balance.Wood != 750*models.Unit || scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE city_id=?", city.ID) != 4 {
+	if len(city.Buildings) != 21 || city.ActiveOrder != nil || city.Economy.Balance.Wood != 750*models.Unit || scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE city_id=?", city.ID) != 4 {
 		t.Fatal(city)
 	}
 	var wait sync.WaitGroup
@@ -221,20 +299,23 @@ func TestMySQLMistRetryAndRollback(t *testing.T) {
 	if _, err := f.order(SiteCommand{1, "wood", 1}, "same"); !errors.Is(err, ErrConflict) {
 		t.Fatal(err)
 	}
+	checkStoredCity(t, f, 2)
 	city = f.city(t)
-	if len(city.Orders) != 1 || len(city.Buildings) != 22 || city.Economy.Balance.Wood != 640*models.Unit {
+	if city.ActiveOrder == nil || len(city.Buildings) != 22 || city.Economy.Balance.Wood != 640*models.Unit {
 		t.Fatal(city)
 	}
-	f.clock.Store(city.Orders[0].FinishAt.Unix())
+	f.clock.Store(city.ActiveOrder.FinishAt.Unix())
 	if _, err := f.order(SiteCommand{4, "wood", 1}, "after"); err != nil {
 		t.Fatal(err)
 	}
+	checkStoredCity(t, f, 4)
 	f.clock.Add(3860)
 	restarted := &GameService{DB: db, Now: f.s.Now, MaxCatchup: 64}
 	if err := restarted.Tick(testContext); err != nil {
 		t.Fatal(err)
 	}
 	city = f.city(t)
+	checkStoredCity(t, f, 5)
 	if city.Economy.Population != 7 || city.Economy.Rate.Wood != 16*models.Unit || city.Economy.Balance.Wood != 623*models.Unit+533333 {
 		t.Fatal(*city.Economy)
 	}

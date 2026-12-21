@@ -8,13 +8,16 @@ import (
 	"strings"
 	"time"
 
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/models"
+	"sort"
 )
 
 // The stock timestamp is the city watermark; every successful command or
 // completion in this scope must persist its settlement (including zero gain).
 // Slots 1..18 match the resource screen. Village lot N is slot 18+N.
-var starterFields = [...]string{"wood", "crop", "iron", "wood", "clay", "wood", "crop", "iron", "crop", "clay", "iron", "clay", "wood", "crop", "crop", "iron", "clay", "crop"}
+var starterFields = citystate.StarterFields()
 
 const (
 	mainSlot  = 29
@@ -34,7 +37,7 @@ var (
 	ErrSite         = errors.New("invalid or occupied site")
 )
 
-func initMistCity(ctx context.Context, tx *sql.Tx, world, ruleset, city int64, now time.Time) error {
+func initMistBuildings(ctx context.Context, tx *sql.Tx, ruleset, city int64) error {
 	add := func(slot int, code string, level int) error {
 		res, err := tx.ExecContext(ctx, `INSERT INTO city_building(city_id,building_type_id,slot_no,instance_no,level)
    SELECT ?,id,?,?,? FROM cfg_building WHERE ruleset_id=? AND code=? AND faction_id IS NULL`, city, slot, instanceNo(code, slot), level, ruleset, code)
@@ -59,9 +62,15 @@ func initMistCity(ctx context.Context, tx *sql.Tx, world, ruleset, city int64, n
 			return err
 		}
 	}
+	return nil
+}
+func initMistCity(ctx context.Context, tx *sql.Tx, world, ruleset, city int64, now time.Time) error {
+	if err := initMistBuildings(ctx, tx, ruleset, city); err != nil {
+		return err
+	}
 	const stock = 750 * models.Unit
-	_, err := tx.ExecContext(ctx, `INSERT INTO city_mist_stock(city_id,wood,clay,iron,crop,settled_at) VALUES(?,?,?,?,?,?)`, city, stock, stock, stock, stock, now)
-	if err != nil {
+	initial := models.MistEconomy{Balance: models.Goods{Wood: stock, Clay: stock, Iron: stock, Crop: stock}, SettledAt: now}
+	if err := citystate.Insert(ctx, tx, city, initial); err != nil {
 		return err
 	}
 	return models.MistLedger(ctx, tx, world, city, 3, city, 1, 5, models.Goods{}, models.Goods{Wood: stock, Clay: stock, Iron: stock, Crop: stock}, now)
@@ -75,40 +84,21 @@ func instanceNo(code string, slot int) int {
 	return 0
 }
 
-func validSlot(slot int, code string) bool {
-	if slot < 1 || slot > wallSlot {
-		return false
-	}
-	if slot <= len(starterFields) {
-		return code == starterFields[slot-1]
-	}
-	switch slot {
-	case mainSlot:
-		return code == "main"
-	case rallySlot:
-		return code == "rally"
-	case wallSlot:
-		return code == "wall"
-	}
-	switch code {
-	case "main", "rally", "wall", "wood", "clay", "iron", "crop":
-		return false
-	}
-	return true
-}
-
-// Mist rates are derived from completed buildings. A reserved site at level
-// zero has no effect except for the baseline yield of each resource field.
-func mistState(ctx context.Context, tx *sql.Tx, city, ruleset int64) (models.MistEconomy, []models.Site, error) {
-	r, err := models.LoadMist(ctx, tx, city)
+// Detail path remains available for comparing the materialized row.
+func mistStateWithCatalog(ctx context.Context, tx *sql.Tx, city, ruleset int64, catalog *readCatalog) (models.MistEconomy, []models.Site, error) {
+	r, err := models.LoadMist(sqlstats.Stage(ctx, "stock"), tx, city)
 	if err != nil {
 		return r, nil, err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT cb.id,cb.slot_no,b.code,cb.level,b.ruleset_id,l.effects
+	query := `SELECT cb.id,cb.slot_no,b.code,cb.level,b.ruleset_id,l.effects
  FROM city_building cb JOIN city c ON c.id=cb.city_id JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id
  LEFT JOIN cfg_building b ON b.id=cb.building_type_id AND (b.faction_id IS NULL OR b.faction_id=wp.faction_id)
  LEFT JOIN cfg_building_level l ON l.building_type_id=b.id AND l.level=cb.level
- WHERE cb.city_id=? ORDER BY cb.slot_no`, city)
+ WHERE cb.city_id=? ORDER BY cb.slot_no`
+	if catalog != nil {
+		query = `SELECT id,slot_no,building_type_id,level FROM city_building WHERE city_id=? ORDER BY slot_no`
+	}
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "sites"), query, city)
 	if err != nil {
 		return r, nil, err
 	}
@@ -119,17 +109,34 @@ func mistState(ctx context.Context, tx *sql.Tx, city, ruleset int64) (models.Mis
 		var p models.Site
 		var rule int64
 		var effects []byte
-		if err = rows.Scan(&p.ID, &p.Slot, &p.Code, &p.Level, &rule, &effects); err != nil {
+		if catalog != nil {
+			var id int64
+			if err = rows.Scan(&p.ID, &p.Slot, &id, &p.Level); err != nil {
+				return r, nil, err
+			}
+			p.Code = catalog.codes[id]
+			if p.Code == "" {
+				return r, nil, fmt.Errorf("unavailable mist building")
+			}
+			rule = ruleset
+		} else if err = rows.Scan(&p.ID, &p.Slot, &p.Code, &p.Level, &rule, &effects); err != nil {
 			return r, nil, err
 		}
-		if rule != ruleset || !validSlot(p.Slot, p.Code) {
+		if rule != ruleset || !citystate.ValidSlot(p.Slot, p.Code) {
 			return r, nil, fmt.Errorf("mist site invariant violated")
 		}
 		if p.Slot <= len(starterFields) {
 			fields++
 			p.Value = 3
 		}
-		if p.Level > 0 {
+		if p.Level > 0 && catalog != nil {
+			levels := catalog.definitions[p.Code].Levels
+			if p.Level > len(levels) {
+				return r, nil, fmt.Errorf("missing mist level")
+			}
+			info := levels[p.Level-1]
+			p.Population, p.Value = info.Population, info.Value
+		} else if p.Level > 0 {
 			var e mistEffect
 			if err = decode(effects, &e); err != nil {
 				return r, nil, err
@@ -256,7 +263,7 @@ func checkMistUpgrade(r models.MistEconomy, sites []models.Site, c SiteCommand, 
 }
 
 func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldID, cityID, faction int64, c SiteCommand) (buildPlan, error) {
-	if !validSlot(c.Slot, c.Code) || len(c.Code) > 32 || strings.TrimSpace(c.Code) != c.Code || c.TargetLevel < 1 || c.TargetLevel > 20 {
+	if !citystate.ValidSlot(c.Slot, c.Code) || len(c.Code) > 32 || strings.TrimSpace(c.Code) != c.Code || c.TargetLevel < 1 || c.TargetLevel > 20 {
 		return buildPlan{}, ErrInvalid
 	}
 	var pending int
@@ -270,10 +277,14 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 	if err != nil {
 		return buildPlan{}, err
 	}
-	r, sites, err := mistState(ctx, tx, cityID, w.Ruleset)
+	sites, err := citystate.ReadSites(ctx, tx, cityID, w.Ruleset)
 	if err != nil {
 		return buildPlan{}, err
 	}
+	if err = w.State.SetSites(sites); err != nil {
+		return buildPlan{}, err
+	}
+	r := w.State.Economy
 	id, seconds, err := checkMistUpgrade(r, sites, c, u)
 	if err != nil {
 		return buildPlan{}, err
@@ -289,7 +300,8 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 		}
 		balance[i] -= cost
 	}
-	if id == 0 {
+	newSite := id == 0
+	if newSite {
 		res, err := tx.ExecContext(ctx, "INSERT INTO city_building(city_id,building_type_id,slot_no,instance_no,level) VALUES(?,?,?,?,0)", cityID, u.typeID, c.Slot, instanceNo(c.Code, c.Slot))
 		if err != nil {
 			return buildPlan{}, err
@@ -299,7 +311,7 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 			return buildPlan{}, err
 		}
 	}
-	return buildPlan{id, c.TargetLevel - 1, u.costRaw, now, seconds, func(cmd int64) error {
+	return buildPlan{id, c.TargetLevel - 1, u.costRaw, now, seconds, func(cmd int64, order models.Order) error {
 		if err := models.MistLedger(ctx, tx, worldID, cityID, 1, cmd, 1, 1, r.Balance, settled.Balance, now); err != nil {
 			return err
 		}
@@ -308,14 +320,28 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 		if err := models.MistLedger(ctx, tx, worldID, cityID, 1, cmd, 2, 2, settled.Balance, after.Balance, now); err != nil {
 			return err
 		}
-		return models.SaveMist(ctx, tx, cityID, after)
+		if newSite {
+			w.State.Buildings = append(w.State.Buildings, citystate.Building{Building: models.Building{ID: id, Code: c.Code, Slot: c.Slot}, TypeID: u.typeID})
+			sort.Slice(w.State.Buildings, func(i, j int) bool { return w.State.Buildings[i].Slot < w.State.Buildings[j].Slot })
+		}
+		w.State.Economy = after
+		w.State.Active = &order
+		return w.State.Save(ctx, tx, cityID, newSite)
 	}}, nil
 }
 
-// Read the old sites before the upgrade. The next read or write derives
-// rates and capacities from the new level, starting at this watermark.
-func settleMistEvent(ctx context.Context, tx *sql.Tx, world, city, ruleset, eventID int64, effective time.Time) error {
-	r, _, err := mistState(ctx, tx, city, ruleset)
+// Settle through the effective second at the old rates. Only then derive
+// the rates of the new level. The caller persists after closing the event.
+func settleMistEvent(ctx context.Context, tx *sql.Tx, w *world, city, building int64, e event, effective time.Time, effects []byte) error {
+	s := &w.State
+	if s.Active == nil || s.Active.ID != e.Subject || s.Active.BuildingID != building {
+		return fmt.Errorf("active order mismatch")
+	}
+	sites, err := citystate.ReadSites(ctx, tx, city, w.Ruleset)
+	if err != nil {
+		return err
+	}
+	r, err := s.Economy.WithSites(sites)
 	if err != nil {
 		return err
 	}
@@ -323,8 +349,25 @@ func settleMistEvent(ctx context.Context, tx *sql.Tx, world, city, ruleset, even
 	if err != nil {
 		return err
 	}
-	if err = models.MistLedger(ctx, tx, world, city, 2, eventID, 1, 1, r.Balance, settled.Balance, effective); err != nil {
+	if err = models.MistLedger(ctx, tx, s.World, city, 2, e.ID, 1, 1, r.Balance, settled.Balance, effective); err != nil {
 		return err
 	}
-	return models.SaveMist(ctx, tx, city, settled)
+	var next mistEffect
+	if err = decode(effects, &next); err != nil {
+		return err
+	}
+	for i, p := range sites {
+		if p.ID == building {
+			if p.Level+1 != s.Active.TargetLevel {
+				return fmt.Errorf("target level mismatch")
+			}
+			sites[i].Level++
+			sites[i].Population = next.Population
+			sites[i].Value = next.Value
+			s.Active = nil
+			s.Economy = settled
+			return s.SetSites(sites)
+		}
+	}
+	return fmt.Errorf("building missing during completion")
 }

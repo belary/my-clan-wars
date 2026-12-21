@@ -4,6 +4,8 @@ import (
 	"context"
 	"net/http"
 	"time"
+
+	"my-clan-wars/internal/sqlstats"
 )
 
 func DatabaseBoundary(next http.Handler, concurrency int, timeout time.Duration) http.Handler {
@@ -19,6 +21,7 @@ func DatabaseBoundary(next http.Handler, concurrency int, timeout time.Duration)
 			case slots <- struct{}{}:
 				defer func() { <-slots }()
 			default:
+				sqlstats.Reject(r.Context(), "database_busy")
 				w.Header().Set("Content-Type", "application/json")
 				w.Header().Set("Retry-After", "1")
 				w.WriteHeader(503)

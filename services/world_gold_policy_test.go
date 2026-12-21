@@ -167,7 +167,7 @@ func TestMySQLGoldOffPreservesConstruction(t *testing.T) {
 		t.Fatal(again, err)
 	}
 	city := f.city(t)
-	if len(city.Orders) != 1 || city.Orders[0].Status != 1 || city.Economy == nil {
+	if city.ActiveOrder != nil || scalar(t, f.s.DB, "SELECT status FROM game_order WHERE id=?", order.ID) != 1 || city.Economy == nil {
 		t.Fatal(city)
 	}
 }

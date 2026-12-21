@@ -18,7 +18,7 @@ type closureDigest struct {
 }
 
 func closureMigrations(ctx context.Context, tx *sql.Tx) error {
-	files := []string{"000001_init.up.sql", "000002_mist_economy.up.sql", "000003_service_relations.up.sql", "000004_city_delivery.up.sql", "000005_schema_comments.up.sql", "000006_world_gold_policy.up.sql", "000007_gold_wallet.up.sql", "000008_gold_completion.up.sql"}
+	files := []string{"000001_init.up.sql", "000002_mist_economy.up.sql", "000003_service_relations.up.sql", "000004_city_delivery.up.sql", "000005_schema_comments.up.sql", "000006_world_gold_policy.up.sql", "000007_gold_wallet.up.sql", "000008_gold_completion.up.sql", "000009_city_state.up.sql", "000010_city_state_ready.up.sql"}
 	rows, e := tx.QueryContext(ctx, "SELECT version,sha256 FROM schema_migration ORDER BY version")
 	if e != nil {
 		return e
@@ -46,8 +46,8 @@ func closureMigrations(ctx context.Context, tx *sql.Tx) error {
 	if e = rows.Err(); e != nil {
 		return e
 	}
-	if i != 8 {
-		return fmt.Errorf("closure requires migration 8")
+	if i != len(files) {
+		return fmt.Errorf("closure requires migration 10")
 	}
 	return nil
 }

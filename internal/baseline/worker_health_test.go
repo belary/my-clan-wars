@@ -2,6 +2,7 @@ package baseline
 
 import (
 	"encoding/json"
+	"my-clan-wars/settings"
 	"net/http"
 	"os"
 	"os/exec"
@@ -49,7 +50,7 @@ func TestWorkerHealthControl(t *testing.T) {
 	}
 	eventually(t, 5*time.Second, func() bool { code, state := get("/status"); return code == 200 && state == "degraded" })
 	eventually(t, 3*time.Second, func() bool { return d.completed(t) == 1 })
-	_, err = d.game.DB.Exec("INSERT INTO schema_migration(version,sha256) VALUES(9,REPEAT('0',64))")
+	_, err = d.game.DB.Exec("INSERT INTO schema_migration(version,sha256) VALUES(?,REPEAT('0',64))", settings.SchemaVersion+1)
 	must(t, err)
 	code, _ := get("/readyz")
 	if code != 503 {
@@ -59,7 +60,7 @@ func TestWorkerHealthControl(t *testing.T) {
 	if code != 200 {
 		t.Fatal(code)
 	}
-	_, err = d.game.DB.Exec("DELETE FROM schema_migration WHERE version=9")
+	_, err = d.game.DB.Exec("DELETE FROM schema_migration WHERE version=?", settings.SchemaVersion+1)
 	must(t, err)
 	code, _ = get("/readyz")
 	if code != 200 {

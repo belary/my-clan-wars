@@ -75,7 +75,7 @@ func TestReleaseRoles(t *testing.T) {
 		}
 	}
 	for _, role := range []string{"api", "worker"} {
-		once(role, role, "require migration 8")
+		once(role, role, fmt.Sprintf("require migration %d", settings.SchemaVersion))
 	}
 	budgetConfig := strings.Replace(readReleaseFile(t, dir, "worker.yaml"), "limit: 80", "limit: 10000", 1)
 	if budgetConfig != readReleaseFile(t, dir, "worker.yaml") {
@@ -93,7 +93,7 @@ func TestReleaseRoles(t *testing.T) {
 	once("migrate", "migrate", "")
 	var versions, worlds, players int
 	must(t, g.DB.QueryRow("SELECT (SELECT COUNT(*) FROM schema_migration),(SELECT COUNT(*) FROM game_world),(SELECT COUNT(*) FROM player)").Scan(&versions, &worlds, &players))
-	if versions != 8 || worlds != 0 || players != 0 {
+	if versions != settings.SchemaVersion || worlds != 0 || players != 0 {
 		t.Fatal("unexpected schema or seeded data", versions, worlds, players)
 	}
 	// Validate the stored digests against the original SQL on disk.

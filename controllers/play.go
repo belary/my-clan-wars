@@ -11,7 +11,8 @@ import (
 func mountPlay(r *gin.Engine) {
 	const dir = ".local/field-draft/"
 	r.StaticFile("/play/", dir+"island.html")
-	for _, file := range []string{"island.js", "village.js", "world.js", "online.js"} {
+	r.StaticFile("/play/online.js", "web/play/online.js")
+	for _, file := range []string{"island.js", "village.js", "world.js"} {
 		r.StaticFile("/play/"+file, dir+file)
 	}
 	png := regexp.MustCompile("^[a-zA-Z0-9_-]+[.]png$")

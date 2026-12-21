@@ -30,6 +30,7 @@ type MistEconomy struct {
 
 // A site contributes its current totals, never the sum of all its levels.
 type Site struct {
+	TypeID int64
 	Building
 	Population int64
 	Value      int64
@@ -112,11 +113,6 @@ func LoadMist(ctx context.Context, tx *sql.Tx, city int64) (MistEconomy, error) 
 	var r MistEconomy
 	err := tx.QueryRowContext(ctx, `SELECT wood,clay,iron,crop,wood_carry,clay_carry,iron_carry,crop_carry,settled_at FROM city_mist_stock WHERE city_id=?`, city).Scan(&r.Balance.Wood, &r.Balance.Clay, &r.Balance.Iron, &r.Balance.Crop, &r.Carry[0], &r.Carry[1], &r.Carry[2], &r.Carry[3], &r.SettledAt)
 	return r, err
-}
-
-func SaveMist(ctx context.Context, tx *sql.Tx, city int64, r MistEconomy) error {
-	_, err := tx.ExecContext(ctx, `UPDATE city_mist_stock SET wood=?,clay=?,iron=?,crop=?,wood_carry=?,clay_carry=?,iron_carry=?,crop_carry=?,settled_at=? WHERE city_id=?`, r.Balance.Wood, r.Balance.Clay, r.Balance.Iron, r.Balance.Crop, r.Carry[0], r.Carry[1], r.Carry[2], r.Carry[3], r.SettledAt, city)
-	return err
 }
 
 func MistLedger(ctx context.Context, tx *sql.Tx, world, city int64, sourceType int, sourceID int64, line, reason int, before, after Goods, at time.Time) error {

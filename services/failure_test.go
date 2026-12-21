@@ -44,7 +44,7 @@ func TestMySQLTransientHead(t *testing.T) {
 		t.Fatal("failure consumed budget or committed partial data")
 	}
 	exec(t, db, "DROP TRIGGER wait_timeout_test")
-	if err = f.s.HandleWake(testContext, wake); err != nil || f.city(t).Orders[0].Status != 1 {
+	if err = f.s.HandleWake(testContext, wake); err != nil || f.city(t).ActiveOrder != nil {
 		t.Fatal("recovery failed", err)
 	}
 }

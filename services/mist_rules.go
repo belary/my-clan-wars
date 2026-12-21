@@ -7,12 +7,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"my-clan-wars/internal/citystate"
 	"my-clan-wars/models"
 	"strconv"
 	"strings"
 )
 
-const MistRuleset = "mist-economy-v1"
+const MistRuleset = citystate.Ruleset
 
 // Only the bootstrap command reads the design tables. Published games load
 // their configuration from MySQL. Changes to the tables require a new version.
@@ -34,11 +35,7 @@ func mistCSV(dir fs.FS, name, digest string, columns int) ([][]string, error) {
 	return rows[1:], nil
 }
 
-type mistEffect struct {
-	Population int64     `json:"population"`
-	Value      int64     `json:"value"`
-	Seconds    [20]int64 `json:"seconds_by_main"`
-}
+type mistEffect = citystate.Effect
 type mistLevel struct {
 	cost   models.Goods
 	effect mistEffect

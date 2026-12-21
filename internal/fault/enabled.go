@@ -114,7 +114,7 @@ func (c *control) serve(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(400)
 			return
 		}
-		allowed := map[string]bool{"publish_claim": true, "publish_confirmed": true, "completion_consumer": true}
+		allowed := map[string]bool{"publish_claim": true, "publish_confirmed": true, "completion_consumer": true, "city_before_invalidate": true, "city_invalidated": true, "command_tx": true, "event_tx": true, "city_claimed": true, "city_before_publish": true}
 		if !allowed[input.Point] || (input.Next != "" && !allowed[input.Next]) {
 			w.WriteHeader(400)
 			return

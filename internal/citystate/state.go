@@ -1,0 +1,227 @@
+// Package citystate builds the bounded, transactionally maintained view of a mist city.
+package citystate
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"my-clan-wars/internal/sqlstats"
+	"my-clan-wars/models"
+)
+
+const Ruleset = "mist-economy-v1"
+
+var starterFields = [...]string{"wood", "crop", "iron", "wood", "clay", "wood", "crop", "iron", "crop", "clay", "iron", "clay", "wood", "crop", "crop", "iron", "clay", "crop"}
+
+const (
+	mainSlot  = 29
+	rallySlot = 30
+	wallSlot  = 40
+)
+
+func StarterFields() [18]string { return starterFields }
+func ValidSlot(slot int, code string) bool {
+	if slot < 1 || slot > wallSlot {
+		return false
+	}
+	if slot <= len(starterFields) {
+		return code == starterFields[slot-1]
+	}
+	switch slot {
+	case mainSlot:
+		return code == "main"
+	case rallySlot:
+		return code == "rally"
+	case wallSlot:
+		return code == "wall"
+	}
+	switch code {
+	case "main", "rally", "wall", "wood", "clay", "iron", "crop":
+		return false
+	}
+	return true
+}
+
+type Effect struct {
+	Population int64     `json:"population"`
+	Value      int64     `json:"value"`
+	Seconds    [20]int64 `json:"seconds_by_main"`
+}
+
+type Building struct {
+	models.Building
+	TypeID int64 `json:"type_id,string"`
+}
+
+type State struct {
+	World     int64 `json:"World,string"`
+	Member    int64 `json:"Member,string"`
+	Player    int64 `json:"Player,string"`
+	Faction   int64 `json:"Faction,string"`
+	Rule      int64 `json:"Rule,string"`
+	Published time.Time
+	Economy   models.MistEconomy
+	Buildings []Building
+	Active    *models.Order
+	Due       sql.NullTime
+	Revision  int64 `json:"Revision,string"`
+}
+
+// No HTTP projection here: balances and carries always belong to SettledAt.
+func (s *State) Validate() error {
+	if s.World <= 0 || s.Member <= 0 || s.Player <= 0 || s.Faction <= 0 || s.Rule <= 0 || s.Published.IsZero() || s.Revision < 1 || len(s.Buildings) < 18 || len(s.Buildings) > 40 {
+		return errors.New("incomplete city state")
+	}
+	last := 0
+	ids := make(map[int64]bool, len(s.Buildings))
+	matched := s.Active == nil
+	for i, b := range s.Buildings {
+		if b.ID <= 0 || ids[b.ID] || b.TypeID <= 0 || b.Slot <= last || (i < 18 && b.Slot != i+1) || b.Code == "" || !ValidSlot(b.Slot, b.Code) || b.Level < 0 || b.Level > 20 {
+			return errors.New("invalid city state building")
+		}
+		ids[b.ID] = true
+		last = b.Slot
+		if a := s.Active; a != nil && a.BuildingID == b.ID {
+			matched = a.ID > 0 && a.Status == 0 && a.TargetLevel == b.Level+1 && a.TargetLevel <= 20 && a.FinishAt.After(a.StartAt) && s.Due.Valid && !s.Due.Time.After(a.FinishAt)
+		}
+	}
+	if !matched {
+		return errors.New("invalid city state order")
+	}
+	return nil
+}
+
+func ActiveOrder(ctx context.Context, tx *sql.Tx, worldID, cityID int64) (*models.Order, error) {
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "orders"), `SELECT o.id,o.building_id,o.target_level,o.status,o.start_at,o.finish_at,cb.id
+ FROM game_order o LEFT JOIN city_building cb ON cb.id=o.building_id AND cb.city_id=o.city_id
+ WHERE o.city_id=? AND o.world_id=? AND o.queue_type=1 AND o.status=0 LIMIT 2`, cityID, worldID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out *models.Order
+	for rows.Next() {
+		if out != nil {
+			return nil, fmt.Errorf("multiple active building orders")
+		}
+		out = new(models.Order)
+		var building int64
+		if err := rows.Scan(&out.ID, &out.BuildingID, &out.TargetLevel, &out.Status, &out.StartAt, &out.FinishAt, &building); err != nil {
+			return nil, err
+		}
+	}
+	return out, rows.Err()
+}
+
+// ReadSites is the source of truth for migration and business writes.
+func ReadSites(ctx context.Context, tx *sql.Tx, city, rule int64) ([]models.Site, error) {
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "sites"), `SELECT cb.id,cb.building_type_id,cb.slot_no,b.code,cb.level,b.ruleset_id,l.effects
+ FROM city_building cb JOIN city c ON c.id=cb.city_id JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id
+ LEFT JOIN cfg_building b ON b.id=cb.building_type_id AND (b.faction_id IS NULL OR b.faction_id=wp.faction_id)
+ LEFT JOIN cfg_building_level l ON l.building_type_id=b.id AND l.level=cb.level
+ WHERE cb.city_id=? ORDER BY cb.slot_no`, city)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var sites []models.Site
+	for rows.Next() {
+		var p models.Site
+		var actual int64
+		var raw []byte
+		if err = rows.Scan(&p.ID, &p.TypeID, &p.Slot, &p.Code, &p.Level, &actual, &raw); err != nil {
+			return nil, err
+		}
+		if actual != rule || !ValidSlot(p.Slot, p.Code) || (len(sites) < 18 && p.Slot != len(sites)+1) {
+			return nil, errors.New("invalid site or faction")
+		}
+		if p.Slot <= 18 {
+			p.Value = 3
+		}
+		if p.Level > 0 {
+			var e Effect
+			dec := json.NewDecoder(bytes.NewReader(raw))
+			dec.DisallowUnknownFields()
+			if err = dec.Decode(&e); err != nil {
+				return nil, err
+			}
+			p.Population, p.Value = e.Population, e.Value
+		}
+		sites = append(sites, p)
+	}
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(sites) < 18 {
+		return nil, errors.New("incomplete mist fields")
+	}
+	return sites, nil
+}
+
+func (s *State) SetSites(sites []models.Site) error {
+	r, err := s.Economy.WithSites(sites)
+	if err != nil {
+		return err
+	}
+	s.Economy = r
+	s.Buildings = make([]Building, len(sites))
+	for i, p := range sites {
+		s.Buildings[i] = Building{p.Building, p.TypeID}
+	}
+	return nil
+}
+
+const NextEvent = `(SELECT due_at FROM world_event WHERE world_id=? AND city_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1)`
+
+// Derive reads validated relations, not the redundant columns. The caller owns
+// the city's locks or runs a quiesced backfill.
+func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (State, error) {
+	s := State{Revision: 1, Economy: r}
+	err := tx.QueryRowContext(ctx, `SELECT c.world_id,wp.id,p.id,f.id,r.id,r.published_at
+ FROM city c JOIN game_world w ON w.id=c.world_id
+ JOIN cfg_ruleset r ON r.id=w.ruleset_id AND r.status=1 AND r.code=?
+ JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=w.id AND wp.ruleset_id=r.id
+ JOIN player p ON p.id=wp.player_id JOIN cfg_faction f ON f.id=wp.faction_id AND f.ruleset_id=r.id
+ JOIN map_tile t ON t.id=c.tile_id AND t.world_id=w.id WHERE c.id=?`, Ruleset, city).Scan(&s.World, &s.Member, &s.Player, &s.Faction, &s.Rule, &s.Published)
+	if err != nil {
+		return s, err
+	}
+	sites, err := ReadSites(ctx, tx, city, s.Rule)
+	if err != nil {
+		return s, err
+	}
+	if err = s.SetSites(sites); err != nil {
+		return s, err
+	}
+	if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
+		return s, err
+	}
+	if err = tx.QueryRowContext(ctx, "SELECT "+NextEvent, s.World, city).Scan(&s.Due); err != nil {
+		return s, err
+	}
+	return s, s.Validate()
+}
+
+func (s State) values(includeBuildings bool) (string, any, error) {
+	if err := s.Validate(); err != nil {
+		return "", nil, err
+	}
+	var b []byte
+	if includeBuildings {
+		var err error
+		b, err = json.Marshal(s.Buildings)
+		if err != nil || len(b) > 16384 {
+			return "", nil, errors.New("invalid buildings payload")
+		}
+	}
+	if s.Active == nil {
+		return string(b), nil, nil
+	}
+	a, err := json.Marshal(s.Active)
+	return string(b), string(a), err
+}

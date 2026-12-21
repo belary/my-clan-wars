@@ -95,6 +95,16 @@ func TestDeploymentIdentity(t *testing.T) {
 		caller.check(t, path(i)+"/guide", "", 200, nil)
 		caller.check(t, path(1-i), "", 403, nil)
 		caller.check(t, path(1-i)+"/guide", "", 403, nil)
+		caller.check(t, path(1-i)+"/orders?limit=2", "", 403, nil)
+		var empty struct{ Items []models.Order }
+		caller.check(t, path(i)+"/orders?limit=2&before_id=100", "", 200, &empty)
+		if empty.Items == nil || len(empty.Items) != 0 {
+			t.Fatal(empty)
+		}
+		for _, bad := range []string{"limit=101", "limit=1&limit=2", "before_id=0", "before_id=abc", "player_id=2", "limit=-1", "before_id=9999999999999999999999"} {
+			caller.check(t, path(i)+"/orders?"+bad, "", 400, nil)
+		}
+		caller.check(t, path(i)+"?limit=2", "", 400, nil)
 	}
 	oldPath := fmt.Sprintf("/api/v1/worlds/%d/cities/%d/upgrades", world, city)
 	oldBody := fmt.Sprintf(`{"building_id":"%d","request_id":"legacy"}`, old.BuildingID)

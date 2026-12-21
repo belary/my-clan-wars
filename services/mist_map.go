@@ -3,8 +3,9 @@ package services
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"math"
+
+	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/models"
 )
 
@@ -87,13 +88,14 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, err
 	}
 	defer tx.Rollback()
-	_, faction, err := authorize(ctx, tx, worldID, playerID, cityID)
+	_, faction, err := authorize(sqlstats.Stage(ctx, "owner"), tx, worldID, playerID, cityID)
 	if err != nil {
 		return out, err
 	}
 	var ruleset int64
 	var code string
-	err = tx.QueryRowContext(ctx, `SELECT r.id,r.code,t.x,t.y,c.name FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &out.Home.X, &out.Home.Y, &out.Home.Village)
+	var published sql.NullTime
+	err = tx.QueryRowContext(sqlstats.Stage(ctx, "home"), `SELECT r.id,r.code,IF(r.status=1,r.published_at,NULL),t.x,t.y,c.name FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &published, &out.Home.X, &out.Home.Y, &out.Home.Village)
 	if err != nil {
 		return out, err
 	}
@@ -101,7 +103,7 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, ErrInvalid
 	}
 	x, y := out.Home.X, out.Home.Y
-	rows, err := tx.QueryContext(ctx, `SELECT t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(c.name,'') FROM map_tile t LEFT JOIN city c ON c.tile_id=t.id AND c.world_id=t.world_id AND c.status=1
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "map"), `SELECT t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(c.name,'') FROM map_tile t LEFT JOIN city c ON c.tile_id=t.id AND c.world_id=t.world_id AND c.status=1
  WHERE t.world_id=? AND t.x BETWEEN ? AND ? AND t.y BETWEEN ? AND ? ORDER BY t.y,t.x`, worldID, max(0, x-8), x+8, max(0, y-4), y+4)
 	if err != nil {
 		return out, err
@@ -123,36 +125,10 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	out.Catalog = make(map[string]*MistBlueprint)
-	levels, err := tx.QueryContext(ctx, `SELECT b.code,b.requirements,l.level,l.cost,l.effects FROM cfg_building b JOIN cfg_building_level l ON l.building_type_id=b.id WHERE b.ruleset_id=? AND (b.faction_id IS NULL OR b.faction_id=?) ORDER BY b.id,l.level`, ruleset, faction)
+	catalog, err := s.loadReadCatalog(ctx, tx, catalogKey{ruleset, faction, published.Time})
 	if err != nil {
 		return out, err
 	}
-	defer levels.Close()
-	for levels.Next() {
-		var key string
-		var req, cost, effects []byte
-		var info MistLevelInfo
-		if err = levels.Scan(&key, &req, &info.Level, &cost, &effects); err != nil {
-			return out, err
-		}
-		def := out.Catalog[key]
-		if def == nil {
-			def = &MistBlueprint{}
-			if err = json.Unmarshal(req, &def.Requirements); err != nil {
-				return out, err
-			}
-			out.Catalog[key] = def
-		}
-		if err = decode(cost, &info.Cost); err != nil {
-			return out, err
-		}
-		var effect mistEffect
-		if err = decode(effects, &effect); err != nil {
-			return out, err
-		}
-		info.Population, info.Value, info.Seconds = effect.Population, effect.Value, effect.Seconds
-		def.Levels = append(def.Levels, info)
-	}
-	return out, levels.Err()
+	out.Catalog = catalog.copyDefinitions()
+	return out, nil
 }

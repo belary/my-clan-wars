@@ -46,14 +46,7 @@ func TestMySQLGoldMigration(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			faction := scalar(t, db, "SELECT MIN(f.id) FROM cfg_faction f JOIN game_world w ON w.ruleset_id=f.ruleset_id WHERE w.id=?", w)
-			c, err := g.JoinMist(ctx, w, p, faction, "old")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err = g.Build(ctx, w, p, c.CityID, SiteCommand{Slot: 2, Code: "crop", TargetLevel: 1}, "old"); err != nil {
-				t.Fatal(err)
-			}
+			seedHistoricMist(t, g, w, p)
 			// Simulate a stop after the first implicit DDL commit. Never
 			// silently accept an existing table with an unverified shape.
 			data, err := os.ReadFile("../migrations/000007_gold_wallet.up.sql")

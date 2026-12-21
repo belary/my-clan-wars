@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"my-clan-wars/config"
 	"my-clan-wars/controllers"
+	"my-clan-wars/internal/citycache"
 	"my-clan-wars/internal/fault"
 	"my-clan-wars/internal/health"
+	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/services"
 	"my-clan-wars/settings"
 	"my-clan-wars/worker"
@@ -164,8 +166,22 @@ func run() error {
 	switch *action {
 	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
 		var schemaVersion int
-		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&schemaVersion); err != nil || schemaVersion != 8 {
-			return fmt.Errorf("game services require migration 8; run -action migrate before starting services")
+		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&schemaVersion); err != nil || schemaVersion != settings.SchemaVersion {
+			return fmt.Errorf("game services require migration %d; run -action migrate before starting services", settings.SchemaVersion)
+		}
+	}
+	var cacheConfig citycache.File
+	if path := os.Getenv("SLG_CITY_CACHE_FILE"); path != "" && (*action == "api" || *action == "worker") {
+		if cfg.AuthMode != config.Deployment {
+			return fmt.Errorf("city cache requires isolated api/worker roles")
+		}
+		cacheConfig, game.CityCache, err = citycache.Load(path, os.Getenv("SLG_CITY_PASSWORD"), false)
+		if err != nil {
+			return err
+		}
+		defer game.CityCache.Close()
+		if cfg.Redis.Addr != "" && cfg.Redis.Addr == cacheConfig.Address {
+			return fmt.Errorf("city cache requires a separate Redis server")
 		}
 	}
 	var handler http.Handler
@@ -224,6 +240,18 @@ func run() error {
 	}
 	handler = state.Wrap(handler)
 	handler = controllers.DatabaseBoundary(handler, concurrency, cfg.Database.Defaults().Timeout)
+	if game.CityCache != nil {
+		sampler := &health.CityClock{State: state, Drift: time.Duration(cacheConfig.DriftMS) * time.Millisecond}
+		handler, err = controllers.CityBoundary(handler, game, cfg.IdentitiesFile, sampler, cacheConfig.Fast, concurrency, cfg.Database.Defaults().Timeout)
+		if err != nil {
+			return err
+		}
+		go sampler.Run(ctx, pool, game.CityCache.Binding())
+	}
+	if os.Getenv("SLG_SQL_STATS") == "1" {
+		handler = sqlstats.HTTP(handler, slog.Default())
+		go sqlstats.Pool(ctx, pool, slog.Default())
+	}
 	server := &http.Server{Addr: cfg.Addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 20 * time.Second, IdleTimeout: 60 * time.Second}
 	var workers sync.WaitGroup
 	if cfg.Worker && *action == "serve" {

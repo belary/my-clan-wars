@@ -10,10 +10,13 @@ import (
 func TestMySQLServiceRelations(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
-	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 32} {
+	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 36} {
 		if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_type=?", kind); n != want {
 			t.Fatalf("%s: %d", kind, n)
 		}
+	}
+	if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_name IN ('ck_city_state_revision','ck_city_state_sites','ck_city_state_order') AND constraint_type='CHECK'"); n != 3 {
+		t.Fatal("missing city state checks")
 	}
 	if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='world_gold_policy' AND constraint_type='CHECK'"); n != 2 {
 		t.Fatalf("expected two gold policy checks, got %d policy checks", n)

@@ -59,7 +59,7 @@ func TestMySQLDeliveryRecovery(t *testing.T) {
 	if err = f.s.HandleWake(testContext, wrong); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	if f.city(t).Orders[0].Status != 0 {
+	if f.city(t).ActiveOrder == nil {
 		t.Fatal("unknown delivery changed state")
 	}
 	// HTTP catch-up competes with redeliveries and a sweep at the due second.
@@ -83,18 +83,19 @@ func TestMySQLDeliveryRecovery(t *testing.T) {
 		}()
 	}
 	group.Wait()
+	checkStoredCity(t, f, 4)
 	after := f.city(t)
-	if len(after.Orders) != 2 || after.Orders[0].Status != 1 || after.Orders[1].Status != 0 || after.Economy.Balance.Wood != 600*models.Unit+500000 {
-		t.Fatal(after.Orders, after.Economy)
+	if after.ActiveOrder == nil || after.ActiveOrder.ID == order.ID || scalar(t, db, "SELECT status FROM game_order WHERE id=?", order.ID) != 1 || after.Economy.Balance.Wood != 600*models.Unit+500000 {
+		t.Fatal(after.ActiveOrder, after.Economy)
 	}
 	if scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE source_type=2 AND source_id=?", msg.Event) != 4 {
 		t.Fatal("duplicate income")
 	}
 	f.clock.Add(999)
-	if err = f.s.HandleWake(testContext, msg); err != nil || f.city(t).Orders[1].Status != 0 {
+	if err = f.s.HandleWake(testContext, msg); err != nil || f.city(t).ActiveOrder == nil {
 		t.Fatal("old duplicate advanced another event")
 	}
-	if err = f.s.Tick(testContext); err != nil || f.city(t).Orders[1].Status != 1 {
+	if err = f.s.Tick(testContext); err != nil || f.city(t).ActiveOrder != nil {
 		t.Fatal("missing-message recovery failed", err)
 	}
 }
@@ -137,7 +138,7 @@ func TestMySQLCityLockIsolation(t *testing.T) {
 	if err = f.s.Tick(testContext); err != nil {
 		t.Fatal(err)
 	}
-	if scalar(t, db, "SELECT status FROM game_order WHERE city_id=?", second.CityID) != 1 || f.city(t).Orders[0].Status != 0 {
+	if scalar(t, db, "SELECT status FROM game_order WHERE city_id=?", second.CityID) != 1 || f.city(t).ActiveOrder == nil {
 		t.Fatal("cross-city blocking")
 	}
 	// Simulate out-of-order delivery behind a terminal queue head.

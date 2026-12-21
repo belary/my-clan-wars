@@ -14,8 +14,8 @@ import (
 func TestMySQLCompletionShape(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
-	if scalar(t, db, "SELECT MAX(version) FROM schema_migration") != 8 {
-		t.Fatal("missing migration 8")
+	if scalar(t, db, "SELECT MAX(version) FROM schema_migration") != 11 {
+		t.Fatal("missing migration 11")
 	}
 	build := SiteCommand{Slot: 2, Code: "crop", TargetLevel: 1}
 	order, err := f.order(build, "shape")
@@ -207,6 +207,11 @@ func TestMySQLGoldSplitProduction(t *testing.T) {
 	tx, p := f.stagedDebit(t, o)
 	if err = f.s.commitPaidCompletion(ctx, tx, p); err != nil {
 		t.Fatal(err)
+	}
+	checkStoredCity(t, f, 3)
+	history, herr := f.s.History(ctx, f.world, f.player, f.joined.CityID, 0, 1)
+	if herr != nil || len(history.Items) != 1 || !history.Items[0].CompletedAt.Equal(p.At) || f.city(t).ActiveOrder != nil {
+		t.Fatal(history, herr)
 	}
 	if got := f.city(t).Economy; got.Balance.Array() != [4]int64{680200000, 660200000, 680200000, 730233333} || got.Rate.Crop != 18*models.Unit || got.Carry[3] != 1200 || !got.SettledAt.Equal(p.At) {
 		t.Fatal(got)

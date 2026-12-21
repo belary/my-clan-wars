@@ -1,0 +1,21 @@
+-- Run the resumable Go backfill on the migration connection before this final ALTER.
+ALTER TABLE city_mist_stock
+    MODIFY COLUMN world_id BIGINT UNSIGNED NOT NULL COMMENT '世界ID',
+    MODIFY COLUMN world_player_id BIGINT UNSIGNED NOT NULL COMMENT '世界成员ID',
+    MODIFY COLUMN player_id BIGINT UNSIGNED NOT NULL COMMENT '城主玩家ID',
+    MODIFY COLUMN faction_id BIGINT UNSIGNED NOT NULL COMMENT '阵营ID',
+    MODIFY COLUMN ruleset_id BIGINT UNSIGNED NOT NULL COMMENT '规则集ID',
+    MODIFY COLUMN ruleset_published_at DATETIME(3) NOT NULL COMMENT '已发布规则修订时间 UTC',
+    MODIFY COLUMN wood_rate BIGINT NOT NULL COMMENT '每小时木材净产出微单位',
+    MODIFY COLUMN clay_rate BIGINT NOT NULL COMMENT '每小时黏土净产出微单位',
+    MODIFY COLUMN iron_rate BIGINT NOT NULL COMMENT '每小时铁矿净产出微单位',
+    MODIFY COLUMN crop_rate BIGINT NOT NULL COMMENT '每小时粮食净产出微单位',
+    MODIFY COLUMN population BIGINT UNSIGNED NOT NULL COMMENT '人口',
+    MODIFY COLUMN base_crop BIGINT UNSIGNED NOT NULL COMMENT '每小时基础粮食产出微单位',
+    MODIFY COLUMN warehouse_capacity BIGINT UNSIGNED NOT NULL COMMENT '仓库容量微单位',
+    MODIFY COLUMN granary_capacity BIGINT UNSIGNED NOT NULL COMMENT '粮仓容量微单位',
+    MODIFY COLUMN buildings JSON NOT NULL COMMENT '按槽位排序的建筑快照，最多40项',
+    MODIFY COLUMN read_rev BIGINT UNSIGNED NOT NULL COMMENT '城市业务版本，随可见变更递增',
+    ADD CONSTRAINT ck_city_state_revision CHECK (read_rev > 0),
+    ADD CONSTRAINT ck_city_state_sites CHECK (JSON_TYPE(buildings)='ARRAY' AND JSON_LENGTH(buildings) BETWEEN 18 AND 40),
+    ADD CONSTRAINT ck_city_state_order CHECK (active_order IS NULL OR JSON_TYPE(active_order)='OBJECT');

@@ -43,7 +43,9 @@ func validHex(s string) bool {
 	return err == nil
 }
 
-func (r *Registry) read() (map[string]entry, error) {
+func (r *Registry) read() (map[string]entry, error) { return r.bound("") }
+
+func (r *Registry) bound(expected string) (map[string]entry, error) {
 	const limit = 64 << 10
 	f, err := os.Open(r.path)
 	if err != nil {
@@ -52,6 +54,9 @@ func (r *Registry) read() (map[string]entry, error) {
 	defer f.Close()
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil || len(raw) > limit {
+		return nil, errFile
+	}
+	if expected != "" && digest(string(raw)) != expected {
 		return nil, errFile
 	}
 	entries := make(map[string]entry)
@@ -79,12 +84,43 @@ func (r *Registry) read() (map[string]entry, error) {
 	return entries, nil
 }
 
+func (r *Registry) Matches(revision string) bool {
+	if !validHex(revision) {
+		return false
+	}
+	_, err := r.bound(revision)
+	return err == nil
+}
+
+// Frozen validates the same bytes it parses. A revision mismatch must not
+// fall back to a stale allowlist, even on a database read.
+func (r *Registry) Frozen(token, revision string) (int64, int64, error) {
+	if !validHex(token) {
+		return 0, 0, nil
+	}
+	if !validHex(revision) {
+		return 0, 0, errFile
+	}
+	entries, err := r.bound(revision)
+	if err != nil {
+		return 0, 0, err
+	}
+	e := entries[digest(token)]
+	if e.expires <= time.Now().Unix() {
+		return 0, 0, nil
+	}
+	return e.player, e.expires, nil
+}
+
 // A zero ID is an authentication rejection. Errors mean we could not check.
 func (r *Registry) Resolve(ctx context.Context, db *sql.DB, token string) (int64, error) {
+	return r.ResolveBound(ctx, db, token, "")
+}
+func (r *Registry) ResolveBound(ctx context.Context, db *sql.DB, token, expected string) (int64, error) {
 	if !validHex(token) {
 		return 0, nil
 	}
-	entries, err := r.read()
+	entries, err := r.bound(expected)
 	if err != nil {
 		return 0, err
 	}
@@ -93,7 +129,11 @@ func (r *Registry) Resolve(ctx context.Context, db *sql.DB, token string) (int64
 		return 0, nil
 	}
 	var id int64
-	err = db.QueryRowContext(ctx, "SELECT id FROM player WHERE id=? AND status=1", e.player).Scan(&id)
+	var stale bool
+	err = db.QueryRowContext(ctx, "SELECT id,EXISTS(SELECT 1 FROM game_world WHERE cache_mode='GUARDED' AND identity_revision<>?) FROM player WHERE id=? AND status=1 AND UNIX_TIMESTAMP()<?", expected, e.player, e.expires).Scan(&id, &stale)
+	if stale {
+		return 0, errFile
+	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}

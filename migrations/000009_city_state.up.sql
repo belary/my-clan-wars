@@ -1,0 +1,20 @@
+-- Staging only. No service may start until the v10 backfill and checks finish.
+ALTER TABLE city_mist_stock
+    ADD COLUMN world_id BIGINT UNSIGNED NULL COMMENT '世界ID',
+    ADD COLUMN world_player_id BIGINT UNSIGNED NULL COMMENT '世界成员ID',
+    ADD COLUMN player_id BIGINT UNSIGNED NULL COMMENT '城主玩家ID',
+    ADD COLUMN faction_id BIGINT UNSIGNED NULL COMMENT '阵营ID',
+    ADD COLUMN ruleset_id BIGINT UNSIGNED NULL COMMENT '规则集ID',
+    ADD COLUMN ruleset_published_at DATETIME(3) NULL COMMENT '已发布规则修订时间 UTC',
+    ADD COLUMN wood_rate BIGINT NULL COMMENT '每小时木材净产出微单位',
+    ADD COLUMN clay_rate BIGINT NULL COMMENT '每小时黏土净产出微单位',
+    ADD COLUMN iron_rate BIGINT NULL COMMENT '每小时铁矿净产出微单位',
+    ADD COLUMN crop_rate BIGINT NULL COMMENT '每小时粮食净产出微单位',
+    ADD COLUMN population BIGINT UNSIGNED NULL COMMENT '人口',
+    ADD COLUMN base_crop BIGINT UNSIGNED NULL COMMENT '每小时基础粮食产出微单位',
+    ADD COLUMN warehouse_capacity BIGINT UNSIGNED NULL COMMENT '仓库容量微单位',
+    ADD COLUMN granary_capacity BIGINT UNSIGNED NULL COMMENT '粮仓容量微单位',
+    ADD COLUMN buildings JSON NULL COMMENT '按槽位排序的建筑快照，最多40项',
+    ADD COLUMN read_rev BIGINT UNSIGNED NULL COMMENT '城市业务版本，随可见变更递增',
+    ADD COLUMN active_order JSON NULL COMMENT '当前建筑订单，无施工为 SQL NULL',
+    ADD COLUMN next_event_at DATETIME NULL COMMENT '本城未处理队头到期时间 UTC，不含世界全局队头';

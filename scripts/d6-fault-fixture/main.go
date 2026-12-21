@@ -65,7 +65,7 @@ func run() error {
 	if e = g.DB.QueryRowContext(ctx, "SELECT (SELECT COUNT(*) FROM schema_migration),(SELECT COUNT(*) FROM world_event WHERE status<>1)").Scan(&versions, &pending); e != nil {
 		return e
 	}
-	if versions != 8 || pending != 0 {
+	if versions != settings.SchemaVersion || pending != 0 {
 		return errors.New("require migrated idle rehearsal database")
 	}
 	if e = os.Mkdir(output, 0700); e != nil {

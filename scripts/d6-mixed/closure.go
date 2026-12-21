@@ -15,6 +15,7 @@ import (
 	"my-clan-wars/internal/entry"
 	"my-clan-wars/models"
 	"my-clan-wars/services"
+	"my-clan-wars/settings"
 )
 
 type closurePlan struct{ OriginalManifest, FaultManifest, FirstOrder string }
@@ -107,7 +108,7 @@ func executeClosure(config, planPath string) (ret error) {
 	if e = closureMigrations(ctx, tx); e != nil {
 		return e
 	}
-	checks["migration_checksums"] = 8
+	checks["migration_checksums"] = settings.SchemaVersion
 	beforeDigests, e := closureDigests(ctx, tx)
 	if e != nil {
 		return e

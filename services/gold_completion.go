@@ -79,10 +79,10 @@ func (s *GameService) commitPaidCompletion(ctx context.Context, tx *sql.Tx, p pa
 	if !p.At.Before(e.Due) {
 		return ErrInvalid
 	}
-	if err = s.completeBuilding(ctx, tx, p.World, p.City, w.Code, e, &p, now); err != nil {
+	if err = s.completeBuilding(ctx, tx, p.World, p.City, w, e, &p, now); err != nil {
 		return err
 	}
-	if err = s.commitAt(ctx, tx, now); err != nil {
+	if err = s.commitCity(ctx, tx, now, w, p.World, p.City); err != nil {
 		return err
 	}
 	if s.Observer != nil {

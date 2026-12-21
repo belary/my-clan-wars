@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io/fs"
 	"my-clan-wars/config"
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/internal/sqlstats"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,9 +44,18 @@ func OpenPool(dsn string, limits config.Database) (*sql.DB, error) {
 	c.Timeout = 5 * time.Second
 	c.ReadTimeout = 15 * time.Second
 	c.WriteTimeout = 15 * time.Second
-	db, err := sql.Open("mysql", c.FormatDSN())
-	if err != nil {
-		return nil, err
+	var db *sql.DB
+	if os.Getenv("SLG_SQL_STATS") == "1" {
+		connector, err := mysql.NewConnector(c)
+		if err != nil {
+			return nil, err
+		}
+		db = sql.OpenDB(sqlstats.Connector{Connector: connector})
+	} else {
+		db, err = sql.Open("mysql", c.FormatDSN())
+		if err != nil {
+			return nil, err
+		}
 	}
 	db.SetMaxOpenConns(limits.MaxOpen)
 	db.SetMaxIdleConns(limits.MaxIdle)
@@ -80,6 +91,8 @@ func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
 	return MigrateFS(ctx, db, os.DirFS(dir))
 }
 
+const SchemaVersion = 11
+
 // MigrateFS uses the same version order and checksums for disk and embedded SQL.
 func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 	for i, name := range []string{
@@ -91,6 +104,9 @@ func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 		"000006_world_gold_policy.up.sql",
 		"000007_gold_wallet.up.sql",
 		"000008_gold_completion.up.sql",
+		"000009_city_state.up.sql",
+		"000010_city_state_ready.up.sql",
+		"000011_city_cache.up.sql",
 	} {
 		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
 			return err
@@ -141,6 +157,11 @@ func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, 
 		}
 		if count != 0 {
 			return fmt.Errorf("unversioned/nonempty database: inspect partial DDL; use a new empty test database")
+		}
+	}
+	if version == 10 {
+		if err = citystate.Backfill(ctx, conn); err != nil {
+			return fmt.Errorf("city state backfill: %w", err)
 		}
 	}
 	// Each version contains no procedures or semicolons inside literals.

@@ -87,7 +87,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		err = s.completeBuilding(ctx, tx, worldID, scope, w.Code, e, nil, now)
+		err = s.completeBuilding(ctx, tx, worldID, scope, w, e, nil, now)
 	}
 	if err == nil && scope == 0 {
 		err = watermark(ctx, tx, worldID, e.Due)
@@ -103,7 +103,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 		return false, err
 	}
 	s.count("event_precommit")
-	if err = s.commitAt(ctx, tx, now); err != nil {
+	if err = s.commitCity(ctx, tx, now, w, worldID, scope); err != nil {
 		return false, err
 	}
 	if s.Observer != nil {
@@ -114,7 +114,8 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	return target == 0 || target != e.ID, nil
 }
 
-func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, ruleCode string, e event, paid *paidCompletion, processed time.Time) error {
+func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID, scope int64, w world, e event, paid *paidCompletion, processed time.Time) error {
+	ruleCode := w.Code
 	if e.Type != 1 || e.SubjectType != 1 || e.Priority != 10 {
 		return fmt.Errorf("unsupported event type or priority")
 	}
@@ -157,7 +158,7 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 		charge = sql.NullInt64{Int64: paid.Ledger, Valid: true}
 	}
 	if ruleCode == MistRuleset {
-		if err = settleMistEvent(ctx, tx, worldID, city, ruleset, e.ID, effective); err != nil {
+		if err = settleMistEvent(ctx, tx, &w, city, building, e, effective, effects); err != nil {
 			return err
 		}
 	} else {
@@ -191,6 +192,9 @@ func (s *GameService) completeBuilding(ctx context.Context, tx *sql.Tx, worldID,
 		return ErrTime
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", processed, e.ID)
+	if err == nil && ruleCode == MistRuleset {
+		return w.State.Save(ctx, tx, city, true)
+	}
 	return err
 }
 
