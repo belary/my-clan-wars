@@ -62,6 +62,11 @@ func projectState(city int64, row citystate.State, due sql.NullTime, ref time.Ti
 	}
 	out.Economy = &current
 	out.Projection.Carry = current.Carry
+	out.ActiveTraining, out.Garrison, out.TroopReserved = row.Training, row.Garrison, row.Reserved()
+	out.TroopUpkeep, err = row.Upkeep()
+	if err != nil {
+		return out, err
+	}
 	out.ActiveOrder = row.Active
 	out.Buildings = make([]models.Building, len(row.Buildings))
 	for i, b := range row.Buildings {

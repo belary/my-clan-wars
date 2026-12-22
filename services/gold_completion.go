@@ -79,11 +79,19 @@ func (s *GameService) commitPaidCompletion(ctx context.Context, tx *sql.Tx, p pa
 	if !p.At.Before(e.Due) {
 		return ErrInvalid
 	}
-	if err = s.completeBuilding(ctx, tx, p.World, p.City, w, e, &p, now); err != nil {
+	return s.commitLockedPayment(ctx, tx, p, w, e, now)
+}
+
+// FinishNow already holds and has checked this scope and queue head.
+func (s *GameService) commitLockedPayment(ctx context.Context, tx *sql.Tx, p paidCompletion, w world, e event, now time.Time) error {
+	if err := s.completeBuilding(ctx, tx, p.World, p.City, w, e, &p, now); err != nil {
 		return err
 	}
-	if err = s.commitCity(ctx, tx, now, w, p.World, p.City); err != nil {
-		return err
+	if err := s.commitCity(ctx, tx, now, w, p.World, p.City); err != nil {
+		if errors.Is(err, ErrCacheGuard) || errors.Is(err, ErrClock) {
+			return err
+		}
+		return errors.Join(ErrPaymentUncertain, err)
 	}
 	if s.Observer != nil {
 		s.Observer.Duration("gold_time_saved", e.Due.Sub(p.At))

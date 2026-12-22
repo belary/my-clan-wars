@@ -48,9 +48,10 @@ func ValidSlot(slot int, code string) bool {
 }
 
 type Effect struct {
-	Population int64     `json:"population"`
-	Value      int64     `json:"value"`
-	Seconds    [20]int64 `json:"seconds_by_main"`
+	TrainPermille int64     `json:"train_permille,omitempty"`
+	Population    int64     `json:"population"`
+	Value         int64     `json:"value"`
+	Seconds       [20]int64 `json:"seconds_by_main"`
 }
 
 type Building struct {
@@ -67,6 +68,8 @@ type State struct {
 	Published time.Time
 	Economy   models.MistEconomy
 	Buildings []Building
+	Training  *models.TrainingOrder  `json:"training,omitempty"`
+	Garrison  []models.GarrisonTroop `json:"garrison,omitempty"`
 	Active    *models.Order
 	Due       sql.NullTime
 	Revision  int64 `json:"Revision,string"`
@@ -93,7 +96,7 @@ func (s *State) Validate() error {
 	if !matched {
 		return errors.New("invalid city state order")
 	}
-	return nil
+	return s.validateTraining()
 }
 
 func ActiveOrder(ctx context.Context, tx *sql.Tx, worldID, cityID int64) (*models.Order, error) {
@@ -168,6 +171,11 @@ func (s *State) SetSites(sites []models.Site) error {
 	if err != nil {
 		return err
 	}
+	upkeep, err := s.Upkeep()
+	if err != nil || upkeep > 0 && r.Rate.Crop < upkeep {
+		return fmt.Errorf("invalid city crop upkeep")
+	}
+	r.Rate.Crop -= upkeep
 	s.Economy = r
 	s.Buildings = make([]Building, len(sites))
 	for i, p := range sites {
@@ -181,6 +189,10 @@ const NextEvent = `(SELECT due_at FROM world_event WHERE world_id=? AND city_id=
 // Derive reads validated relations, not the redundant columns. The caller owns
 // the city's locks or runs a quiesced backfill.
 func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (State, error) {
+	return derive(ctx, tx, city, r, true)
+}
+
+func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool) (State, error) {
 	s := State{Revision: 1, Economy: r}
 	err := tx.QueryRowContext(ctx, `SELECT c.world_id,wp.id,p.id,f.id,r.id,r.published_at
  FROM city c JOIN game_world w ON w.id=c.world_id
@@ -194,6 +206,11 @@ func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (
 	sites, err := ReadSites(ctx, tx, city, s.Rule)
 	if err != nil {
 		return s, err
+	}
+	if training {
+		if err = s.deriveTraining(ctx, tx, city); err != nil {
+			return s, err
+		}
 	}
 	if err = s.SetSites(sites); err != nil {
 		return s, err

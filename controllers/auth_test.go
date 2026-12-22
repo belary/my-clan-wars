@@ -41,7 +41,7 @@ func TestDeploymentBoundary(t *testing.T) {
 			t.Fatal(route.Path, w.Code)
 		}
 	}
-	if count != 7 {
+	if count != 13 {
 		t.Fatal(count)
 	}
 	const payload = `{"name":"test","faction_id":"1"}`

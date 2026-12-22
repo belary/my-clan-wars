@@ -46,7 +46,7 @@ func main() {
 func run() error {
 	showVersion := flag.Bool("version", false, "print build version and platform, then exit")
 	configPath := flag.String("config", "env/local/config.yaml", "YAML configuration")
-	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker | gold-preview | gold-enable-grants | gold-disable-grants | gold-backfill | gold-audit")
+	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker | gold-preview | gold-enable-grants | gold-disable-grants | gold-enable-spend | gold-disable-spend | gold-backfill | gold-audit")
 	worldName := flag.String("world", "dev-world", "development world name")
 	uid := flag.String("player", "dev-player", "local player identifier")
 	playerID := flag.Int64("player-id", 0, "development token is bound to this player")
@@ -164,7 +164,7 @@ func run() error {
 		return err
 	}
 	switch *action {
-	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
+	case "serve", "worker", "api", "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-enable-spend", "gold-disable-spend", "gold-backfill", "gold-audit":
 		var schemaVersion int
 		if err = pool.QueryRowContext(ctx, "SELECT COALESCE(MAX(version),0) FROM schema_migration").Scan(&schemaVersion); err != nil || schemaVersion != settings.SchemaVersion {
 			return fmt.Errorf("game services require migration %d; run -action migrate before starting services", settings.SchemaVersion)
@@ -186,7 +186,7 @@ func run() error {
 	}
 	var handler http.Handler
 	switch *action {
-	case "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-backfill", "gold-audit":
+	case "gold-preview", "gold-enable-grants", "gold-disable-grants", "gold-enable-spend", "gold-disable-spend", "gold-backfill", "gold-audit":
 		return runGold(ctx, game, *action, *worldID, *revision, *pageSize, json.NewEncoder(os.Stdout))
 	case "migrate", "migrate-mist":
 		var stop context.CancelFunc

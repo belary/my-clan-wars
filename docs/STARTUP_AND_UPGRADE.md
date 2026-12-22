@@ -1,6 +1,8 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **11**。API、Worker、合并服务和金币管理命令均要求版本 11。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
+适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **12**。API、Worker、合并服务和金币管理命令均要求版本 12。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
+
+**训练 B 阶段验证环境。** v12 增加训练投影、回执及默认关闭的接单开关。当前只在独立测试实例使用该开关。已发布的 v11 规则升级后仍保留原配置，训练测试使用全新规则数据库。阶段 C 接通完工前，持续运行的世界保持接单关闭。迁移预检、中断恢复及验证证据见[数据库文档](DATABASE_SCHEMA.md#training-proposal)和[接手文档](handoffs/2026-12-22-training-garrison.md)。
 
 | 现在要做什么 | 从哪里开始 |
 |---|---|
@@ -551,7 +553,7 @@ Invoke-RestMethod -Uri 'http://127.0.0.1:8081/healthCheck'
 
 ## 试玩金币发放与对账
 
-先按[手动启动](#手动启动)选定数据库，确认所有负责建城的实例已升级。仅在指定四资源世界开启。管理命令直连 MySQL，不经玩家接口。启动、迁移、重复加入都不会自动补发。首轮新老领主共用批次 `mist-welcome-v1`，每人 4 枚，消费关闭。
+先按[手动启动](#手动启动)选定数据库，确认所有负责建城的实例已升级。仅在指定四资源世界开启。管理命令直连 MySQL，不经玩家接口。启动、迁移、重复加入都不会自动补发。首轮新老领主共用批次 `mist-welcome-v1`，每人 4 枚，发放阶段消费关闭。立即完工按世界另行开启，报价 `mist-finish-v1` 固定 2 枚。
 
 **1. 预览**　在仓库根目录执行，核对世界编号、当前版本、活跃首都人数、已发人数、待发枚数。没有配置记录时版本为 0。
 
@@ -587,6 +589,20 @@ go run . -action gold-preview -world-id $worldId
 $revision = [long](Read-Host '核对世界后输入最新 revision')
 go run . -action gold-disable-grants -world-id $worldId -gold-revision $revision
 ```
+
+**5. 开启一处试玩世界的消费**　核对程序要求的数据库迁移已完成，所有 API、Worker、扫描和对账进程均为识别提前完工的同版程序。使用无 API/Worker 角色限制的独立管理配置，直连已核准的目标主库。执行预览、对账，再输入最新版本。开启命令会检查该世界已启用发放、补发无待发和账目无差异。
+
+```powershell
+go run . -action gold-preview -world-id $worldId
+go run . -action gold-audit -world-id $worldId
+if ($LASTEXITCODE -ne 0) { throw '金币对账未通过' }
+$revision = [long](Read-Host '确认世界编号并输入最新 revision')
+go run . -action gold-enable-spend -world-id $worldId -gold-revision $revision
+```
+
+已有试玩余额、订单和流水会跨策略版本保留。验收时完成一单付费、一单自然及一次同编号重放，检查目标世界的余额、等级、原事件和回执，再对账。玩家报价和核对结果都是只读。数据库提交回包丢失时，通过原订单的 `finish-result` 和 `X-Request-ID` 核对，禁止自动换编号付款。
+
+**6. 暂停消费与恢复**　重新预览，使用 `gold-disable-spend` 和最新 `-gold-revision`。停消费保留发放标志、已入账余额及历史文件，旧成功回执仍可重放。需要同时停发时，另用 `gold-disable-grants` 与最新版本。发放管理命令进入仅发放或全关阶段时会关消费。遇到版本冲突时重新预览，按当前状态决定。关停后定位在途请求，对账、修复后复跑失败场景，沿用原批次和报价值重新开放。禁止自动退款、手改账本或回退建筑等级。数据库中已存在付费完工后，回退应使用能理解两种完工方式的版本。
 
 **玩家余额**　服务启动后，玩家可携带原开发令牌调用 `GET /api/v1/worlds/:world/gold`，返回本人的 `data.balance` 十进制字符串。有效成员尚未发放时返回 `"0"`。示例使用当前终端已配置的开发令牌。
 

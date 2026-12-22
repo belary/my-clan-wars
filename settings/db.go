@@ -91,7 +91,7 @@ func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
 	return MigrateFS(ctx, db, os.DirFS(dir))
 }
 
-const SchemaVersion = 11
+const SchemaVersion = 12
 
 // MigrateFS uses the same version order and checksums for disk and embedded SQL.
 func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
@@ -107,6 +107,7 @@ func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 		"000009_city_state.up.sql",
 		"000010_city_state_ready.up.sql",
 		"000011_city_cache.up.sql",
+		"000012_mist_training.up.sql",
 	} {
 		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
 			return err
@@ -164,6 +165,17 @@ func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, 
 			return fmt.Errorf("city state backfill: %w", err)
 		}
 	}
+	if version == 12 {
+		var military int
+		if err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM city_troop)
+ OR EXISTS(SELECT 1 FROM game_order WHERE queue_type=2)
+ OR EXISTS(SELECT 1 FROM world_event WHERE event_type=2)`).Scan(&military); err != nil {
+			return err
+		}
+		if military != 0 {
+			return fmt.Errorf("migration 12 requires an empty military state; inspect existing future-use rows")
+		}
+	}
 	// Each version contains no procedures or semicolons inside literals.
 	var clean strings.Builder
 	for _, line := range strings.Split(string(data), "\n") {
@@ -175,6 +187,15 @@ func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, 
 	for i, stmt := range strings.Split(clean.String(), ";") {
 		if strings.TrimSpace(stmt) == "" {
 			continue
+		}
+		if version == 12 {
+			applied, checkErr := trainingDDLApplied(ctx, conn, i)
+			if checkErr != nil {
+				return checkErr
+			}
+			if applied {
+				continue
+			}
 		}
 		if _, err = conn.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("migration %d statement %d (DDL may be partially applied): %w", version, i+1, err)

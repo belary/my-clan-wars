@@ -10,7 +10,7 @@ import (
 func TestMySQLServiceRelations(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
-	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 36} {
+	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 41} {
 		if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_type=?", kind); n != want {
 			t.Fatalf("%s: %d", kind, n)
 		}

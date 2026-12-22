@@ -9,13 +9,14 @@ import (
 	"time"
 
 	"my-clan-wars/models"
+	"my-clan-wars/settings"
 )
 
 func TestMySQLCompletionShape(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
-	if scalar(t, db, "SELECT MAX(version) FROM schema_migration") != 11 {
-		t.Fatal("missing migration 11")
+	if scalar(t, db, "SELECT MAX(version) FROM schema_migration") != settings.SchemaVersion {
+		t.Fatal("unexpected schema version")
 	}
 	build := SiteCommand{Slot: 2, Code: "crop", TargetLevel: 1}
 	order, err := f.order(build, "shape")

@@ -14,16 +14,23 @@ import (
 
 type buildKey struct{ id, hash string }
 
-// The field order, capitalization and numeric encoding are part of the
-// persisted hash contract. Keep them independent of HTTP and future site fields.
-func newBuildKey(id string, world, city, building int64, site *SiteCommand) (buildKey, error) {
+func validRequestID(id string) bool {
 	if len(id) == 0 || len(id) > 64 {
-		return buildKey{}, ErrInvalid
+		return false
 	}
 	for i := 0; i < len(id); i++ {
 		if id[i] < 33 || id[i] > 126 {
-			return buildKey{}, ErrInvalid
+			return false
 		}
+	}
+	return true
+}
+
+// The field order, capitalization and numeric encoding are part of the
+// persisted hash contract. Keep them independent of HTTP and future site fields.
+func newBuildKey(id string, world, city, building int64, site *SiteCommand) (buildKey, error) {
+	if !validRequestID(id) {
+		return buildKey{}, ErrInvalid
 	}
 	type target struct {
 		Slot        int
@@ -43,6 +50,10 @@ func newBuildKey(id string, world, city, building int64, site *SiteCommand) (bui
 			Site        target
 		}{"build", world, city, target{site.Slot, site.Code, site.TargetLevel}}
 	}
+	return commandKey(id, payload)
+}
+
+func commandKey(id string, payload any) (buildKey, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
 		return buildKey{}, err

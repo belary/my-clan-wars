@@ -1,6 +1,8 @@
 # 数据库表与字段说明
 
-本字典对应迁移 1–8 的当前结构，28 张表、260 个字段。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
+本字典对应迁移 1～12，业务表仍为 28 张。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
+
+[训练与驻军 v12 差异](#training-proposal)单列在文末。程序版本门槛为 v12，迁移只在独立测试实例验收。
 
 ## 通用约定
 
@@ -48,7 +50,7 @@
 | [game_order](#game_order) | 生产订单 | 当前使用 |
 | [game_world](#game_world) | 游戏世界 | 当前使用 |
 | [gold_backfill](#gold_backfill) | 补发进度 | 当前使用 |
-| [gold_ledger](#gold_ledger) | 金币收支流水 | 已开放赠送 |
+| [gold_ledger](#gold_ledger) | 金币收支流水 | 世界策略控制发放与消费 |
 | [gold_wallet](#gold_wallet) | 领主金币余额 | 当前使用 |
 | [map_tile](#map_tile) | 世界地块 | 当前使用 |
 | [march_troop](#march_troop) | 行军兵力 | 预留，业务未开放 |
@@ -261,6 +263,20 @@
 | `crop_carry` | `smallint unsigned` | 否 | `0` | 粮食产出余数，单位为1/3600微单位，范围0至3599 |
 | `settled_at` | `datetime` | 否 | — | 四资源库存逻辑结算水位，UTC整秒，只能前进 |
 
+迁移 9～10 新增以下字段。业务写入在同一事务更新库存与城市状态，报价读取 MySQL。
+
+| 字段 | MySQL 类型 | 可空 | 说明 |
+|---|---|---|---|
+| `world_id`、`world_player_id`、`player_id`、`faction_id`、`ruleset_id` | bigint unsigned | 否 | 已验证的世界、成员、账号、阵营和规则集 |
+| `ruleset_published_at` | datetime(3) | 否 | UTC 规则发布时刻 |
+| `wood_rate`、`clay_rate`、`iron_rate`、`crop_rate` | bigint | 否 | 每小时各资源净产率，微单位 |
+| `population`、`base_crop` | bigint unsigned | 否 | 人口与每小时基础粮产 |
+| `warehouse_capacity`、`granary_capacity` | bigint unsigned | 否 | 仓容与粮容，微单位 |
+| `buildings` | json | 否 | 按槽位排序的建筑快照 |
+| `read_rev` | bigint unsigned | 否 | 城市业务版本，随可见变更递增 |
+| `active_order` | json | 是 | 当前在建订单，空队列为 NULL |
+| `next_event_at` | datetime | 是 | 本城队头原定到期秒 |
+
 ## city_resource
 
 旧版五资源库存。
@@ -304,10 +320,10 @@
 | `world_id` | `bigint unsigned` | 否 | — | 所属世界编号，关联 game_world.id |
 | `world_player_id` | `bigint unsigned` | 否 | — | 世界成员编号，关联 world_player.id |
 | `request_id` | `varchar(64)` | 否 | — | 客户端幂等编号，1至64个可见ASCII字符，区分大小写 |
-| `command_type` | `smallint unsigned` | 否 | — | 指令类型，当前1为建筑建造或升级 |
-| `payload_hash` | `char(64)` | 否 | — | 含操作类型世界城市目标的既有规范化SHA-256摘要 |
+| `command_type` | `smallint unsigned` | 否 | — | 1 为建筑建造或升级，2 为金币立即完工，3 为训练 |
+| `payload_hash` | `char(64)` | 否 | — | 建造沿用既有摘要，付款摘要绑定操作、世界、城市、原订单、报价版本、确认价格及确认余额 |
 | `effective_at` | `datetime` | 否 | — | 指令游戏逻辑时间 |
-| `result` | `json` | 否 | — | 同业务状态原子提交的成功响应快照JSON，当前不缓存业务拒绝 |
+| `result` | `json` | 否 | — | 同业务状态原子提交的成功快照。付款回执含原订单、扣款流水、扣款后余额和生效秒。业务拒绝及临时失败不落回执 |
 | `created_at` | `datetime(3)` | 否 | `CURRENT_TIMESTAMP(3)` | 记录创建时间，UTC，毫秒 |
 
 ## game_order
@@ -353,6 +369,8 @@
 | `processed_through_at` | `datetime` | 是 | — | 旧规则世界队列逻辑水位，四资源单城水位见库存settled_at |
 | `created_at` | `datetime(3)` | 否 | `CURRENT_TIMESTAMP(3)` | 记录创建时间，UTC，毫秒 |
 
+迁移 11 新增 `cache_mode`（默认 `DB_ONLY`）、`cache_gen`、`redis_run_id`、`identity_revision`、`cache_binding`，用于保存城市缓存一代的配置和绑定。它们与世界金币策略独立。
+
 ## gold_wallet
 
 [迁移 7](../migrations/000007_gold_wallet.up.sql) 新增。世界和成员构成联合主键，首次入账才创建钱包。金币按整数枚计，与城市资源库存及生产余数分开。读取权限来自登录身份和世界成员归属。
@@ -365,7 +383,7 @@
 
 ## gold_ledger
 
-仅追加成功变动。按世界、批次、成员唯一发放。消费预留按世界和订单、按世界和成员及请求两组唯一约束，当前没有对外消费入口。按世界、成员和流水号核对每笔前后余额，业务层校验归属与策略版本。
+仅追加成功变动。按世界、批次、成员唯一发放。消费使用两组唯一约束，分别为世界加订单，以及世界加成员和请求编号。按世界、成员和流水号核对每笔前后余额，业务层校验归属与策略版本。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -373,7 +391,7 @@
 | `world_id` | `bigint unsigned` | 否 | — | 业务世界 |
 | `world_player_id` | `bigint unsigned` | 否 | — | 钱包所属成员 |
 | `policy_revision` | `bigint unsigned` | 否 | — | 实际生效的 world_gold_policy 版本 |
-| `reason` | `tinyint unsigned` | 否 | — | 1 建城赠送，2 补发，3 预留立即完工消费 |
+| `reason` | `tinyint unsigned` | 否 | — | 1 建城赠送，2 补发，3 立即完工消费 |
 | `grant_batch` | `varchar(48)` | 是 | NULL | 发放必填，当前为 mist-welcome-v1，消费为空 |
 | `city_id` | `bigint unsigned` | 否 | — | 发放时的首都或消费城市 |
 | `order_id` | `bigint unsigned` | 是 | NULL | 消费关联的原订单，发放为空 |
@@ -470,11 +488,11 @@
 |---|---|---|---|---|
 | `id` | `bigint unsigned` | 否 | — | 持久化事件主键，自增 |
 | `world_id` | `bigint unsigned` | 否 | — | 所属世界编号，关联 game_world.id |
-| `event_type` | `smallint unsigned` | 否 | — | 事件类型，当前只实现1建筑完工，2训练3行军4返回为预留 |
+| `event_type` | `smallint unsigned` | 否 | — | 1 建筑完工，2 训练到期（B 阶段可入队，C 阶段接通结算），3 行军、4 返回预留 |
 | `subject_type` | `tinyint unsigned` | 否 | — | 1 game_order 2 army_march |
 | `subject_id` | `bigint unsigned` | 否 | — | 业务对象编号，由subject_type关联订单或行军 |
 | `due_at` | `datetime` | 否 | — | 原定到期秒。重试或已提前完成时仍保留原值 |
-| `priority` | `smallint unsigned` | 否 | — | 同秒队列优先级，10建筑20训练30返回40行军，后3类预留 |
+| `priority` | `smallint unsigned` | 否 | — | 同秒队列优先级，10 建筑、20 训练、30 返回和 40 行军。返回和行军为预留 |
 | `status` | `tinyint unsigned` | 否 | `0` | 0待处理1完成2终止失败，失败阻塞所属队列，世界队头可阻塞城市 |
 | `retry_count` | `int unsigned` | 否 | `0` | 确定性业务失败次数，暂时连接或锁错误不计入 |
 | `retry_after` | `datetime(3)` | 是 | — | 业务失败退避到期时间，UTC毫秒，不得据此跳过队头 |
@@ -514,3 +532,31 @@
 | `lord_name` | `varchar(64)` | 否 | — | 同世界唯一领主名 |
 | `status` | `tinyint unsigned` | 否 | `1` | 1活跃 2禁用 |
 | `joined_at` | `datetime(3)` | 否 | `CURRENT_TIMESTAMP(3)` | 加入时间，UTC，毫秒 |
+
+<a id="training-proposal"></a>
+
+## 2026-12-22 · 训练与驻军 v12
+
+T04～T07 已完成独立 MySQL 验收。新库首次发布两种基础步兵与 60 个倍率。军粮以微单位每小时计算，在训预留计入承载校验。
+
+对应[分项计划 T01～T16](plans/2026-12-22-training-garrison.md#checks)。[迁移 12](../migrations/000012_mist_training.up.sql)复用预留关系，共 28 张业务表。以[初始 DDL](../migrations/000001_init.up.sql)、[服务层关系校验](../migrations/000003_service_relations.up.sql)及[订单完工约束](../migrations/000008_gold_completion.up.sql)为起点。v12 保持原外键数量。
+
+| 表 | 复用和拟议变更 | 写入及校验 |
+|---|---|---|
+| cfg_troop | 复用 `(ruleset_id,code)` 唯一键。新增 `upkeep_crop_per_hour BIGINT UNSIGNED NULL`，每兵每小时微单位。新兵种的耗粮为正，历史预留行可空。`cost` 以规则集口径存整数微单位 | 首轮 `unit_class=1`，`train_seconds=300`，耗粮 1000000。`training_building_type_id` 指同规则兵营类型。`requirements` 如 `{"barracks":1}`。阵营取成员的 `faction_id`，逐项复核归属。携带量存微单位，速度大于零 |
+| cfg_building_level | 扩展 `effects`，增加军事设施的 `train_permille` 正整数 | 仅兵营、马厩、工坊按各自等级表解析，范围 1～1000。保留 `seconds_by_main` 供建造使用。城市状态严格 JSON 解码已接收该可选字段 |
+| game_world | 新增 `training_enabled TINYINT UNSIGNED NOT NULL DEFAULT 0`，约束 0/1 | 下单在世界共享锁内复核开关及 DB_ONLY，回执可按原编号查询和重放。B 阶段仅隔离测试设置 1 |
+| command_request | 采用 `command_type=3`，沿用 `(world_player_id,request_id)` 唯一键，另校验 `world_id` | 摘要绑定动作、世界、城市、兵种代码、数量和报价版本。`result` 含订单号与受理快照，重放检查归属和原参数，不重新定价 |
+| game_order | `queue_type=2, order_type=3`。`troop_type_id` 和 `quantity` 必填，`building_id, expected_level, target_level` 均为空。保留 `cost_snapshot` 存整批实付。新增 `training_snapshot JSON NULL` | 内含格式版本、规则版本、设施类型与开单等级、千分比、单兵秒数及单兵耗粮。建筑单该列为空。训练待完成 0，完成 1，`completed_at=finish_at`，`gold_ledger_id` 始终为空。城市锁内用 `active_training` 占位判断。独立重建走 `idx_order_queue`，校验至多一笔未完成训练及对应事件 |
+| world_event | `city_id` 为真实城市，`event_type=2, subject_type=1, subject_id=订单号, priority=20` | `due_at=finish_at`，按现有协议设置投递字段。同类型同订单唯一。保留失败队头。不能因 `subject_type=1` 就认定是建筑 |
+| resource_ledger | 沿用木、黏土、铁、粮类型 1/6/3/4。开训 `source_type=1` 指请求，生产 `line_no=1,reason=1`，扣费 `line_no=2,reason=2` | 到期生产 `source_type=2` 指事件，按旧净率结算。持续军粮已进入净产，不能另扣一份。训练无金币消费 |
+| city_troop | 复用主键 `(city_id,troop_type_id)` 和 `quantity` | 只存本城已完工可用数量，初始无行视为 0。到期事务锁内校验同世界规则和阵营后安全累加。零起始时按兵种对账已完成数量之和。未来援军涉及来源城，不能混进该行 |
+| city_mist_stock | 新增 `active_training JSON NULL` 和 `garrison JSON NOT NULL DEFAULT (JSON_ARRAY())`。前者包含订单号、兵种、数量、起止秒、预留耗粮。后者按兵种 ID 排序，含兵种、数量和单兵耗粮，空数组表示无兵 | 维持 `active_order` 仅建筑。`population` 仍为建筑人口，`base_crop` 不变，`crop_rate` 为扣除驻军后的实际净率。现役与预留由投影计算，避免新增重复计数列。`next_event_at` 取两类订单所在队列实际队头，`read_rev` 随开训及完工递增 |
+
+**快照例，供 T04 验证。** 三名岩盾卫的订单费用为 `{"wood":"150000000","clay":"120000000","iron":"180000000","crop":"75000000"}`。下单后在训预留 3000000 微单位/时，库存净粮率仍为 7000000。到期后训练快照投影清空，订单历史快照保留，驻军为 3，净粮率为 4000000。权威值来自已发布配置、订单、事件、驻军和库存，读快照可重建，Redis 无权发兵。
+
+### 迁移和验收顺序
+
+1. **发布边界。** 首次在隔离空库随四资源规则一次性发布两种首兵和倍率。现有导入器遇已发布配置会直接返回，禁止重启时覆盖旧规则。已发布且缺字段的测试世界保持训练关闭。若另设规则代码，先统一核对 `MistRuleset` 的锁、读写、事件和建城分派，防止进入五资源路径。
+2. **v11 → v12。** 迁移先检查训练单、训练事件及驻军表是否为空。旧建筑单保留 NULL，城市驻军默认空数组。四个 ALTER 分别在数据库迁移锁内执行。中断后按每个 ALTER 的字段类型、可空性和已启用 CHECK 复核，完整步骤可以跳过，残缺或不匹配的结构阻断迁移。全部完成后登记 v12 校验和。
+3. **业务一致性。** 扩展 [Derive、Validate](../internal/citystate/state.go) 和 [状态行读写](../internal/citystate/storage.go)，每次写入同事务维护两类队列、余额、余数和投影。对照独立关系重建，禁止用待校验的快照证明自身正确。已验证空库、模拟 v11、DDL 中断、训练受理及重放。发兵、库存转入持续耗粮、跨节点缓存和消息验证归 C 阶段。见[验证记录](VALIDATION.md#training-b-validation)。

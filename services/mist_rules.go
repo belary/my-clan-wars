@@ -46,8 +46,12 @@ type mistType struct {
 	levels     []mistLevel
 }
 
+func mistBuildingLevels(dir fs.FS) ([][]string, error) {
+	return mistCSV(dir, "levels", "bd11229d96345a3d48d6e85c4934886b358af8780d8ca2b6585840abff00f246", 20)
+}
+
 func mistCatalog(dir fs.FS) ([]mistType, error) {
-	data, err := mistCSV(dir, "levels", "bd11229d96345a3d48d6e85c4934886b358af8780d8ca2b6585840abff00f246", 20)
+	data, err := mistBuildingLevels(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +164,17 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	var trainingSchema bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=12)").Scan(&trainingSchema); err != nil {
+		return 0, err
+	}
+	var training mistTrainingCatalog
+	if trainingSchema {
+		training, err = prepareMistTraining(dir)
+		if err != nil {
+			return 0, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO cfg_faction(ruleset_id,code,name) VALUES(?,'obsidian','曜石王国'),(?,'forest','苍林议会')`, id, id); err != nil {
 		return 0, err
 	}
@@ -177,6 +192,9 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 			return 0, err
 		}
 		for j, level := range def.levels {
+			if factors, ok := training.Permille[def.code]; ok {
+				level.effect.TrainPermille = factors[j]
+			}
 			cost, err := json.Marshal(level.cost)
 			if err != nil {
 				return 0, err
@@ -188,6 +206,11 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 			if _, err = tx.ExecContext(ctx, "INSERT INTO cfg_building_level(building_type_id,level,cost,duration_seconds,effects) VALUES(?,?,?,?,?)", bid, j+1, cost, level.effect.Seconds[0], effects); err != nil {
 				return 0, err
 			}
+		}
+	}
+	for _, troop := range training.Troops {
+		if err = insertMistTroop(ctx, tx, id, troop); err != nil {
+			return 0, err
 		}
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE cfg_ruleset SET status=1,published_at=? WHERE id=?", s.now(), id); err != nil {

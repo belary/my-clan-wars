@@ -47,6 +47,10 @@ func runGold(ctx context.Context, g *services.GameService, action string, world,
 		if err != nil {
 			return err
 		}
+	case "gold-enable-spend", "gold-disable-spend":
+		if _, err = g.SetGoldSpending(ctx, world, revision, action == "gold-enable-spend"); err != nil {
+			return err
+		}
 	case "gold-backfill":
 		for {
 			page, err := g.BackfillGoldPage(ctx, world, revision, size)

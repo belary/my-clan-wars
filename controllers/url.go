@@ -53,10 +53,17 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g := r.Group("/api/v1")
 	g.Use(requirePlayer(authenticate, development))
 	g.POST("/worlds/:world/join", ctl.Join)
+	orders := g.Group("/worlds/:world/cities/:city/orders/:order")
+	orders.GET("/finish-quote", ctl.Finish)
+	orders.GET("/finish-result", ctl.Finish)
+	orders.POST("/finish-now", ctl.Finish)
 	g.GET("/worlds/:world/gold", ctl.Gold)
 	g.GET("/worlds/:world/cities/:city", ctl.City)
 	g.GET("/worlds/:world/cities/:city/orders", ctl.History)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
+	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
+	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
+	g.POST("/worlds/:world/cities/:city/training", ctl.Train)
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
 	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
 	return r
@@ -84,6 +91,16 @@ var gameErrors = []struct {
 	code      string
 	retryable bool
 }{
+	{services.ErrPaymentUncertain, 503, "payment_uncertain", true},
+	{services.ErrTrainingUncertain, 503, "training_uncertain", true},
+	{services.ErrTrainingPending, 409, "training_pending", false},
+	{services.ErrTrainingReceiptMissing, 404, "training_receipt_unavailable", true},
+	{services.ErrTrainingDisabled, 409, "training_disabled", false},
+	{services.ErrFinishDisabled, 409, "finish_disabled", false},
+	{services.ErrFinishType, 409, "unsupported_building", false},
+	{services.ErrGoldFunds, 409, "insufficient_gold", false},
+	{services.ErrQuoteChanged, 409, "quote_changed", false},
+	{services.ErrBalanceChanged, 409, "balance_changed", false},
 	{context.DeadlineExceeded, 503, "database_timeout", true},
 	{context.Canceled, 503, "database_timeout", true},
 	{services.ErrInvalid, 400, "invalid_request", false},

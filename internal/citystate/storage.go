@@ -12,24 +12,30 @@ import (
 	"my-clan-wars/models"
 )
 
-const Columns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.ruleset_id,s.ruleset_published_at,
+const baseColumns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.ruleset_id,s.ruleset_published_at,
  s.wood,s.clay,s.iron,s.crop,s.wood_carry,s.clay_carry,s.iron_carry,s.crop_carry,s.settled_at,
  s.wood_rate,s.clay_rate,s.iron_rate,s.crop_rate,s.population,s.base_crop,s.warehouse_capacity,s.granary_capacity,
  s.buildings,s.active_order,s.next_event_at,s.read_rev`
 
+const Columns = baseColumns + ",s.active_training,s.garrison"
+
 type Record struct {
 	State
-	sites, order []byte
+	sites, order, training, garrison []byte
 }
 
 func (s *Record) Dest() []any {
+	return append(s.baseDest(), &s.training, &s.garrison)
+}
+
+func (s *Record) baseDest() []any {
 	r := &s.Economy
 	return []any{&s.World, &s.Member, &s.Player, &s.Faction, &s.Rule, &s.Published,
 		&r.Balance.Wood, &r.Balance.Clay, &r.Balance.Iron, &r.Balance.Crop, &r.Carry[0], &r.Carry[1], &r.Carry[2], &r.Carry[3], &r.SettledAt,
 		&r.Rate.Wood, &r.Rate.Clay, &r.Rate.Iron, &r.Rate.Crop, &r.Population, &r.BaseCrop, &r.Warehouse, &r.Granary, &s.sites, &s.order, &s.Due, &s.Revision}
 }
 func (s *Record) Decode() error {
-	if len(s.sites) > 16384 || len(s.order) > 1024 {
+	if len(s.sites) > 16384 || len(s.order) > 1024 || len(s.training) > 1024 || len(s.garrison) > 2048 {
 		return errors.New("oversized city state")
 	}
 	if err := json.Unmarshal(s.sites, &s.Buildings); err != nil {
@@ -39,6 +45,19 @@ func (s *Record) Decode() error {
 		s.Active = new(models.Order)
 		if err := json.Unmarshal(s.order, s.Active); err != nil {
 			return err
+		}
+	}
+	if s.training != nil {
+		if err := json.Unmarshal(s.training, &s.Training); err != nil || s.Training == nil {
+			return errors.New("invalid training projection")
+		}
+	}
+	if s.garrison != nil {
+		if err := json.Unmarshal(s.garrison, &s.Garrison); err != nil || s.Garrison == nil {
+			return errors.New("invalid garrison projection")
+		}
+		if len(s.Garrison) == 0 {
+			s.Garrison = nil
 		}
 	}
 	return s.Validate()
@@ -89,6 +108,24 @@ func (s State) Save(ctx context.Context, tx *sql.Tx, city int64, sitesChanged bo
  active_order=?,next_event_at=?,read_rev=read_rev+1`
 	args := []any{r.Balance.Wood, r.Balance.Clay, r.Balance.Iron, r.Balance.Crop, r.Carry[0], r.Carry[1], r.Carry[2], r.Carry[3], r.SettledAt,
 		r.Rate.Wood, r.Rate.Clay, r.Rate.Iron, r.Rate.Crop, r.Population, r.BaseCrop, r.Warehouse, r.Granary, a, s.Due}
+	var training any
+	if s.Training != nil {
+		raw, err := json.Marshal(s.Training)
+		if err != nil {
+			return err
+		}
+		training = string(raw)
+	}
+	garrison := s.Garrison
+	if garrison == nil {
+		garrison = []models.GarrisonTroop{}
+	}
+	raw, err := json.Marshal(garrison)
+	if err != nil {
+		return err
+	}
+	q += ",active_training=?,garrison=?"
+	args = append(args, training, string(raw))
 	if sitesChanged {
 		q += ",buildings=?"
 		args = append(args, b)
@@ -162,7 +199,7 @@ func backfillCity(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err != nil {
 		return err
 	}
-	s, err := Derive(ctx, tx, id, r)
+	s, err := derive(ctx, tx, id, r, false)
 	if err != nil {
 		return err
 	}
@@ -174,7 +211,7 @@ func backfillCity(ctx context.Context, tx *sql.Tx, id int64) error {
 		return err
 	}
 	var got Record
-	if err = tx.QueryRowContext(ctx, "SELECT "+Columns+" FROM city_mist_stock s WHERE s.city_id=?", id).Scan(got.Dest()...); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT "+baseColumns+" FROM city_mist_stock s WHERE s.city_id=?", id).Scan(got.baseDest()...); err != nil {
 		return err
 	}
 	if err = got.Decode(); err != nil {

@@ -14,6 +14,39 @@ type goldPolicy struct {
 	Batch, Quote string
 }
 
+// SetGoldSpending preserves the grant flag at the revision being changed.
+// Only an audited and fully funded trial world can open spending.
+func (s *GameService) SetGoldSpending(ctx context.Context, worldID, expected int64, enabled bool) (int64, error) {
+	var preview GoldPreview
+	var err error
+	if enabled {
+		var audit GoldAudit
+		audit, err = s.AuditGold(ctx, worldID)
+		if err != nil {
+			return 0, err
+		}
+		preview = audit.GoldPreview
+		if preview.Revision != expected {
+			return 0, ErrConflict
+		}
+		if !preview.Grant || preview.PendingCoins != 0 || audit.Mismatches != 0 || audit.OrderMismatches != 0 {
+			return 0, ErrGoldRollout
+		}
+	} else {
+		preview, err = s.PreviewGold(ctx, worldID)
+		if err != nil {
+			return 0, err
+		}
+		if preview.Revision != expected {
+			return 0, ErrConflict
+		}
+	}
+	p, err := s.changeGoldPolicy(ctx, worldID, expected, preview.Grant, enabled)
+	return p.Revision, err
+}
+
+var ErrGoldRollout = errors.New("enable grants, complete backfill, and clear gold audit discrepancies before enabling spending")
+
 // Read within the business transaction. The world lock serializes a policy
 // change against active commands. Locking reads also avoid stale MVCC snapshots.
 func readGoldPolicy(ctx context.Context, tx *sql.Tx, worldID int64) (goldPolicy, error) {

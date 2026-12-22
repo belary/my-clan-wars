@@ -9,17 +9,21 @@ import (
 )
 
 type City struct {
-	ReadRevision  int64        `json:"read_rev,string,omitempty"`
-	ID            int64        `json:"id,string"`
-	WorldPlayerID int64        `json:"world_player_id,string"`
-	Resources     Resources    `json:"resources,omitzero"`
-	Economy       *MistEconomy `json:"economy,omitempty"`
-	Buildings     []Building   `json:"buildings"`
-	Orders        []Order      `json:"orders,omitzero"`
-	ActiveOrder   *Order       `json:"active_order"`
-	EstimatedAt   time.Time    `json:"estimated_at"`
-	PendingEvents bool         `json:"pending_events"`
-	Projection    *Projection  `json:"projection,omitempty"`
+	ReadRevision   int64           `json:"read_rev,string,omitempty"`
+	ID             int64           `json:"id,string"`
+	WorldPlayerID  int64           `json:"world_player_id,string"`
+	Resources      Resources       `json:"resources,omitzero"`
+	Economy        *MistEconomy    `json:"economy,omitempty"`
+	Buildings      []Building      `json:"buildings"`
+	Orders         []Order         `json:"orders,omitzero"`
+	ActiveTraining *TrainingOrder  `json:"active_training,omitempty"`
+	Garrison       []GarrisonTroop `json:"garrison,omitempty"`
+	TroopUpkeep    int64           `json:"upkeep_per_hour,string,omitempty"`
+	TroopReserved  int64           `json:"reserved_per_hour,string,omitempty"`
+	ActiveOrder    *Order          `json:"active_order"`
+	EstimatedAt    time.Time       `json:"estimated_at"`
+	PendingEvents  bool            `json:"pending_events"`
+	Projection     *Projection     `json:"projection,omitempty"`
 }
 
 // Carry belongs to the estimated balance in Economy, not the persisted stock.

@@ -2,7 +2,9 @@
 
 **当前进度** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
-[最新交接 · 办公室接手 E2](docs/handoffs/2026-12-20-e2-office.md) · [Redis 读缓存评审稿](docs/plans/2026-12-20-e2-redis.md)待审核，尚未实施。办公室可直接评审，无需恢复家中环境。
+[最新交接 · 训练与驻军](docs/handoffs/2026-12-22-training-garrison.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A、B 阶段（7/16）。v12 迁移、预览、扣料入队和跨节点回执通过独立验证，训练接单默认关闭。
+
+[金币联调交接](docs/handoffs/2026-12-22-gold-f.md) · [金币与立即完工](docs/DEVELOPMENT_PLAN.md#gold)已完成 A～E 及隔离试放、回退和首局对照。金币 F1 和方案 C 第 10 步的同负载验证移至上线前。
 
 [E1 已测基线与用户截止记录](docs/E1_BASELINE.md) · [E1 交接](docs/handoffs/2026-12-20-e1.md)记录 50/5、100/10 两档各三次稳态和对账。更高档未测，不自动续跑。
 
@@ -106,6 +108,9 @@ Invoke-RestMethod -Uri "$base/cities/$cityId" -Headers $headers
 | `GET /healthCheck` | 数据库健康检查 |
 | `POST /api/v1/worlds/:world/join` | 当前玩家加入世界并创建首都 |
 | `GET /api/v1/worlds/:world/gold` | 本人在该世界的金币余额 |
+| `GET /api/v1/worlds/:world/cities/:city/orders/:order/finish-quote` | 单独查询当前订单的金币报价，只读 |
+| `POST /api/v1/worlds/:world/cities/:city/orders/:order/finish-now` | 持锁复核报价和余额，扣款与完工原子提交 |
+| `GET /api/v1/worlds/:world/cities/:city/orders/:order/finish-result` | 只读核对原结果，可带 X-Request-ID 查原回执 |
 | `GET /api/v1/worlds/:world/cities/:city` | 私有资源预估、建筑与订单 |
 | `GET /api/v1/worlds/:world/cities/:city/guide` | 四资源城市指南与周边地图 |
 | `POST /api/v1/worlds/:world/cities/:city/buildings` | 四资源建造与升级 |

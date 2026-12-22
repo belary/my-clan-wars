@@ -6,10 +6,10 @@ const online=location.pathname==='/play/'&&/^https?:$/.test(location.protocol)
 const resourceKeys=['wood','clay','iron','crop']
 const units=values=>resourceKeys.map(key=>Number(values[key])/1e6)
 
-async function gameAPI(path,body,signal=AbortSignal.timeout(10000)){
+async function gameAPI(path,body,signal=AbortSignal.timeout(10000),extraHeaders={}){
   const response=await fetch('/api/v1/worlds/'+online.world+path,{
     method:body?'POST':'GET',cache:'no-store',signal,
-    headers:{Authorization:'Bearer '+online.token,'Content-Type':'application/json'},
+    headers:{Authorization:'Bearer '+online.token,'Content-Type':'application/json',...extraHeaders},
     body:body?JSON.stringify(body):undefined
   })
   const result=await response.json()
@@ -26,6 +26,7 @@ async function gameAPI(path,body,signal=AbortSignal.timeout(10000)){
       400:'请核对四资源世界和阵营编号。',401:'开发令牌无效，请重新进入。',
       403:'当前玩家无法进入该村庄。',409:'村庄状态已变化，请刷新后重试。'
     })[response.status]||'服务暂时不可用，请稍后重试。')
+    error.code=result.error_code
     error.status=response.status
     error.retryable=result.retryable===true||response.status>=500||[408,429].includes(response.status)
     error.retryAfter=Number(response.headers.get('Retry-After'))||0
@@ -66,6 +67,7 @@ async function connect(){
         // Only the authenticated city response can identify our world member.
         online.storageKey=['mist.build.v1',online.world,city.world_player_id,city.id].join(':')
         online.request=readPending()
+        if(typeof goldConnect==="function")await goldConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
@@ -104,6 +106,7 @@ function updateStock(){
 }
 
 function applyCity(city){
+  online.city=city
   const e=city.economy
   online.rates=units(e.rate_per_hour)
   online.caps=[Number(e.warehouse_capacity)/1e6,Number(e.granary_capacity)/1e6]
@@ -134,6 +137,7 @@ function applyCity(city){
   }
   $('liveStatus').hidden=false
   $('liveStatus').textContent='人口 '+e.population+' · '+(city.pending_events?'结算中':'实时')
+  if(typeof goldCityChanged==='function')goldCityChanged()
 }
 
 function liveProject(){
@@ -158,6 +162,7 @@ function clockLabel(seconds){
   return Math.floor(n/3600)+':'+two(Math.floor(n/60)%60)+':'+two(n%60)
 }
 function livePanel(now){
+  if(typeof goldRender==="function")goldRender()
   const {key,level}=liveProject(),job=town.job
   const catalog=online.guide.catalog[key],next=catalog?.levels[level],prior=catalog?.levels[level-1]
   const amounts=next?units(next.cost):[]

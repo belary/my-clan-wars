@@ -192,6 +192,10 @@ func loadMistUpgrade(ctx context.Context, tx *sql.Tx, ruleset, faction int64, c 
 }
 
 func checkMistUpgrade(r models.MistEconomy, sites []models.Site, c SiteCommand, u mistUpgrade) (int64, int64, error) {
+	return checkMistUpgradeWithTroops(r, sites, c, u, 0, 0)
+}
+
+func checkMistUpgradeWithTroops(r models.MistEconomy, sites []models.Site, c SiteCommand, u mistUpgrade, upkeep, reserved int64) (int64, int64, error) {
 	var existing models.Building
 	highest := make(map[string]int)
 	warehouses, occupied := 0, 0
@@ -254,10 +258,14 @@ func checkMistUpgrade(r models.MistEconomy, sites []models.Site, c SiteCommand, 
 	if err != nil {
 		return 0, 0, err
 	}
-	exempt := c.Code == "crop" || ((c.Code == "mill" || c.Code == "bakery") && next.Rate.Crop > r.Rate.Crop) ||
+	exempt := c.Code == "crop" || ((c.Code == "mill" || c.Code == "bakery") && next.Rate.Crop > r.Rate.Crop+upkeep) ||
 		((c.Code == "main" || c.Code == "warehouse" || c.Code == "granary") && c.TargetLevel <= 10 && r.BaseCrop >= 276*models.Unit)
 	if next.Rate.Crop < 0 || next.Rate.Crop < models.Unit && !exempt {
 		return 0, 0, ErrCrop
+	}
+	budget := mistTrainingCrop{Current: r.Rate.Crop + upkeep, AfterBuilding: next.Rate.Crop, Upkeep: upkeep, Reserved: reserved}
+	if err := budget.checkConstruction(); err != nil {
+		return 0, 0, err
 	}
 	return existing.ID, seconds, nil
 }
@@ -285,7 +293,11 @@ func prepareMist(ctx context.Context, tx *sql.Tx, w world, now time.Time, worldI
 		return buildPlan{}, err
 	}
 	r := w.State.Economy
-	id, seconds, err := checkMistUpgrade(r, sites, c, u)
+	upkeep, err := w.State.Upkeep()
+	if err != nil {
+		return buildPlan{}, err
+	}
+	id, seconds, err := checkMistUpgradeWithTroops(r, sites, c, u, upkeep, w.State.Reserved())
 	if err != nil {
 		return buildPlan{}, err
 	}
@@ -345,6 +357,11 @@ func settleMistEvent(ctx context.Context, tx *sql.Tx, w *world, city, building i
 	if err != nil {
 		return err
 	}
+	upkeep, err := s.Upkeep()
+	if err != nil {
+		return err
+	}
+	r.Rate.Crop -= upkeep
 	settled, err := r.At(effective)
 	if err != nil {
 		return err
