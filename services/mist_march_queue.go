@@ -1,0 +1,117 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+
+	"my-clan-wars/internal/citystate"
+)
+
+type pairedHead struct{ event }
+
+func (*pairedHead) Error() string { return "arrival requires both city locks" }
+
+func lockMistPair(ctx context.Context, tx *sql.Tx, worldID, first, second int64) (world, citystate.State, citystate.State, error) {
+	var a, b citystate.State
+	if first <= 0 || second <= 0 || first == second {
+		return world{}, a, b, ErrInvalid
+	}
+	w, err := lockWorld(ctx, tx, worldID, true)
+	if err != nil {
+		return w, a, b, err
+	}
+	a, err = lockMistCity(ctx, tx, w, worldID, min(first, second))
+	if err != nil {
+		return w, a, b, err
+	}
+	b, err = lockMistCity(ctx, tx, w, worldID, max(first, second))
+	if first > second {
+		a, b = b, a
+	}
+	return w, a, b, err
+}
+
+func earlierEvent(a, b event) bool {
+	if !a.Due.Equal(b.Due) {
+		return a.Due.Before(b.Due)
+	}
+	if a.Priority != b.Priority {
+		return a.Priority < b.Priority
+	}
+	return a.ID < b.ID
+}
+
+// The caller has released its original locks. Each iteration chooses a
+// strictly earlier dependency and releases both city locks before following it.
+func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int64, e event, source string) (bool, error) {
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	for range s.MaxCatchup {
+		prior, err := s.marchPrerequisite(ctx, worldID, e)
+		if err != nil {
+			return false, err
+		}
+		if prior.Type == 3 {
+			e = prior
+			continue
+		}
+		return s.processScopedHead(ctx, worldID, prior.City, 0, prior.ID, source)
+	}
+	return false, ErrBacklog
+}
+
+func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e event) (event, error) {
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return event{}, err
+	}
+	defer tx.Rollback()
+	w, main, peer, err := lockMistPair(ctx, tx, worldID, e.City, e.Peer)
+	if err != nil {
+		return event{}, err
+	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return event{}, err
+	}
+	var current event
+	err = tx.QueryRowContext(ctx, `SELECT status,due_at,priority,subject_type,subject_id,retry_after
+ FROM world_event WHERE world_id=? AND id=? AND city_id=? AND peer_city_id=? AND event_type=3`,
+		worldID, e.ID, e.City, e.Peer).Scan(&current.Status, &current.Due, &current.Priority, &current.SubjectType, &current.Subject, &current.Retry)
+	if errors.Is(err, sql.ErrNoRows) || err == nil && current.Status == 1 {
+		return event{}, ErrBacklog
+	}
+	if err != nil {
+		return event{}, err
+	}
+	if w.Status != 1 || w.Speed != "1.00" || current.Status != 0 || current.SubjectType != 2 ||
+		current.Subject != e.Subject || !current.Due.Equal(e.Due) || current.Priority != e.Priority ||
+		current.Due.After(now) || current.Retry.Valid && current.Retry.Time.After(now) {
+		return event{}, ErrBlocked
+	}
+	if current.Due.Before(main.Economy.SettledAt) || current.Due.Before(peer.Economy.SettledAt) {
+		return event{}, ErrTime
+	}
+	var prior event
+	for _, city := range []int64{e.City, e.Peer} {
+		h, err := head(ctx, tx, worldID, city, w.Code)
+		if err != nil {
+			return event{}, err
+		}
+		if h.ID == e.ID {
+			continue
+		}
+		if !earlierEvent(h, e) {
+			return event{}, ErrBacklog
+		}
+		if prior.ID == 0 || earlierEvent(h, prior) {
+			prior = h
+		}
+	}
+	if prior.ID == 0 || prior.Global || prior.Status != 0 || prior.Retry.Valid && prior.Retry.Time.After(now) {
+		// Both cities have the arrival at the head, but B does not yet settle it.
+		return event{}, ErrBlocked
+	}
+	return prior, nil
+}

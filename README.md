@@ -1,8 +1,12 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+**首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前服务要求 MySQL 迁移 1–13，快捷脚本会自动迁移目标库。
+
 **当前进度** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
-[最新交接 · 训练与驻军](docs/handoffs/2026-12-22-training-garrison.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A、B 阶段（7/16）。v12 迁移、预览、扣料入队和跨节点回执通过独立验证，训练接单默认关闭。
+[最新交接 · 出征、行军、战斗与返程](docs/handoffs/2026-12-23-march-combat.md) · [2026-12-23 方案与验收清单](docs/plans/2026-12-23-march-combat.md)。A、B 阶段 M01～M07 已通过，实施 7/16，行军接单默认关闭。
+
+[训练与驻军 D 阶段](docs/handoffs/2026-12-23-training-d.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A～D 阶段（16/16）。兵营训练、集结点驻军、双阵营首局对账与关闭接单演练通过，训练发兵、持续军粮、跨节点及缓存和消息恢复已有隔离证据。接单默认关闭。
 
 [金币联调交接](docs/handoffs/2026-12-22-gold-f.md) · [金币与立即完工](docs/DEVELOPMENT_PLAN.md#gold)已完成 A～E 及隔离试放、回退和首局对照。金币 F1 和方案 C 第 10 步的同负载验证移至上线前。
 
@@ -20,11 +24,11 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.19-d5` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–11，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.23-march-b` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–13，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
-本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。运行服务前需要完成版本 11 迁移。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
+本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。运行服务前需要完成版本 13 迁移。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
 
 Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探测)与[城市扫描协调](docs/STARTUP_AND_UPGRADE.md#启用与关闭城市扫描协调)，两项默认关闭。启用协调后，多实例按轮次共享分页进度。Redis 不可用时，各实例可继续本地扫描。MySQL 仍负责事件顺序与结算。
 

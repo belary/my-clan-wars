@@ -66,7 +66,11 @@ func (s *GameService) finishAttempt(ctx context.Context, t FinishTarget, c Finis
 	if !e.Due.After(at) {
 		return out, e.ID, nil
 	}
-	if e.Subject != t.Order || !e.Due.Equal(o.Finish) || e.Type != 1 || e.SubjectType != 1 || e.Priority != 10 {
+	e, err = t.payableEvent(ctx, tx, e, at)
+	if err != nil {
+		return out, 0, err
+	}
+	if !e.Due.Equal(o.Finish) {
 		return out, 0, ErrBlocked
 	}
 	if !trialFinishType(o.Code) {

@@ -68,6 +68,7 @@ async function connect(){
         online.storageKey=['mist.build.v1',online.world,city.world_player_id,city.id].join(':')
         online.request=readPending()
         if(typeof goldConnect==="function")await goldConnect(city)
+        if(typeof trainingConnect==="function")await trainingConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
@@ -138,6 +139,7 @@ function applyCity(city){
   $('liveStatus').hidden=false
   $('liveStatus').textContent='人口 '+e.population+' · '+(city.pending_events?'结算中':'实时')
   if(typeof goldCityChanged==='function')goldCityChanged()
+  if(typeof trainingCityChanged==='function')trainingCityChanged()
 }
 
 function liveProject(){
@@ -163,6 +165,7 @@ function clockLabel(seconds){
 }
 function livePanel(now){
   if(typeof goldRender==="function")goldRender()
+  if(typeof trainingRender==="function")trainingRender()
   const {key,level}=liveProject(),job=town.job
   const catalog=online.guide.catalog[key],next=catalog?.levels[level],prior=catalog?.levels[level-1]
   const amounts=next?units(next.cost):[]

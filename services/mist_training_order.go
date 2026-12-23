@@ -131,6 +131,16 @@ func (s *GameService) Train(ctx context.Context, t TrainingTarget, c TrainingCom
 	}
 	commitAttempt := false
 	err = s.mutate(ctx, t.World, t.City, replay, func(tx *sql.Tx, w world, at time.Time) error {
+		// The city's lock protects both the detail and its projection.
+		// Check the authority before resource limits, including when a
+		// damaged projection no longer shows the occupied training slot.
+		var pending bool
+		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM game_order WHERE city_id=? AND queue_type=2 AND status=0)", t.City).Scan(&pending); err != nil {
+			return err
+		}
+		if pending || w.State.Training != nil {
+			return ErrTrainingPending
+		}
 		p, err := makeTrainingPlan(ctx, tx, t, w.State, at, c.Code, c.Quantity)
 		if err != nil {
 			return err
@@ -141,9 +151,6 @@ func (s *GameService) Train(ctx context.Context, t TrainingTarget, c TrainingCom
 		if p.preview.Version != c.Version {
 			return ErrQuoteChanged
 		}
-		if w.State.Training != nil {
-			return ErrTrainingPending
-		}
 		if !p.limit.allows(c.Quantity) {
 			for i, stock := range p.settled.Balance.Array() {
 				if stock < p.terms.Cost.Array()[i] {
@@ -151,15 +158,6 @@ func (s *GameService) Train(ctx context.Context, t TrainingTarget, c TrainingCom
 				}
 			}
 			return ErrCrop
-		}
-		// Check the detail under the city lock before accepting a batch. A
-		// damaged or missing projection must never admit a second order.
-		var pending bool
-		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM game_order WHERE city_id=? AND queue_type=2 AND status=0)", t.City).Scan(&pending); err != nil {
-			return err
-		}
-		if pending {
-			return ErrTrainingPending
 		}
 		out, err = persistMistTraining(ctx, tx, t, key, w.State, p, at)
 		commitAttempt = err == nil

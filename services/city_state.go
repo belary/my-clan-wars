@@ -63,6 +63,7 @@ func projectState(city int64, row citystate.State, due sql.NullTime, ref time.Ti
 	out.Economy = &current
 	out.Projection.Carry = current.Carry
 	out.ActiveTraining, out.Garrison, out.TroopReserved = row.Training, row.Garrison, row.Reserved()
+	out.ActiveMarch = row.March
 	out.TroopUpkeep, err = row.Upkeep()
 	if err != nil {
 		return out, err

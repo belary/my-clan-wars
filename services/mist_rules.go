@@ -175,6 +175,20 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 			return 0, err
 		}
 	}
+	var marchSchema bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=13)").Scan(&marchSchema); err != nil {
+		return 0, err
+	}
+	var battle mistBattleEffects
+	if marchSchema {
+		battle, err = prepareMistBattleEffects(dir)
+		if err != nil {
+			return 0, err
+		}
+		if _, err = tx.ExecContext(ctx, "UPDATE cfg_ruleset SET combat_formula_version=? WHERE id=?", mistBattleVersion, id); err != nil {
+			return 0, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `INSERT INTO cfg_faction(ruleset_id,code,name) VALUES(?,'obsidian','曜石王国'),(?,'forest','苍林议会')`, id, id); err != nil {
 		return 0, err
 	}
@@ -192,6 +206,14 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 			return 0, err
 		}
 		for j, level := range def.levels {
+			if marchSchema {
+				switch def.code {
+				case "wall":
+					level.effect.WallDefense, level.effect.WallFlat = battle.Walls[j+1].Permille, battle.Walls[j+1].Flat
+				case "hide":
+					level.effect.Hide = battle.Hides[j+1]
+				}
+			}
 			if factors, ok := training.Permille[def.code]; ok {
 				level.effect.TrainPermille = factors[j]
 			}

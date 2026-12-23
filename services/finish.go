@@ -127,6 +127,10 @@ func (s *GameService) FinishQuote(ctx context.Context, t FinishTarget) (q Finish
 			return err
 		}
 		now := ref.Truncate(time.Second)
+		paymentEvent, eventErr := t.payableEvent(ctx, tx, e, now)
+		if eventErr != nil && !errors.Is(eventErr, ErrBlocked) {
+			return eventErr
+		}
 		q = o.FinishQuote
 		q.Balance, q.Version, q.Price = balance, trialQuoteVersion, trialFinishCoins
 		q.Remaining = max(0, q.Finish.Unix()-now.Unix())
@@ -142,7 +146,7 @@ func (s *GameService) FinishQuote(ctx context.Context, t FinishTarget) (q Finish
 			q.Reason = "unsupported_building"
 		case !enabled:
 			q.Reason = "finish_disabled"
-		case e.Subject != t.Order || !e.Due.Equal(q.Finish) || blockedFinish(e, now):
+		case eventErr != nil || !paymentEvent.Due.Equal(q.Finish):
 			q.Reason = "queue_blocked"
 		case balance < q.Price:
 			q.Reason = "insufficient_gold"

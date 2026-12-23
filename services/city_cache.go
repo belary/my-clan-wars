@@ -49,6 +49,7 @@ func OnCityMiss(ctx context.Context) context.Context {
 
 // Carry is not part of the public Economy JSON. It must survive projection.
 type snapshot struct {
+	Format int   `json:"format"`
 	City   int64 `json:"city,string"`
 	Base   citystate.State
 	Carry  [4]int64
@@ -65,7 +66,7 @@ func (s *GameService) CachedCity(ctx context.Context, player, city int64, at tim
 	}
 	var v snapshot
 	b := s.CityCache.Binding()
-	if json.Unmarshal(body, &v) != nil || v.City != city || v.Base.Player != player || v.Base.World != b.World ||
+	if json.Unmarshal(body, &v) != nil || v.Format != 2 || v.City != city || v.Base.Player != player || v.Base.World != b.World ||
 		v.Base.Revision != rev || citycache.Revision(v.Base.Rule, v.Base.Published) != b.Rule || v.Base.Validate() != nil {
 		return models.City{}, false, false
 	}
@@ -142,6 +143,7 @@ func (s *GameService) lockSnapshot(ctx context.Context, world, player, city int6
 	if b.Rule != citycache.Revision(row.Rule, row.Published) {
 		return v, ref, ErrCacheGuard
 	}
+	v.Format = 2
 	v.City, v.Base, v.Carry = city, row.State, row.Economy.Carry
 	return v, ref, nil
 }

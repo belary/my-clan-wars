@@ -291,6 +291,46 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <button id="finishRetry" type="button" hidden>重试原付款</button>
  <p id="goldMessage" role="status" aria-live="polite"></p>
 </section>
+<style>
+#trainingBar{padding:14px 2cqw;background:#f4e8c9;color:#493220;border-top:2px solid #805339;font-size:14px}
+#trainingBar[hidden],.chart #trainingBar{display:none}
+#trainingBar nav,#trainingRecruit{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+#trainingBar button,#trainingDialog button{padding:9px 14px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
+#trainingBar button:disabled,#trainingDialog button:disabled{opacity:.55}
+#trainingBar dl{width:100%;display:grid;grid-template-columns:minmax(150px,1fr) 2fr;gap:6px;margin:6px 0}
+#trainingBar dd{margin:0}
+#trainingQuantity{width:75px}
+#trainingRecruit[hidden],#trainingPanel[hidden],#garrisonTable[hidden]{display:none}
+#trainingBar table{width:100%;text-align:left;border-collapse:collapse}
+#trainingBar th,#trainingBar td{padding:7px;border-bottom:1px solid #bda87c}
+#trainingDialog{max-width:min(520px,92vw);border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220}
+#trainingDialog::backdrop{background:#0c2d3b88}
+</style>
+<section id="trainingBar" aria-label="训练与驻军" hidden>
+ <nav><button id="trainingOpen" type="button">兵营训练</button><button id="garrisonOpen" type="button">驻军总览</button></nav>
+ <div id="trainingPanel" hidden>
+  <h2 id="trainingTitle">兵营训练</h2>
+  <div id="trainingRecruit">
+   <label>兵种 <select id="trainingTroop"></select></label>
+   <label>人数 <input id="trainingQuantity" type="number" min="1" max="20" step="1" value="1"></label>
+   <button id="trainingMax" type="button">最大</button>
+   <button id="trainingPreview" type="button">核对费用</button>
+   <dl><dt>单价 · 木 / 黏土 / 铁 / 粮</dt><dd id="trainingUnitCost">—</dd>
+   <dt>本批费用</dt><dd id="trainingCost">—</dd>
+   <dt>训练时间</dt><dd id="trainingDuration">—</dd>
+   <dt>预计完成</dt><dd id="trainingFinish">—</dd>
+   <dt>净粮 / 小时</dt><dd id="trainingCrop">—</dd></dl>
+   <p id="trainingLimits"></p>
+   <button id="trainingOrder" type="button" disabled>训练确认</button>
+  </div>
+  <p id="trainingBatch"></p>
+  <p id="trainingSummary"></p>
+  <div id="garrisonTable" hidden></div>
+ </div>
+ <button id="trainingCheck" type="button" hidden>核对原训练</button>
+ <button id="trainingRetry" type="button" hidden>重试原训练</button>
+ <p id="trainingMessage" role="status" aria-live="polite"></p>
+</section>
 <section id="chart" aria-label="雾海群岛">
   <canvas id="ocean" tabindex="0" aria-label="128 乘 128 世界地图，可拖动或用方向键选地，回车查看详情"></canvas>
   <div id="townNames"></div>
@@ -332,6 +372,12 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <p id="finishReason" role="status"></p>
  <div class="actions"><button id="finishCancel" type="button">取消</button><button id="finishConfirm" type="button" disabled>确认付款</button></div>
 </dialog>
+<dialog id="trainingDialog" aria-labelledby="trainingConfirmTitle">
+ <h2 id="trainingConfirmTitle">确认训练</h2>
+ <p id="trainingConfirmTerms"></p>
+ <p id="trainingConfirmReason" role="status"></p>
+ <div class="actions"><button id="trainingCancel" type="button">取消</button><button id="trainingConfirm" type="button">确认开训</button></div>
+</dialog>
 <dialog id="connect" aria-labelledby="welcome">
   <header id="welcome"><b>雾海诸邦 · 本地试玩</b></header>
   <form id="login" autocomplete="off">
@@ -345,6 +391,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </dialog>
 <script src="online.js"></script>
 <script src="gold.js"></script>
+<script src="training.js"></script>
 <script src="world.js"></script>
 <script src="village.js"></script>
 <script src="island.js"></script>

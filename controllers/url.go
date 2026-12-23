@@ -61,9 +61,13 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city", ctl.City)
 	g.GET("/worlds/:world/cities/:city/orders", ctl.History)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
+	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
 	g.POST("/worlds/:world/cities/:city/training", ctl.Train)
+	g.GET("/worlds/:world/cities/:city/marches/preview", ctl.MarchPreview)
+	g.GET("/worlds/:world/cities/:city/marches/result", ctl.MarchResult)
+	g.POST("/worlds/:world/cities/:city/marches", ctl.March)
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
 	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
 	return r
@@ -96,6 +100,12 @@ var gameErrors = []struct {
 	{services.ErrTrainingPending, 409, "training_pending", false},
 	{services.ErrTrainingReceiptMissing, 404, "training_receipt_unavailable", true},
 	{services.ErrTrainingDisabled, 409, "training_disabled", false},
+	{services.ErrMarchDisabled, 409, "march_disabled", false},
+	{services.ErrMarchPending, 409, "march_pending", false},
+	{services.ErrMarchTroops, 409, "insufficient_troops", false},
+	{services.ErrMarchTarget, 404, "march_target_unavailable", false},
+	{services.ErrMarchReceipt, 404, "march_receipt_unavailable", true},
+	{services.ErrMarchUnknown, 503, "march_result_uncertain", true},
 	{services.ErrFinishDisabled, 409, "finish_disabled", false},
 	{services.ErrFinishType, 409, "unsupported_building", false},
 	{services.ErrGoldFunds, 409, "insufficient_gold", false},

@@ -14,6 +14,15 @@ func trainingTarget(c *gin.Context) (services.TrainingTarget, bool) {
 	return services.TrainingTarget{World: w, City: city, Player: playerID(c)}, ok
 }
 
+func (ctl Controller) TrainingOptions(c *gin.Context) {
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	out, err := ctl.Game.TrainingOptions(c.Request.Context(), t)
+	respond(c, out, err)
+}
+
 func (ctl Controller) TrainingPreview(c *gin.Context) {
 	t, ok := trainingTarget(c)
 	if !ok {

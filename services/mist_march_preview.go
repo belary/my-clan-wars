@@ -1,0 +1,256 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"time"
+
+	"my-clan-wars/internal/citystate"
+)
+
+var (
+	ErrMarchDisabled = errors.New("march intake is closed")
+	ErrMarchPending  = errors.New("source already has a march")
+	ErrMarchTarget   = errors.New("destination is unavailable")
+	ErrMarchTroops   = errors.New("not enough available troops")
+	ErrMarchReceipt  = errors.New("march receipt unavailable")
+	ErrMarchUnknown  = errors.New("check original march result")
+)
+
+type MarchTarget struct{ World, Player, City int64 }
+
+type MarchSelection struct {
+	X, Y     int
+	Code     string
+	Quantity int64
+}
+
+func (c MarchSelection) valid() bool {
+	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
+		validTrainingCode(c.Code) && c.Quantity > 0
+}
+
+type MarchPreview struct {
+	Target         int64     `json:"target_city_id,string"`
+	X              int       `json:"x"`
+	Y              int       `json:"y"`
+	Quantity       int64     `json:"quantity,string"`
+	Remaining      int64     `json:"remaining,string"`
+	Seconds        int64     `json:"seconds"`
+	MaxCarry       int64     `json:"max_carry,string"`
+	Upkeep         int64     `json:"upkeep_per_hour,string"`
+	Arrival        time.Time `json:"arrival_at"`
+	ExpectedReturn time.Time `json:"expected_return_at"`
+	Version        string    `json:"quote_version"`
+}
+
+type marchSnapshot struct {
+	Formula   string    `json:"formula"`
+	Published time.Time `json:"published_at"`
+	Troop     int64     `json:"troop_id,string"`
+	Code      string    `json:"troop_code"`
+	Attack    int       `json:"attack"`
+	Defense   int       `json:"defense"`
+	Speed     int64     `json:"speed_milli"`
+	Carry     int64     `json:"carry_per_troop,string"`
+	Upkeep    int64     `json:"upkeep_per_troop,string"`
+	Seconds   int64     `json:"seconds"`
+}
+
+type marchPlan struct {
+	preview  MarchPreview
+	snapshot marchSnapshot
+	tile     int64
+}
+
+// Stage B accepts fixture traffic in pure database mode. The switch is
+// closed on creation and there is no administrative opening route yet.
+func loadMarchWorld(ctx context.Context, tx *sql.Tx, t MarchTarget) (world, error) {
+	var w world
+	var enabled, effects bool
+	var formula, mode string
+	err := tx.QueryRowContext(ctx, `SELECT w.ruleset_id,r.code,w.status,w.speed_multiplier,w.start_at,w.end_at,
+ w.march_enabled=1,r.combat_formula_version,w.cache_mode,
+ (SELECT COUNT(*) FROM cfg_building_level l JOIN cfg_building b ON b.id=l.building_type_id
+ WHERE b.ruleset_id=r.id AND ((b.code='wall' AND l.level BETWEEN 1 AND 20
+ AND JSON_TYPE(l.effects->'$.wall_flat_defense')='INTEGER' AND l.effects->'$.wall_flat_defense'>0
+ AND JSON_TYPE(l.effects->'$.wall_defense_permille')='INTEGER' AND l.effects->'$.wall_defense_permille' BETWEEN 1 AND 1000)
+ OR (b.code='hide' AND l.level BETWEEN 1 AND 10 AND JSON_TYPE(l.effects->'$.hide_per_resource_micro')='INTEGER'
+ AND l.effects->'$.hide_per_resource_micro'>0)))=30
+ FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id AND r.status=1 WHERE w.id=?`, t.World).
+		Scan(&w.Ruleset, &w.Code, &w.Status, &w.Speed, &w.Start, &w.End, &enabled, &formula, &mode, &effects)
+	if err != nil {
+		return w, err
+	}
+	if !enabled || w.Code != MistRuleset || formula != mistBattleVersion || mode != "DB_ONLY" || !effects {
+		return w, ErrMarchDisabled
+	}
+	return w, nil
+}
+
+const marchCitySelect = `SELECT c.id,c.world_id,wp.ruleset_id,wp.player_id,t.x,t.y,c.tile_id,
+ (c.status=1 AND wp.status=1 AND p.status=1 AND t.can_found_city)
+ FROM map_tile t JOIN city c ON c.world_id=t.world_id AND c.tile_id=t.id
+ JOIN world_player wp ON wp.world_id=c.world_id AND wp.id=c.world_player_id
+ JOIN player p ON p.id=wp.player_id WHERE t.world_id=?`
+
+func loadMarchCity(ctx context.Context, tx *sql.Tx, worldID int64, id int64, x, y int) (mistMarchCity, int64, error) {
+	var city mistMarchCity
+	var tile int64
+	cond, args := " AND t.x=? AND t.y=?", []any{worldID, x, y}
+	if id != 0 {
+		cond, args = " AND c.id=?", []any{worldID, id}
+	}
+	err := tx.QueryRowContext(ctx, marchCitySelect+cond, args...).Scan(&city.ID, &city.World, &city.Rule, &city.Player, &city.X, &city.Y, &tile, &city.Active)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = ErrMarchTarget
+	}
+	return city, tile, err
+}
+
+func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
+	var out marchPlan
+	target, tile, err := loadMarchCity(ctx, tx, t.World, 0, selection.X, selection.Y)
+	if err != nil {
+		return out, err
+	}
+	if !target.Active || target.ID == t.City || target.Rule != w.Ruleset || target.Player == t.Player {
+		return out, ErrMarchTarget
+	}
+	source, _, err := loadMarchCity(ctx, tx, t.World, t.City, 0, 0)
+	if err != nil {
+		return out, err
+	}
+	var active bool
+	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march
+ WHERE world_id=? AND active_source_city_id=?)`, t.World, t.City).Scan(&active); err != nil {
+		return out, err
+	}
+	if active != (state.March != nil) {
+		return out, fmt.Errorf("march slot differs from city projection")
+	}
+	if active {
+		return out, ErrMarchPending
+	}
+	var rally int
+	for _, b := range state.Buildings {
+		if b.Code == "rally" {
+			rally = b.Level
+		}
+	}
+	if rally < 1 {
+		return out, ErrPrerequisite
+	}
+	troop := mistTroopDefinition{Code: selection.Code}
+	var speed, troopID int64
+	err = tx.QueryRowContext(ctx, `SELECT t.id,f.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),
+ t.carry_capacity,t.upkeep_crop_per_hour FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
+ WHERE t.ruleset_id=? AND t.faction_id=? AND t.code=? AND t.unit_class=1
+ AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear'))`,
+		state.Rule, state.Faction, selection.Code).Scan(&troopID, &troop.Faction, &troop.Attack, &troop.Defense, &speed, &troop.Carry, &troop.Upkeep)
+	if errors.Is(err, sql.ErrNoRows) {
+		return out, ErrForbidden
+	}
+	if err != nil {
+		return out, err
+	}
+	if speed <= 0 || speed%1000 != 0 || troop.Defense <= 0 {
+		return out, ErrInvalid
+	}
+	troop.Speed = int(speed / 1000)
+	var available int64
+	for _, g := range state.Garrison {
+		if g.Troop == troopID {
+			if g.Code != troop.Code || g.Upkeep != troop.Upkeep {
+				return out, fmt.Errorf("invalid marching troop projection")
+			}
+			available = g.Quantity
+		}
+	}
+	var stored int64
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT quantity FROM city_troop WHERE city_id=? AND troop_type_id=?),0)", t.City, troopID).Scan(&stored); err != nil {
+		return out, err
+	}
+	if stored != available {
+		return out, fmt.Errorf("marching garrison differs from authority")
+	}
+	if selection.Quantity > available {
+		return out, ErrMarchTroops
+	}
+	terms, err := prepareMistMarch(t.World, t.Player, mistMarchSource{source, troop.Faction, rally, available, false},
+		target, troop, selection.Quantity, at, w.End.Time)
+	if err != nil {
+		return out, err
+	}
+	upkeep, err := state.Upkeep()
+	if err != nil {
+		return out, err
+	}
+	out.tile = tile
+	out.snapshot = marchSnapshot{mistBattleVersion, state.Published, troopID, troop.Code, troop.Attack, troop.Defense, speed, troop.Carry, troop.Upkeep, terms.Seconds}
+	key, err := commandKey("", struct {
+		World, Member, Source, Tile, Target int64
+		Selection                           MarchSelection
+		Terms                               marchSnapshot
+	}{t.World, state.Member, t.City, tile, target.ID, selection, out.snapshot})
+	out.preview = MarchPreview{target.ID, selection.X, selection.Y, selection.Quantity, terms.Remaining, terms.Seconds, terms.MaxCarry,
+		upkeep, terms.Arrival, terms.ExpectedReturn, key.hash}
+	return out, err
+}
+
+func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection MarchSelection) (MarchPreview, error) {
+	if t.World <= 0 || t.Player <= 0 || t.City <= 0 || !selection.valid() {
+		return MarchPreview{}, ErrInvalid
+	}
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return MarchPreview{}, err
+	}
+	defer tx.Rollback()
+	var row citystate.Record
+	var clock time.Time
+	var global sql.NullTime
+	err = tx.QueryRowContext(ctx, stateReadSQL, t.World, MistRuleset, t.City, t.World, t.Player).
+		Scan(append([]any{&clock, &global}, row.Dest()...)...)
+	if errors.Is(err, sql.ErrNoRows) {
+		return MarchPreview{}, ErrForbidden
+	}
+	if err != nil {
+		return MarchPreview{}, err
+	}
+	if err = row.Decode(); err != nil {
+		return MarchPreview{}, err
+	}
+	w, err := loadMarchWorld(ctx, tx, t)
+	if err != nil {
+		return MarchPreview{}, err
+	}
+	now, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return MarchPreview{}, err
+	}
+	now = now.Truncate(time.Second)
+	w.Through = sql.NullTime{Time: row.Economy.SettledAt, Valid: true}
+	if err = w.commandAt(now); err != nil {
+		return MarchPreview{}, err
+	}
+	if global.Valid && !global.Time.After(now) || row.Due.Valid && !row.Due.Time.After(now) {
+		return MarchPreview{}, ErrBacklog
+	}
+	p, err := makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
+	if err != nil {
+		return MarchPreview{}, err
+	}
+	h, err := head(ctx, tx, t.World, p.preview.Target, w.Code)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return MarchPreview{}, err
+	}
+	if err == nil && !h.Due.After(now) {
+		return MarchPreview{}, ErrBacklog
+	}
+	return p.preview, nil
+}

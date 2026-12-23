@@ -20,6 +20,12 @@ func (s State) Upkeep() (int64, error) {
 		total += troop.Quantity * troop.Upkeep
 		last = troop.Troop
 	}
+	if a := s.March; a != nil {
+		if a.Quantity <= 0 || a.Upkeep <= 0 || a.Quantity > (math.MaxInt64-total)/a.Upkeep {
+			return 0, fmt.Errorf("invalid march upkeep")
+		}
+		total += a.Quantity * a.Upkeep
+	}
 	return total, nil
 }
 
@@ -44,7 +50,7 @@ func (s State) validateTraining() error {
 		!s.Due.Valid || s.Due.Time.After(a.Finish)) {
 		return fmt.Errorf("invalid active training")
 	}
-	return nil
+	return s.validateMarch()
 }
 
 func (s *State) deriveTraining(ctx context.Context, tx *sql.Tx, city int64) error {

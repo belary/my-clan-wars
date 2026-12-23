@@ -65,14 +65,26 @@ type world struct {
 // City writes take a shared world lock (maintenance barrier), then one
 // exclusive city lock. World commands and legacy writes stay exclusive.
 func lockScope(ctx context.Context, tx *sql.Tx, id, city int64) (world, error) {
+	w, err := lockWorld(ctx, tx, id, city != 0)
+	if err != nil || city == 0 {
+		return w, err
+	}
+	w.State, err = lockMistCity(ctx, tx, w, id, city)
+	if err == nil {
+		w.Through = sql.NullTime{Time: w.State.Economy.SettledAt, Valid: true}
+	}
+	return w, err
+}
+
+func lockWorld(ctx context.Context, tx *sql.Tx, id int64, shared bool) (world, error) {
 	lock := " FOR UPDATE OF w"
-	if city != 0 {
+	if shared {
 		lock = " FOR SHARE OF w"
 	}
 	var w world
 	fields := "w.ruleset_id,w.status,w.speed_multiplier,w.start_at,w.end_at,w.processed_through_at,r.code"
 	dest := []any{&w.Ruleset, &w.Status, &w.Speed, &w.Start, &w.End, &w.Through, &w.Code}
-	if city != 0 {
+	if shared {
 		fields += "," + citycache.Columns
 		dest = append(dest, w.Guard.Dest()...)
 	}
@@ -80,32 +92,31 @@ func lockScope(ctx context.Context, tx *sql.Tx, id, city int64) (world, error) {
 	if errors.Is(err, sql.ErrNoRows) {
 		err = ErrUnavailable
 	}
-	if err == nil && city != 0 {
-		if w.Code != MistRuleset {
-			return w, ErrInvalid
-		}
-		// Every successful city write settles the stock in the same transaction.
-		// Its timestamp is also this city's logical watermark.
-		var record citystate.Record
-		err = tx.QueryRowContext(sqlstats.Stage(ctx, "city_lock"), `SELECT `+citystate.Columns+` FROM city c JOIN city_mist_stock s ON s.city_id=c.id AND s.world_id=c.world_id AND s.world_player_id=c.world_player_id
+	return w, err
+}
+
+func lockMistCity(ctx context.Context, tx *sql.Tx, w world, id, city int64) (citystate.State, error) {
+	if w.Code != MistRuleset {
+		return citystate.State{}, ErrInvalid
+	}
+	var record citystate.Record
+	err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_lock"), `SELECT `+citystate.Columns+` FROM city c JOIN city_mist_stock s ON s.city_id=c.id AND s.world_id=c.world_id AND s.world_player_id=c.world_player_id
  JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id AND wp.player_id=s.player_id AND wp.faction_id=s.faction_id AND wp.ruleset_id=s.ruleset_id
  JOIN cfg_ruleset r ON r.id=s.ruleset_id AND r.status=1 AND r.published_at=s.ruleset_published_at
  WHERE c.id=? AND c.world_id=? FOR UPDATE OF c,s`, city, id).Scan(record.Dest()...)
-		if err == nil {
-			if err = record.Decode(); err != nil {
-				return w, err
-			}
-			if record.Rule != w.Ruleset {
-				return w, ErrInvalid
-			}
-			w.State = record.State
-			w.Through = sql.NullTime{Time: w.State.Economy.SettledAt, Valid: true}
-		}
-		if errors.Is(err, sql.ErrNoRows) {
-			err = ErrForbidden
-		}
+	if errors.Is(err, sql.ErrNoRows) {
+		return record.State, ErrForbidden
 	}
-	return w, err
+	if err != nil {
+		return record.State, err
+	}
+	if err = record.Decode(); err != nil {
+		return record.State, err
+	}
+	if record.Rule != w.Ruleset {
+		return record.State, ErrInvalid
+	}
+	return record.State, nil
 }
 func (w world) commandAt(now time.Time) error {
 	if w.Status != 1 || w.Speed != "1.00" || now.Before(w.Start) || (w.End.Valid && !now.Before(w.End.Time)) {
@@ -119,7 +130,7 @@ func (w world) commandAt(now time.Time) error {
 
 type event struct {
 	Global                                       bool
-	ID, Subject                                  int64
+	ID, Subject, City, Peer                      int64
 	Type, SubjectType, Priority, Status, Retries int
 	Due                                          time.Time
 	Retry                                        sql.NullTime
@@ -127,21 +138,16 @@ type event struct {
 
 func head(ctx context.Context, tx *sql.Tx, worldID, city int64, rule string) (event, error) {
 	var e event
-	scopeColumn := "0"
+	const columns = "city_id,peer_city_id,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after"
+	const from = "SELECT " + columns + " FROM world_event WHERE world_id=? AND status IN (0,2)"
+	const first = " ORDER BY due_at,priority,id LIMIT 1"
+	query, args := "SELECT 0,0,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after FROM world_event WHERE world_id=? AND status IN (0,2)"+first, []any{worldID}
 	if rule == MistRuleset {
-		scopeColumn = "city_id"
+		query = "SELECT " + columns + " FROM ((" + from + " AND city_id IN (0,?)" + first + ") UNION ALL (" + from + " AND peer_city_id=? AND peer_city_id>0" + first + ")) AS candidate" + first
+		args = []any{worldID, city, worldID, city}
 	}
-	var scope int64
-	query := "SELECT " + scopeColumn + ",id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after FROM world_event WHERE world_id=? AND status IN (0,2)"
-	args := []any{worldID}
-	if rule == MistRuleset {
-		query += " AND city_id IN (0,?)"
-		args = append(args, city)
-	}
-	err := tx.QueryRowContext(ctx, query+" ORDER BY due_at,priority,id LIMIT 1", args...).Scan(&scope, &e.ID, &e.Subject, &e.Type, &e.SubjectType, &e.Priority, &e.Status, &e.Retries, &e.Due, &e.Retry)
-	if err == nil && scope != city && rule == MistRuleset {
-		e.Global = true
-	}
+	err := tx.QueryRowContext(ctx, query, args...).Scan(&e.City, &e.Peer, &e.ID, &e.Subject, &e.Type, &e.SubjectType, &e.Priority, &e.Status, &e.Retries, &e.Due, &e.Retry)
+	e.Global = err == nil && rule == MistRuleset && e.City == 0 && city != 0
 	return e, err
 }
 func watermark(ctx context.Context, tx *sql.Tx, id int64, at time.Time) error {
@@ -359,7 +365,7 @@ const cityOwnerFilter = ` WHERE c.id=? AND c.world_id=? AND wp.player_id=? AND c
 const cityReadSQL = `SELECT wp.id,wp.faction_id,r.id,r.code,
  IF(r.status=1,r.published_at,NULL),UTC_TIMESTAMP(6),
  IF(r.code=?,
- (SELECT due_at FROM world_event WHERE world_id=? AND city_id IN (0,?) AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1),
+ (SELECT due_at FROM world_event WHERE world_id=? AND (city_id IN (0,?) OR peer_city_id=c.id) AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1),
  (SELECT due_at FROM world_event WHERE world_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1))
  FROM city c ` + cityRelations + ` JOIN cfg_ruleset r ON r.id=w.ruleset_id` + cityOwnerFilter
 
@@ -439,7 +445,17 @@ func (s *GameService) cityDetails(ctx context.Context, worldID, playerID, cityID
 		if err != nil {
 			return out, err
 		}
-		settled, err := r.At(at)
+		state, err := citystate.Derive(ctx, tx, cityID, r)
+		if err != nil {
+			return out, err
+		}
+		out.ActiveTraining, out.Garrison, out.TroopReserved = state.Training, state.Garrison, state.Reserved()
+		out.ActiveMarch = state.March
+		out.TroopUpkeep, err = state.Upkeep()
+		if err != nil {
+			return out, err
+		}
+		settled, err := state.Economy.At(at)
 		if err != nil {
 			return out, err
 		}

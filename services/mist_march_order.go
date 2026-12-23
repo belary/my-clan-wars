@@ -1,0 +1,290 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/models"
+)
+
+type MarchCommand struct {
+	MarchSelection
+	Target           int64
+	Request, Version string
+}
+
+type MarchReceipt struct {
+	City      int64        `json:"city_id,string"`
+	MarchID   int64        `json:"march_id,string"`
+	Code      string       `json:"troop_code"`
+	Departure time.Time    `json:"departure_at"`
+	Revision  int64        `json:"read_rev,string"`
+	Preview   MarchPreview `json:"terms"`
+}
+
+func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out *MarchReceipt) (bool, error) {
+	member, _, err := authorize(ctx, tx, t.World, t.Player, t.City)
+	if err != nil {
+		return false, err
+	}
+	var id int64
+	var kind int
+	var hash string
+	var raw []byte
+	err = tx.QueryRowContext(ctx, `SELECT id,command_type,payload_hash,result FROM command_request
+ WHERE world_id=? AND world_player_id=? AND request_id=?`, t.World, member, key.id).Scan(&id, &kind, &hash, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if kind != 4 || key.hash != "" && key.hash != hash {
+		return false, ErrConflict
+	}
+	var saved MarchReceipt
+	if err = decode(raw, &saved); err != nil {
+		return false, err
+	}
+	if saved.City != t.City {
+		return false, ErrConflict
+	}
+	var matches bool
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march m
+ JOIN march_troop d ON d.march_id=m.id AND d.initial_quantity=?
+ WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
+ AND m.target_city_id=? AND m.march_type=1 AND m.departure_at=? AND m.arrival_at=?
+ AND m.terms_snapshot->>'$.troop_code'=?)`,
+		saved.Preview.Quantity, saved.MarchID, id, t.World, member, t.City, saved.Preview.Target, saved.Departure,
+		saved.Preview.Arrival, saved.Code).Scan(&matches)
+	if err != nil {
+		return false, err
+	}
+	if !matches || saved.Revision < 2 || saved.Preview.Seconds <= 0 || !saved.Departure.Before(saved.Preview.Arrival) {
+		return false, fmt.Errorf("invalid stored march receipt")
+	}
+	*out = saved
+	return true, nil
+}
+
+func (s *GameService) MarchResult(ctx context.Context, t MarchTarget, request string) (MarchReceipt, error) {
+	var out MarchReceipt
+	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || !validRequestID(request) {
+		return out, ErrInvalid
+	}
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	found, err := t.receipt(ctx, tx, buildKey{id: request}, &out)
+	if err == nil && !found {
+		err = ErrMarchReceipt
+	}
+	return out, err
+}
+
+func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand) (MarchReceipt, error) {
+	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || cmd.Target <= 0 || cmd.Target == t.City ||
+		!cmd.MarchSelection.valid() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
+		return MarchReceipt{}, ErrInvalid
+	}
+	key, err := commandKey(cmd.Request, struct {
+		Type    string
+		Target  MarchTarget
+		Command MarchCommand
+	}{"march", t, cmd})
+	if err != nil {
+		return MarchReceipt{}, err
+	}
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	for n := 0; n <= s.MaxCatchup; n++ {
+		out, due, err := s.marchAttempt(ctx, t, cmd, key)
+		if errors.Is(err, errCommandRace) {
+			err = s.readWinner(ctx, func(tx *sql.Tx) (bool, error) { return t.receipt(ctx, tx, key, &out) })
+			return out, err
+		}
+		if err != nil || due.ID == 0 {
+			return out, err
+		}
+		if due.Global {
+			return MarchReceipt{}, ErrBlocked
+		}
+		if n == s.MaxCatchup {
+			break
+		}
+		if _, err = s.processHead(ctx, t.World, due.City, 0, "march"); err != nil {
+			return MarchReceipt{}, err
+		}
+	}
+	return MarchReceipt{}, ErrBacklog
+}
+
+func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd MarchCommand, key buildKey) (MarchReceipt, event, error) {
+	var out MarchReceipt
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return out, event{}, err
+	}
+	defer tx.Rollback()
+	if found, err := t.receipt(ctx, tx, key, &out); found || err != nil {
+		return out, event{}, err
+	}
+	w, source, target, err := lockMistPair(ctx, tx, t.World, t.City, cmd.Target)
+	if err != nil {
+		return out, event{}, err
+	}
+	// A concurrent request can have committed while we waited for the locks.
+	if found, err := t.receipt(ctx, tx, key, &out); found || err != nil {
+		return out, event{}, err
+	}
+	if source.Player != t.Player || target.Player == t.Player {
+		return out, event{}, ErrForbidden
+	}
+	if _, err = loadMarchWorld(ctx, tx, t); err != nil {
+		return out, event{}, err
+	}
+	dest, _, err := loadMarchCity(ctx, tx, t.World, 0, cmd.X, cmd.Y)
+	if err != nil || dest.ID != cmd.Target || !dest.Active || dest.Rule != w.Ruleset {
+		if err != nil && !errors.Is(err, ErrMarchTarget) {
+			return out, event{}, err
+		}
+		return out, event{}, ErrQuoteChanged
+	}
+	ref, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return out, event{}, err
+	}
+	at := ref.Truncate(time.Second)
+	w.Through = sql.NullTime{Time: source.Economy.SettledAt, Valid: true}
+	if err = w.commandAt(at); err != nil {
+		return out, event{}, err
+	}
+	if at.Before(target.Economy.SettledAt) {
+		return out, event{}, ErrTime
+	}
+	var due event
+	for _, city := range []int64{t.City, cmd.Target} {
+		h, e := head(ctx, tx, t.World, city, w.Code)
+		if e != nil && !errors.Is(e, sql.ErrNoRows) {
+			return out, event{}, e
+		}
+		if e == nil && !h.Due.After(at) && (due.ID == 0 || earlierEvent(h, due)) {
+			due = h
+		}
+	}
+	if due.ID != 0 {
+		return out, due, nil
+	}
+	p, err := makeMarchPlan(ctx, tx, t, w, source, cmd.MarchSelection, at)
+	if err != nil {
+		return out, event{}, err
+	}
+	if p.preview.Version != cmd.Version || p.preview.Target != cmd.Target {
+		return out, event{}, ErrQuoteChanged
+	}
+	out, err = persistMistMarch(ctx, tx, t, key, source, target, p, at)
+	if err != nil {
+		return MarchReceipt{}, event{}, err
+	}
+	if err = s.commitAt(ctx, tx, ref); err != nil {
+		if !errors.Is(err, ErrClock) {
+			err = errors.Join(ErrMarchUnknown, err)
+		}
+		return MarchReceipt{}, event{}, err
+	}
+	s.count("march_committed")
+	return out, event{}, nil
+}
+
+func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildKey,
+	source, target citystate.State, p marchPlan, at time.Time,
+) (MarchReceipt, error) {
+	var out MarchReceipt
+	command, err := tx.ExecContext(ctx, `INSERT INTO command_request
+ (world_id,world_player_id,request_id,command_type,payload_hash,effective_at,result) VALUES(?,?,?,4,?,?,'{}')`,
+		t.World, source.Member, key.id, key.hash, at)
+	if err != nil {
+		return out, commandInsertError(err)
+	}
+	request, err := command.LastInsertId()
+	if err != nil {
+		return out, err
+	}
+	snapshot, err := json.Marshal(p.snapshot)
+	if err != nil {
+		return out, err
+	}
+	q := p.preview
+	row, err := tx.ExecContext(ctx, `INSERT INTO army_march
+ (world_id,world_player_id,source_city_id,target_city_id,target_tile_id,march_type,departure_at,arrival_at,command_request_id,terms_snapshot)
+ VALUES(?,?,?,?,?,1,?,?,?,?)`, t.World, source.Member, t.City, q.Target, p.tile, at, q.Arrival, request, snapshot)
+	if err != nil {
+		return out, err
+	}
+	marchID, err := row.LastInsertId()
+	if err != nil {
+		return out, err
+	}
+	troop := p.snapshot.Troop
+	if _, err = tx.ExecContext(ctx, `INSERT INTO march_troop(march_id,troop_type_id,initial_quantity,quantity)
+ VALUES(?,?,?,?)`, marchID, troop, q.Quantity, q.Quantity); err != nil {
+		return out, err
+	}
+	var removed sql.Result
+	if q.Remaining == 0 {
+		removed, err = tx.ExecContext(ctx, "DELETE FROM city_troop WHERE city_id=? AND troop_type_id=? AND quantity=?", t.City, troop, q.Quantity)
+	} else {
+		removed, err = tx.ExecContext(ctx, "UPDATE city_troop SET quantity=? WHERE city_id=? AND troop_type_id=? AND quantity=?", q.Remaining, t.City, troop, q.Remaining+q.Quantity)
+	}
+	if err != nil {
+		return out, err
+	}
+	if n, err := removed.RowsAffected(); err != nil || n != 1 {
+		return out, errors.Join(fmt.Errorf("marching garrison changed"), err)
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,city_id,peer_city_id,event_type,subject_type,subject_id,due_at,priority,publish_after)
+ VALUES(?,?,?,3,2,?,?,40,UTC_TIMESTAMP(3))`, t.World, q.Target, t.City, marchID, q.Arrival); err != nil {
+		return out, err
+	}
+	settled, err := source.Economy.At(at)
+	if err != nil {
+		return out, err
+	}
+	if err = models.MistLedger(ctx, tx, t.World, t.City, 1, request, 1, 1, source.Economy.Balance, settled.Balance, at); err != nil {
+		return out, err
+	}
+	for i, g := range source.Garrison {
+		if g.Troop == troop {
+			if q.Remaining == 0 {
+				source.Garrison = append(source.Garrison[:i], source.Garrison[i+1:]...)
+			} else {
+				source.Garrison[i].Quantity = q.Remaining
+			}
+			break
+		}
+	}
+	source.Economy = settled
+	source.March = &models.ActiveMarch{ID: marchID, Troop: troop, Code: p.snapshot.Code, Quantity: q.Quantity, Upkeep: p.snapshot.Upkeep, Due: q.Arrival}
+	if err = source.Save(ctx, tx, t.City, false); err != nil {
+		return out, err
+	}
+	if err = target.Save(ctx, tx, q.Target, false); err != nil {
+		return out, err
+	}
+	out = MarchReceipt{t.City, marchID, p.snapshot.Code, at, source.Revision + 1, q}
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return MarchReceipt{}, err
+	}
+	_, err = tx.ExecContext(ctx, "UPDATE command_request SET result=? WHERE id=?", raw, request)
+	return out, err
+}

@@ -73,11 +73,12 @@ func (s *GameService) commitPaidCompletion(ctx context.Context, tx *sql.Tx, p pa
 	if err != nil {
 		return err
 	}
-	if e.Global || e.Subject != p.Order || e.Status != 0 || (e.Retry.Valid && e.Retry.Time.After(p.At)) {
-		return ErrBlocked
-	}
 	if !p.At.Before(e.Due) {
 		return ErrInvalid
+	}
+	e, err = (FinishTarget{World: p.World, Player: p.Player, City: p.City, Order: p.Order}).payableEvent(ctx, tx, e, p.At)
+	if err != nil {
+		return err
 	}
 	return s.commitLockedPayment(ctx, tx, p, w, e, now)
 }

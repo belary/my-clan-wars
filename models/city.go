@@ -17,6 +17,7 @@ type City struct {
 	Buildings      []Building      `json:"buildings"`
 	Orders         []Order         `json:"orders,omitzero"`
 	ActiveTraining *TrainingOrder  `json:"active_training,omitempty"`
+	ActiveMarch    *ActiveMarch    `json:"active_march,omitempty"`
 	Garrison       []GarrisonTroop `json:"garrison,omitempty"`
 	TroopUpkeep    int64           `json:"upkeep_per_hour,string,omitempty"`
 	TroopReserved  int64           `json:"reserved_per_hour,string,omitempty"`

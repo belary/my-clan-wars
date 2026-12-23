@@ -68,7 +68,7 @@ func requirePlayer(resolve resolver, development bool) gin.HandlerFunc {
 			responses.Fail(c, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
-		if !development && ((c.Request.URL.RawQuery != "" && c.FullPath() != historyRoute) || len(h.Values("X-Player-ID")) != 0 || len(h.Values("X-World-Player-ID")) != 0) {
+		if !development && ((!allowedQuery(c)) || len(h.Values("X-Player-ID")) != 0 || len(h.Values("X-World-Player-ID")) != 0) {
 			responses.Fail(c, http.StatusBadRequest, "unexpected query or identity header")
 			return
 		}

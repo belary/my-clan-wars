@@ -91,7 +91,7 @@ func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
 	return MigrateFS(ctx, db, os.DirFS(dir))
 }
 
-const SchemaVersion = 12
+const SchemaVersion = 13
 
 // MigrateFS uses the same version order and checksums for disk and embedded SQL.
 func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
@@ -108,6 +108,7 @@ func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 		"000010_city_state_ready.up.sql",
 		"000011_city_cache.up.sql",
 		"000012_mist_training.up.sql",
+		"000013_mist_march.up.sql",
 	} {
 		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
 			return err
@@ -176,6 +177,17 @@ func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, 
 			return fmt.Errorf("migration 12 requires an empty military state; inspect existing future-use rows")
 		}
 	}
+	if version == 13 {
+		var military bool
+		if err = conn.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march)
+ OR EXISTS(SELECT 1 FROM march_troop) OR EXISTS(SELECT 1 FROM battle_report)
+ OR EXISTS(SELECT 1 FROM world_event WHERE subject_type=2 OR event_type IN (3,4))`).Scan(&military); err != nil {
+			return err
+		}
+		if military {
+			return fmt.Errorf("migration 13 requires empty march tables and events")
+		}
+	}
 	// Each version contains no procedures or semicolons inside literals.
 	var clean strings.Builder
 	for _, line := range strings.Split(string(data), "\n") {
@@ -190,6 +202,15 @@ func applyMigration(ctx context.Context, db *sql.DB, source fs.FS, name string, 
 		}
 		if version == 12 {
 			applied, checkErr := trainingDDLApplied(ctx, conn, i)
+			if checkErr != nil {
+				return checkErr
+			}
+			if applied {
+				continue
+			}
+		}
+		if version == 13 {
+			applied, checkErr := marchDDLApplied(ctx, conn, i)
 			if checkErr != nil {
 				return checkErr
 			}

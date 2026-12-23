@@ -17,15 +17,15 @@ const baseColumns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.rul
  s.wood_rate,s.clay_rate,s.iron_rate,s.crop_rate,s.population,s.base_crop,s.warehouse_capacity,s.granary_capacity,
  s.buildings,s.active_order,s.next_event_at,s.read_rev`
 
-const Columns = baseColumns + ",s.active_training,s.garrison"
+const Columns = baseColumns + ",s.active_training,s.garrison,s.active_march"
 
 type Record struct {
 	State
-	sites, order, training, garrison []byte
+	sites, order, training, garrison, march []byte
 }
 
 func (s *Record) Dest() []any {
-	return append(s.baseDest(), &s.training, &s.garrison)
+	return append(s.baseDest(), &s.training, &s.garrison, &s.march)
 }
 
 func (s *Record) baseDest() []any {
@@ -58,6 +58,11 @@ func (s *Record) Decode() error {
 		}
 		if len(s.Garrison) == 0 {
 			s.Garrison = nil
+		}
+	}
+	if s.march != nil {
+		if err := json.Unmarshal(s.march, &s.March); err != nil || s.March == nil {
+			return errors.New("invalid march projection")
 		}
 	}
 	return s.Validate()
@@ -95,7 +100,7 @@ func Insert(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) e
 // Save runs once per visible mutation, after all order/event changes. Read
 // the actual city head, including terminal and deferred events.
 func (s State) Save(ctx context.Context, tx *sql.Tx, city int64, sitesChanged bool) error {
-	if err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_head"), "SELECT "+NextEvent, s.World, city).Scan(&s.Due); err != nil {
+	if err := s.readDue(ctx, tx, city, true); err != nil {
 		return err
 	}
 	b, a, err := s.values(sitesChanged)
@@ -124,8 +129,16 @@ func (s State) Save(ctx context.Context, tx *sql.Tx, city int64, sitesChanged bo
 	if err != nil {
 		return err
 	}
-	q += ",active_training=?,garrison=?"
-	args = append(args, training, string(raw))
+	var march any
+	if s.March != nil {
+		data, err := json.Marshal(s.March)
+		if err != nil {
+			return err
+		}
+		march = string(data)
+	}
+	q += ",active_training=?,garrison=?,active_march=?"
+	args = append(args, training, string(raw), march)
 	if sitesChanged {
 		q += ",buildings=?"
 		args = append(args, b)

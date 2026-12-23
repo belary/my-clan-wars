@@ -1,5 +1,7 @@
 # 2026-12-22 训练与驻军 A 阶段接手
 
+B 阶段已于 2026-12-23 完成收尾，当前续作见[最新接手](2026-12-23-training-b.md)。下文保留 A 阶段记录。
+
 **A 阶段 T01～T03 已验收，专项进度 3/16。** 下一项为 B 阶段 T04 迁移与重建。实施前核对本地工作区，再读[专项清单](../plans/2026-12-22-training-garrison.md#checks)、[数据库差异](../DATABASE_SCHEMA.md#training-proposal)和[本轮验证记录](../VALIDATION.md#training-a-validation)。总进度和排期见[整体开发计划](../DEVELOPMENT_PLAN.md#training)与[待办](../TODO.md)。
 
 ## 工作区和环境

@@ -49,6 +49,9 @@ func ValidSlot(slot int, code string) bool {
 
 type Effect struct {
 	TrainPermille int64     `json:"train_permille,omitempty"`
+	WallDefense   int64     `json:"wall_defense_permille,omitempty"`
+	WallFlat      int64     `json:"wall_flat_defense,omitempty"`
+	Hide          int64     `json:"hide_per_resource_micro,omitempty"`
 	Population    int64     `json:"population"`
 	Value         int64     `json:"value"`
 	Seconds       [20]int64 `json:"seconds_by_main"`
@@ -69,6 +72,7 @@ type State struct {
 	Economy   models.MistEconomy
 	Buildings []Building
 	Training  *models.TrainingOrder  `json:"training,omitempty"`
+	March     *models.ActiveMarch    `json:"active_march,omitempty"`
 	Garrison  []models.GarrisonTroop `json:"garrison,omitempty"`
 	Active    *models.Order
 	Due       sql.NullTime
@@ -184,7 +188,24 @@ func (s *State) SetSites(sites []models.Site) error {
 	return nil
 }
 
-const NextEvent = `(SELECT due_at FROM world_event WHERE world_id=? AND city_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1)`
+const directNextEvent = `SELECT due_at FROM world_event WHERE world_id=? AND city_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1`
+
+const NextEvent = `SELECT due_at FROM ((` + directNextEvent + `) UNION ALL
+ (SELECT due_at FROM world_event WHERE world_id=? AND peer_city_id=? AND peer_city_id>0 AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1)) AS candidate
+ ORDER BY due_at LIMIT 1`
+
+func (s *State) readDue(ctx context.Context, tx *sql.Tx, city int64, paired bool) error {
+	q, args := directNextEvent, []any{s.World, city}
+	if paired {
+		q, args = NextEvent, []any{s.World, city, s.World, city}
+	}
+	err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_head"), q, args...).Scan(&s.Due)
+	if errors.Is(err, sql.ErrNoRows) {
+		s.Due = sql.NullTime{}
+		return nil
+	}
+	return err
+}
 
 // Derive reads validated relations, not the redundant columns. The caller owns
 // the city's locks or runs a quiesced backfill.
@@ -211,6 +232,9 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 		if err = s.deriveTraining(ctx, tx, city); err != nil {
 			return s, err
 		}
+		if err = s.deriveMarch(ctx, tx, city); err != nil {
+			return s, err
+		}
 	}
 	if err = s.SetSites(sites); err != nil {
 		return s, err
@@ -218,7 +242,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 	if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
 		return s, err
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT "+NextEvent, s.World, city).Scan(&s.Due); err != nil {
+	if err = s.readDue(ctx, tx, city, training); err != nil {
 		return s, err
 	}
 	return s, s.Validate()

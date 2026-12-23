@@ -24,6 +24,15 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 // A delivery may wake a queue. Only the due database head can commit.
 // target=0 is used by the scanner and synchronous catch-up.
 func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
+	advanced, err := s.processScopedHead(ctx, worldID, scope, target, 0, source)
+	var pair *pairedHead
+	if errors.As(err, &pair) {
+		return s.processMarchPrerequisite(ctx, worldID, pair.event, source)
+	}
+	return advanced, err
+}
+
+func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, target, expected int64, source string) (bool, error) {
 	if s.Ready != nil {
 		if err := s.Ready(ctx); err != nil {
 			return false, err
@@ -84,10 +93,23 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if e.Global || e.Status == 2 || (e.Retry.Valid && e.Retry.Time.After(now)) {
 		return false, ErrBlocked
 	}
+	if expected != 0 && expected != e.ID {
+		return false, ErrBacklog
+	}
+	if e.Type == 3 {
+		return false, &pairedHead{e}
+	}
+	if e.Type == 4 {
+		return false, ErrBlocked // Settlement is added in M09.
+	}
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		err = s.completeBuilding(ctx, tx, worldID, scope, w, e, nil, now)
+		if e.Type == 2 {
+			err = s.completeTraining(ctx, tx, worldID, scope, w, e, now)
+		} else {
+			err = s.completeBuilding(ctx, tx, worldID, scope, w, e, nil, now)
+		}
 	}
 	if err == nil && scope == 0 {
 		err = watermark(ctx, tx, worldID, e.Due)
@@ -106,6 +128,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	if err = s.commitCity(ctx, tx, now, w, worldID, scope); err != nil {
 		return false, err
 	}
+	s.count("event_committed")
 	if s.Observer != nil {
 		s.Observer.Duration("event_tx", time.Since(started))
 		s.Observer.Duration("completion_"+source, now.Sub(e.Due))

@@ -1,10 +1,122 @@
 # 本轮实测记录
 
-<a id="training-a-validation"></a>
+<a id="march-b-package"></a>
+
+## 2026-12-23 · v13 启动手册与提交前复验
+
+- [源码手册](STARTUP_AND_UPGRADE.md)与[包内清单](../deploy/START.md)对照 settings.SchemaVersion、迁移 1～13、启动检查和就绪探针。执行启动前素材检查，本机 3 个独立脚本、25 张 cc0 PNG 及 web/play 的 4 个文件均在。
+- 清除本次测试进程继承的 SLG_* 变量后执行 `go test -count=1 -json ./...`，含子测试 235 通过、0 失败、190 跳过。改动的 Go 文件 gofmt 无输出，go vet 和 go build 均通过。离线日志位于 `.local/march-b-20261223/precommit-offline.jsonl`。
+- node --check 覆盖 online.js、training.js 和 check-training.js。直接调用浏览器脚本时默认模块路径未找到 Playwright，按[训练 D 交接](handoffs/2026-12-23-training-d.md)指定 NODE_PATH 后已确认依赖可解析。该脚本依赖隔离服务与测试玩家，本次未重跑浏览器场景。
+- 按手册生成并解压 Windows amd64 包 `2026.12.23-march-b`，核对 slg.exe -version、清单内全部 6 个文件的 SHA-256，以及 START.md 与源码一致。本次本地 ZIP 的 SHA-256 为 `4AA090F34D8891A90BEAE23861CF549713E62BB6752320CC5CEDA2209E6DF1AC`。构建物保留在 .local/releases 下，不纳入 Git。
+- 未运行迁移、启动服务或压测。真实 MySQL 结果见[行军 B 验证](#march-b-validation)，两次统计分开记录。
+
+<a id="march-b-validation"></a>
+
+## 2026-12-23 · 行军 B 阶段
+
+在独立 MySQL 8.4.7 的 23486 端口验收，UUID `188a744d-fe9e-11f1-a412-0464fa1e8a98`，数据与日志在 `.local/march-b-20261223/`。Go 1.25.12，main HEAD `683ff765a64a7a11750eb986916012abc9901a82` 加本地修改。
+
+**M04 已通过。** `TestMySQLMarchMigration`、`TestMySQLMarchPublication` 均通过，见 `m04-final.jsonl`。空库和带金币已付款收据、在建单、在训批次的模拟 v12 成功升级至 v13。分别验证部分 ALTER 已提交及全部 ALTER 已提交但尚未记录版本的恢复，错误结构和孤立行军兵力拒绝迁移。新发布规则写入 20 级墙、10 级山洞，实际 27 张业务表另有 1 张迁移记录表。
+
+**M05 已通过。** `TestMySQLMarchQueue` 和 `TestMySQLMarchFutureHeadPayment` 在独立 MySQL 通过，日志 `m05.jsonl`。双方共用一个事件 ID，跨三城的依赖先完成真实建筑；同秒训练和返程优先级用夹具核对。退避、终止和全局屏障均拦截，第三城可继续，城市投影与重建给出同一边界。未来来袭不阻止合法的金币提前完工。B 阶段到达与返回均保留为阻塞事件，实际结算归 M08～M09。
+
+**M06 已通过。** `TestMySQLMarchDeparture` 和 `TestMarchRequestBoundary` 共 8 个节点通过，见 `m06-verified.jsonl`。验证关闭、缺发布配置、无集结点、账号归属、世界和目标变化、在训不可派、重复字段和伪造时刻。成功出发只转移已完工驻军，来源城耗粮及训练预留保持，守城库存不变，两城同见事件边界。关系重建与状态行一致，异常在途数量会阻断重建。
+
+**M07 已通过。** `TestMySQLMarchRollback` 父项与 9 个注入场景通过，日志 `m07-rollback.jsonl`。请求、行军、兵力、驻军、事件、出发产出、两城状态行和最终回执各写点的失败均整笔回滚。真实双 API 专项 `TestMarchTwoAPIs` 通过，日志 `m07-nodes-diag.jsonl`。同号同参仅一笔、异参及跨类型冲突、不同号争一个位置仅一笔；互攻和同目标竞争均正确。仅丢弃独立 MySQL 的一次 COMMIT 回包，另一节点查到并重放相同回执。关停和完成状态用夹具复验重放。首次节点用例的夹具时钟早于模拟训练完工后的水位，已改成等待实际时间追上，再启动真实验证。
+
+**B 阶段收尾。** 最终整仓 `go test -count=1 -json ./...` 使用独立 MySQL，404 个父子测试节点通过、0 失败、65 跳过，退出 0。日志 `full-verified.jsonl`。跳过项涉及 Redis、Pulsar、Chrome、发布包、D6 入口和其他依赖专用环境的专项。首轮 `full.jsonl` 中旧约束计数断言仍为 41，v13 新增 4 条已启用 CHECK，修正为 45 后关系专项与最终整仓通过。改变队头 SELECT 结构后也复验了普通建造和完工的 SQL 统计归类。Go 格式、`go vet ./...`、`go build ./...`、d6fault 静态专项及文档链接检查通过。
+
+复核了 23486 的 UUID 和实际数据目录，所有随机测试库已回收，只剩四个系统库。随后正常关闭该实例，保留数据、配置与日志。B 阶段只验证功能正确性。M08 起再做实际战斗和返程，容量验证排上线前。
+
+<a id="march-a-validation"></a>
+
+## 2026-12-23 · 行军 A 阶段
+
+仓库 main，HEAD `683ff765a64a7a11750eb986916012abc9901a82`，含原有训练和行军文档修改。Go 1.25.12，纯规则样例使用仓库配置和固定 UTC 时点。日志在 `.local/march-a-20261223/`。
+
+**M01 已通过。** `TestMistMarchJourney`、`TestMistMarchEligibility` 共 28 个父子测试节点通过，0 失败、0 跳过。5 格 3000/2572 秒，岩盾卫邻格 600 秒，最大对角线 107764 秒。初次手写对角线预期漏掉向上取整，独立复算 107763.073… 秒后修正断言。以 `m01-verified.jsonl` 为准，初跑 `m01.jsonl` 保留。
+
+**M02 已通过。** `TestMistBattleEffects`、`TestMistBattleResult`、`TestMistBattleLoot` 和 `TestMistBattleLootCapacity` 共 22 个父子测试节点通过，0 失败、0 跳过。读取本地签入的 20 级墙和 10 级山洞数值。验证 3 对 2 有墙与无墙的胜负变化、等强、空城、城墙固定防御、整数上界、负重分配与满仓余数清除。日志 `m02.jsonl`。
+
+**M03 已通过。** `TestMistMarchFoodBudget`、`TestMistMarchFirstBattle`、`TestMistMarchAuditMismatch` 共 19 个父子测试节点通过，0 失败、0 跳过。使用现有 `MistEconomy.At` 和训练余粮规则测试固定时点及延迟处理，甲城供养人数为 6→6→5→5，返程归队 3 人，携带 72，实收 62，溢出 10。12:00 甲乙粮食分别为 5.166666、210.166666，粮食余数均为 2400，在线分段与延迟处理一致。多一兵、重复归队、少一微单位和军粮重复扣减均能检出。日志 `m03.jsonl`。
+
+**A 阶段收尾。** `go test -count=1 -json ./...` 退出 0，228 个父子测试节点通过、0 失败、183 跳过，其中 69 个为 M01～M03 的复验，专项日志不重复累计。整仓以不带 SLG 环境开关的进程运行，跳过 MySQL、Redis、Pulsar、浏览器、发布包和其他依赖环境的用例。日志 `full-final.jsonl`。六个新文件已格式化，`go vet ./...`、`go build ./...` 通过。
+
+专项复验可执行 `go test -count=1 ./services -run '^TestMist(March|Battle)'`。A 阶段只验收纯规则与算例。迁移、API、锁内复核、数据库事件和跨节点恢复归 B/C 阶段。压测留到上线前。
+
+<a id="training-d-validation"></a>
+
+## 2026-12-23 · 训练与驻军 D 阶段验收汇总
+
+T13～T16 为 4/4，训练累计 16/16，全部勾选在专项唯一清单。仓库 main，HEAD 683ff765a64a7a11750eb986916012abc9901a82，保留 B/C 阶段的本地修改及未跟踪文件。本轮独立 MySQL 8.4.7 为 23485，UUID 0c25692b-fe85-11f1-a110-0464fa1e8a98，数据目录 `.local/training-d-20261223/mysql-data/`。每个测试建并回收自己的临时库。Redis 使用测试工具的随机端口、随机凭据和 no-save 独立子进程，逐项自动停止；Pulsar 停机恢复沿用 C 阶段已验收证据，本轮未新启 Broker。
+
+整仓 `go test -json ./...` 为 **350 通过、0 失败、49 跳过**，进程退出 0，日志 `.local/training-d-20261223/full-final.jsonl`。按 JSON 中含 Test 的父项、子项计数，各专项和整仓复跑不重复累加。整仓启用独立真实 MySQL、Redis 子进程与真实 Chrome。`TestBrowserRecovery`、`TestGoldBrowser/e1～e4`、`TestTrainingBrowser/t13～t14` 均通过；训练缓存恢复、真实 API/Worker 开关及故障进程专项、首局对账也通过。功能正确性回归不作为容量或吞吐收益证据。
+
+49 个跳过节点涉及外部 Pulsar、专用 Redis 扫描/租约环境、D6 入口及故障协调 gate、保留兼容库、发布包和专用扫描/容量矩阵等。`TestTrainingBrokerRecovery` 本轮因未设置独立 Broker 停机 gate 跳过，真实消息通过证据仍在 C 阶段单独日志中，不能把它算成本轮实际运行。
+
+T13 最初专项为 `t13.log`。T14 最终专项为 `t14-verified.log`，旧失败日志保留；最终整仓还验证了从集结点使用快捷按钮切回兵营、从兵营切回驻军，截图 `garrison.png`。T15 为 `t15.jsonl`，1 父项、4 子项通过。T16 服务层 `t16.log` 与真实进程 `t16-process.log` 均通过，最终版本又在整仓复验。所有日志位于本轮独立目录。
+
+格式检查、两份 JavaScript 语法检查、`go vet ./...`、`go build ./...`、`go test -tags d6fault ./internal/fault -count=1`、文档链接及 16 项勾选核对均通过。结束时按 UUID 与实际数据目录验证 23485，仅余四个系统库，再正常关闭本轮 MySQL。数据、截图与日志保留。现有存档、预览库及服务未作为测试目标。
+
+数据库沿用 v12、28 张业务表。训练接单默认关闭，内部管理方法没有玩家路由或交付 CLI。正常付款仍指建筑金币流程，训练仅收四资源，无金币加速。金币 F1、方案 C 第 10 步及新玩法压测继续留到上线前，E1 保持截止。
+
+## 2026-12-23 · 训练 D 阶段 T16
+
+`TestMySQLTrainingIntakeRollout` 和 `TestTrainingRolloutNodes` 均通过。管理服务按世界维护锁开关，开放前核对两阵营首兵及 60 个训练倍率，缺配置拒绝开启，关闭无需完整军备配置。默认关闭但可读取选项及既有兵力。独立 API 实际关闭并重新启动，原请求仍返回原受理回执，新号被拒绝。独立 Worker 在关闭后照常将首批 3 人入驻、净粮降至 4，重新开启受理下一人，再关闭仍完成为 4 人、净粮 3。原单完工后可查、可重放且不重复扣费。日志 `t16.log`、`t16-process.log`。文档交付和整体回归结果见本阶段汇总。
+
+## 2026-12-23 · 训练 D 阶段 T15
+
+`TestMySQLTrainingFirstVillage` 在独立真实 MySQL 中 1 父项、4 子项通过。两个阵营分别对照在线与离线，四笔建设、开训、完工后一小时逐项核对。首批三人在开局后 02:54:20 入驻，一小时后四资源为 121866666/261866666/91866666/464450000 微单位，余数 2400/2400/2400/0。双方均继续完成农场，净粮升至 8/时。核对资源流水总和、库存、兵力、在训、订单、事件及建筑历史，训练无金币消费，差异为 0。日志 `t15.jsonl`。
+
+## 2026-12-23 · 训练 D 阶段 T14
+
+`TestTrainingBrowser/t14` 真实 Chrome 通过，覆盖空城、在训、前序建筑待结算、离线完成、同兵种第二批和建筑并行。点击兵营与集结点都显示对应面板，资源栏、在训预留、驻军与耗粮一致。修复前序事件使城市估算秒被截断时仍显示剩余时间的问题，待结算期间显示结算中，实际驻军只由服务端返回。无训练金币按钮或出征入口。日志 `t14-verified.log`，截图 `garrison.png`。
+
+## 2026-12-23 · 训练 D 阶段 T13
+
+`TestTrainingBrowser/t13` 用真实 Chrome、Playwright 和独立 MySQL 23485 通过。两个阵营从私有 options 接口读取兵种，各只显示一项。验证最大 4 人与铁矿限制、材料和余粮、取消不付款、人数小数拒绝、报价变化重新确认、双击一次下单。提交成功后丢失回包能查回执，未提交即断连时保留原号，刷新后明确重试沿用原参数，切换玩家不会提交他人订单。日志 `.local/training-d-20261223/t13.log`。
+
+<a id="training-c-validation"></a>
+
+## 2026-12-23 · 训练与驻军 C 阶段验收汇总
+
+C 阶段 T08～T12 共 5/5，训练专项累计 12/16。仓库 main HEAD 683ff765a64a7a11750eb986916012abc9901a82，加上 B 阶段收尾的原本地修改及本轮修改。独立 MySQL 8.4.7 使用 23484，UUID 03456b4a-fe71-11f1-a3cb-0464fa1e8a98。Pulsar 4.0.14 使用 26654/28084，独立内存元数据和存储目录。Redis 使用测试工具自行启动的随机端口、随机凭据和 no-save 子进程，逐项启动并回收。证据根目录为本机 `.local/training-c-20261223/`。
+
+逐项结果如下。早期测试环境配置错误、同秒样例资源不足和路由参数拦截的失败日志保留，最新通过日志分别列明。功能并发与进程故障仅用于验收正确性。
+
+首次整仓日志 `full.jsonl` 记录 332 通过、2 失败、51 跳过。失败来自缓存测试工厂提取后，SQL 统计开关晚于连接池创建，冷读计数误报为 0。已恢复设置顺序，`TestCityCacheHTTP` 与 `TestCityCacheRecovery` 复验通过，日志 `cache-regression.jsonl`。最终整仓 `full-final.jsonl` 为 **334 通过、0 失败、51 跳过**，按 Go JSON 含 Test 的父项与子项计数。此轮启用独立 MySQL 和 Redis 可执行文件。跳过项涉及 Pulsar 专项环境、真实浏览器、发布包、D6 入口、扫描矩阵及容量等。
+
+真实 Pulsar 停机重启 `TestTrainingBrokerRecovery` 在单独的 `t12-broker.jsonl` 中 1 通过、0 失败、0 跳过，整仓中该用例因未设置重启协调 gate 而跳过，两轮勿重复相加。原数值 T08、T09 和故障注入的早期及最终日志均保留。
+
+结束时复核 MySQL UUID 和数据目录，仅剩四个系统库，关闭本轮 MySQL 23484。按 broker.json 的 PID、Java 路径、独立元数据标识核对后停止本轮 Pulsar，保留配置、存储和日志目录。Redis 子进程由测试工具逐项停止。`go vet ./...`、`go build ./...`、`go test -tags d6fault ./internal/fault -count=1` 及格式、文档链接检查通过。
+
+## 2026-12-23 · 训练 C 阶段 T12
+
+`TestTrainingCacheRecovery` 在每次新建的独立 Redis 子进程通过。旧重建票在写入后失效，过期格式快照拒绝，到期缓存只显示待结算，完工后两节点一致。失效回包丢失及 Redis 断连时写事务回滚，原号恢复重试只受理一次。Redis 重启后核对新 run_id，凭子进程归属证明退休旧缓存并恢复 DB_ONLY。`TestTrainingBrokerRecovery` 对独立 Pulsar 26654 实际停机重启，断连时扫描发 3 人，恢复后重复旧消息不推动已到期新单，收到新唤醒后累计 4 人，5 次重复识别、6 次 ACK。日志 `t11-t12-final.jsonl`、`t12-broker.jsonl`。Broker 使用独立内存元数据和新目录，验证业务恢复与重新投递，历史持久消息恢复仍沿用 D6 专项边界。
+
+## 2026-12-23 · 训练 C 阶段 T11
+
+`TestTrainingDBSnapshots` 通过。独立 API A 下单后 B 立即读取同一在训单，独立 Worker 完工后两 API 交替读均为 3 人、净粮 4/时、预留归零，read_rev 只增加一次。比对城市行和权威关系重建，普通纯库城市读取 1 次 SELECT，公共地图无部队字段。进程测试发现并修复部署认证对训练查询参数的拦截，回执和预览仅允许各自指定字段。日志 `t10-t12.jsonl`。
+
+## 2026-12-23 · 训练 C 阶段 T10
+
+`TestMySQLTrainingFaultsAndBarriers` 与 `TestTrainingProcessCrashes` 通过。真实 MySQL 覆盖驻军、订单、事件、城市行四类故障回滚，退避、终止失败、追赶上限、全局屏障以及双扫描器和读取竞争。四个独立 Worker 进程分别在写驻军后、关单后、提交前、提交后被强制结束，重启和重复唤醒最终均为 3 人。日志 `t10-db.log`、`t10-t12.jsonl`。进程专项使用独立规则的每兵 1 秒测试配置，不更改游戏正式配置。
+
+## 2026-12-23 · 训练 C 阶段 T09
+
+`TestMySQLTrainingSameSecondQueues`、`TestMySQLTrainingUpgradeAndReservations` 通过，含三个子场景。验证建筑 10 → 训练 20 → 新指令同秒顺序，事件间重建服务后继续，市场与训练双向预留、兵营提前升级保留旧批次时长，新预览按新等级，训练单拒绝金币且不混入建筑历史。修复原金币入口只接受队头建筑的限制，未来训练队头允许支付本城在建建筑，已到期、全局、退避和终止失败屏障仍检查。`TestFinishLockedChecks`、`TestMySQLPaidCompletionGuards` 全部通过。日志 `t09-final.jsonl`，早期失败样例保留。
+
+## 2026-12-23 · 训练 C 阶段 T08
+
+`TestMySQLTrainingCompletion` 在独立 MySQL 23484 上通过，1 个父项与 4 个子项，失败及跳过 0。曜石、苍林各验证正点与晚一小时处理，生效秒等于原定到期秒，晚一小时粮 464450000 微单位，人口 11。真实发兵后回执重放、重复唤醒、同兵种第二批累加及旧唤醒不推进新单通过。城市状态和独立关系重建、详情读对照一致。日志 `.local/training-c-20261223/t08.log`。
 
 <a id="training-b-validation"></a>
 
-## 2026-12-22 · 训练与驻军 B 阶段
+## 2026-12-22～23 · 训练与驻军 B 阶段
+
+2026-12-23 从用户手动提交的 `683ff765a64a7a11750eb986916012abc9901a82` 收尾。上轮训练专项增补用例失败，`TestMySQLTrainingOrder` 在清空在训快照后收到资源不足。已把城市锁内权威训练单检查提前至资源限制之前，并以原用例验证拒绝第二笔训练。新增 HTTP 数量边界测试覆盖小数、字符串、越界整数、0、负数和超批次。
+
+本轮独立 MySQL 8.4.7 使用 23483，UUID `bf0e5135-fe6f-11f1-a3ca-0464fa1e8a98`，数据与日志位于 `.local/training-b-20261223/`。训练专项 57 通过、0 失败、0 跳过，含 Go 测试父项和子项。日志为 `training.jsonl`，不与下方逐项统计相加。旧 `.local/training-b-20261222/` 的失败与中断日志保留。整仓最终结果为 **284 通过、0 失败、62 跳过**，按 Go JSON 中含 Test 的父项及子项计数。`go test -count=1 -json ./...` 日志为 `full.jsonl`。跳过项涉及 Redis、Pulsar、真实浏览器、候选包、D6 入口及容量等环境专项。`go vet ./...`、`go build ./...`、格式检查和文档链接检查通过。最后核对实例 UUID、数据目录与仅剩四个系统库后关闭本轮 MySQL，日志和数据目录保留。
 
 - **T04 通过。** 独立 MySQL 8.4.7，端口 23482，实例 UUID `d96623ff-fde3-11f1-a2f1-0464fa1e8a98`。空库、模拟 v11 升级、DDL 单步中断续做、不完整结构拒绝、原金币付款回执和施工单保留均通过。新规则发布两首兵与 60 倍率，原发布规则不重写。重建可检出孤立兵种和缺事件。用例为 `TestCityStateEmpty`、`TestMySQLTrainingMigration`、`TestMySQLTrainingPublicationAndRelations`，3 通过。
 
@@ -13,6 +125,8 @@
 - **T06 通过。** `TestMySQLTrainingOrder` 与 `TestMySQLTrainingMaxBatchAndBuildingReserve` 通过。真实 MySQL 下单 1 与 20 人，非法数量和旧报价拒绝，同城两请求只受理一笔。受理时四项扣料、队头、在训快照与版本一起可见，驻军未增加、耗粮尚未起算。验证训练与建筑可并行，建筑目标会透支在训军粮时被拒绝，并按权威关系重建城市快照。
 
 - **T07 通过。** `TestMySQLTrainingRollbackAndReplay` 的 7 个故障点均验证事务回滚，库存、流水、城市快照、订单、事件和回执无半成品。既有建筑与金币类型占用同号时拒绝，训练同号异参拒绝。关停后重放及已完成订单形态的历史回执保持一致，实际完工留 C 阶段。`TestTrainingNodes` 使用独立 API 进程和真实 MySQL，验证首次提交成功后丢失 COMMIT 回包，另一节点用原号可查回执。双节点以新编号同时提交，以及双节点并发重放均只入一单、扣四项资源、写一条事件。
+
+<a id="training-a-validation"></a>
 
 ## 2026-12-22 · 训练与驻军 A 阶段
 

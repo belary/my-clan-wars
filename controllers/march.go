@@ -1,0 +1,133 @@
+package controllers
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+
+	"github.com/gin-gonic/gin"
+	"my-clan-wars/services"
+)
+
+const marchRoute = "/api/v1/worlds/:world/cities/:city/marches"
+
+func marchTarget(c *gin.Context) (services.MarchTarget, bool) {
+	target, ok := trainingTarget(c)
+	return services.MarchTarget(target), ok
+}
+
+func marchCoordinate(s string) (int, bool) {
+	n, err := strconv.Atoi(s)
+	return n, err == nil && strconv.Itoa(n) == s && n >= 0 && n < 128
+}
+
+func marchSelection(query url.Values) (services.MarchSelection, bool) {
+	if len(query) != 4 || len(query["x"]) != 1 || len(query["y"]) != 1 ||
+		len(query["troop_code"]) != 1 || len(query["quantity"]) != 1 {
+		return services.MarchSelection{}, false
+	}
+	x, okX := marchCoordinate(query.Get("x"))
+	y, okY := marchCoordinate(query.Get("y"))
+	quantity, okQ := decimal(query.Get("quantity"))
+	return services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}, okX && okY && okQ
+}
+
+func (ctl Controller) MarchPreview(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	query, queryErr := url.ParseQuery(c.Request.URL.RawQuery)
+	sel, ok := marchSelection(query)
+	if queryErr != nil || !ok {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	result, err := ctl.Game.MarchPreview(c.Request.Context(), t, sel)
+	respond(c, result, err)
+}
+
+// Every field is scalar. Reject duplicate keys as well as unknown fields.
+// Counts and IDs use decimal strings so a browser cannot round them.
+func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
+	var cmd services.MarchCommand
+	dec := json.NewDecoder(http.MaxBytesReader(c.Writer, c.Request.Body, 16*1024))
+	open, err := dec.Token()
+	if err != nil || open != json.Delim('{') {
+		return cmd, false
+	}
+	fields := make(map[string]bool, 7)
+	var target, quantity string
+	var x, y *int
+	for dec.More() {
+		key, err := dec.Token()
+		name, ok := key.(string)
+		if err != nil || !ok || fields[name] {
+			return cmd, false
+		}
+		fields[name] = true
+		var receiver any
+		switch name {
+		case "x":
+			receiver = &x
+		case "y":
+			receiver = &y
+		case "target_city_id":
+			receiver = &target
+		case "troop_code":
+			receiver = &cmd.Code
+		case "quantity":
+			receiver = &quantity
+		case "request_id":
+			receiver = &cmd.Request
+		case "quote_version":
+			receiver = &cmd.Version
+		default:
+			return cmd, false
+		}
+		if err := dec.Decode(receiver); err != nil {
+			return cmd, false
+		}
+	}
+	if close, err := dec.Token(); err != nil || close != json.Delim('}') || len(fields) != 7 || dec.Decode(new(any)) != io.EOF {
+		return cmd, false
+	}
+	if x == nil || y == nil {
+		return cmd, false
+	}
+	cmd.X, cmd.Y = *x, *y
+	var okTarget, okQuantity bool
+	cmd.Target, okTarget = decimal(target)
+	cmd.Quantity, okQuantity = decimal(quantity)
+	return cmd, okTarget && okQuantity
+}
+
+func (ctl Controller) March(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	cmd, ok := readMarchCommand(c)
+	if !ok || c.Request.URL.RawQuery != "" {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	result, err := ctl.Game.March(c.Request.Context(), t, cmd)
+	respond(c, result, err)
+}
+
+func (ctl Controller) MarchResult(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	query, err := url.ParseQuery(c.Request.URL.RawQuery)
+	if err != nil || len(query) != 1 || len(query["request_id"]) != 1 {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	result, err := ctl.Game.MarchResult(c.Request.Context(), t, query.Get("request_id"))
+	respond(c, result, err)
+}

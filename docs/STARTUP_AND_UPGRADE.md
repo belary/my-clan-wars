@@ -1,8 +1,32 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **12**。API、Worker、合并服务和金币管理命令均要求版本 12。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
+适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **13**。API、Worker、合并服务和金币管理命令均要求版本 13。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
 
-**训练 B 阶段验证环境。** v12 增加训练投影、回执及默认关闭的接单开关。当前只在独立测试实例使用该开关。已发布的 v11 规则升级后仍保留原配置，训练测试使用全新规则数据库。阶段 C 接通完工前，持续运行的世界保持接单关闭。迁移预检、中断恢复及验证证据见[数据库文档](DATABASE_SCHEMA.md#training-proposal)和[接手文档](handoffs/2026-12-22-training-garrison.md)。
+## 2026-12-23 · 启动前核对
+
+1. 进入包含 `go.mod` 的 backend 仓库。用 `git status -sb` 和 `git rev-parse HEAD` 记录本机版本。切换电脑后分别确认存档所在实例、库名和玩家编号。Git 只同步已提交文件。
+2. 只想检查已有服务时，使用[启动后验收](#启动后验收)的只读探测。快捷脚本会写库，默认的 13316 也可能已有存档。不要把 3308、预览库或历史测试端口当成空库。
+3. 试玩前核对以下文件。前三个脚本和 cc0 图片在本机单独保存，缺失时从已知可用的同版素材副本补齐。不要复制整个 .local 目录或覆盖本机数据库。API 和 Worker 独立运行无需试玩素材。
+
+```powershell
+foreach ($file in 'island.js','village.js','world.js') {
+    if (-not (Test-Path -LiteralPath ".local/field-draft/$file" -PathType Leaf)) { throw "缺少 $file" }
+}
+if (-not (Get-ChildItem .local/field-draft/cc0 -Filter *.png -File -ErrorAction Stop)) { throw '缺少 cc0 图片' }
+Get-Item web/play/island.html,web/play/online.js,web/play/gold.js,web/play/training.js -ErrorAction Stop
+```
+
+**行军 B 阶段。** v13 预检历史行军表和行军事件，支持已完成 ALTER 后重入。接单开关默认关闭，仅在独立 DB_ONLY 实例用夹具验收。战斗和返程归 C 阶段。请保持行军关闭，当前到达事件会阻塞双方队列，重启 Worker 无法结算。见[数据库 v13](DATABASE_SCHEMA.md#march-proposal)。
+
+**训练 A～D 阶段验证环境。** v12 增加训练投影、回执及默认关闭的接单开关。当前只在独立测试实例使用该开关。已发布的 v11 规则升级后仍保留原配置，训练测试使用全新规则数据库。训练自然完工、驻军耗粮、缓存与消息故障恢复已通过隔离验证，兵营和集结点页面、在线及离线首局、实际 API 重启后的关停完工与重放已在 D 阶段验收。迁移预检、中断恢复及验证证据见[数据库文档](DATABASE_SCHEMA.md#training-proposal)和[接手文档](handoffs/2026-12-23-training-d.md)。
+
+### 训练接单与回退
+
+训练开关为 `game_world.training_enabled`，新世界默认 0。`GameService.SetTrainingIntake(ctx, worldID, enabled)` 是受信任的内部管理服务，目前没有玩家 HTTP 路由、环境变量开关或交付 CLI。不要把方法名当成可运行命令，也不要通过手改规则、兵力或订单来开放。后续若需要实际开放另行安排管理入口和权限，本轮只在独立测试中调用。
+
+开放前核对目标实例与世界、迁移已到 13、规则发布状态、两阵营首兵和 60 个倍率，再由管理服务切换。它独占世界维护锁，下单共享同一锁，以数据库取得锁的先后划分是否接新单。options 直接读权威开关，不依赖城市缓存；即使页面尚未刷新，锁内也会拒绝关闭后的新号。
+
+关闭只禁止新训练，不取消旧单。保持 Worker 或现有扫描能力运行，检查旧单事件、驻军及粮速，对原编号查询并重放应返回原收据。城市缓存仍按已验证的一致性协议运行。确认正常后才可评估重开；不能用旧程序、清空驻军或删除事件做回退。独立进程演练与复验命令见[本轮交接](handoffs/2026-12-23-training-d.md)。
 
 | 现在要做什么 | 从哪里开始 |
 |---|---|
@@ -35,7 +59,7 @@
 准备 Go 1.25 或兼容工具链、PowerShell 和本地 MySQL 8.4。首次构建需要下载缺少的 Go 依赖。默认 HTTP 端口为 8081。
 
 ```powershell
-Set-Location D:\projects\my-clan-wars\backend
+Set-Location D:\projects\github\my-clan-wars\backend
 go version
 Get-NetTCPConnection -State Listen -LocalPort 8081,3308,13316 -ErrorAction SilentlyContinue |
     Select-Object LocalAddress,LocalPort,OwningProcess
@@ -170,7 +194,7 @@ go test ./internal/baseline -run '^TestDeploymentIdentity$' -count=1 -v
 
 ### 手工配置测试 API
 
-仅用于已经准备好版本 11 和测试玩家的隔离库。两个进程用相同的测试库和名单，分别指定不同端口。将以下内容写入 `.local/d1.yaml`。部署模式只允许明确的回环或私网 IP，本轮仅在回环验证。HTTP 服务本身没有启用 TLS。
+仅用于已经准备好版本 13 和测试玩家的隔离库。两个进程用相同的测试库和名单，分别指定不同端口。将以下内容写入 `.local/d1.yaml`。部署模式只允许明确的回环或私网 IP，本轮仅在回环验证。HTTP 服务本身没有启用 TLS。
 
 ```yaml
 auth_mode: deployment
@@ -210,7 +234,7 @@ go run . -config .local/d1.yaml -action api
 在 Windows amd64、PowerShell 和 Go 环境中执行[打包脚本](../scripts/package.ps1)。版本号由构建者指定，最长 64 位，首位为字母或数字，后续可含点、横线和下划线。每次打包创建独立的 `.local/releases/<随机目录>/`，输出 ZIP 路径和 SHA-256。复制到其他机器时一并传递校验值，秘密通过目标环境提供。
 
 ```powershell
-$build = .\scripts\package.ps1 -Version '2026.12.17-d2'
+$build = .\scripts\package.ps1 -Version '2026.12.23-march-b'
 $build | Format-List
 $dir = Join-Path (Split-Path -Parent $build.Archive) 'verify'
 Expand-Archive -LiteralPath $build.Archive -DestinationPath $dir
@@ -221,7 +245,7 @@ Expand-Archive -LiteralPath $build.Archive -DestinationPath $dir
 
 | 配置 | 运行行为 |
 |---|---|
-| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–11。成功退出后才能启动服务 |
+| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–13。成功退出后才能启动服务 |
 | [api.yaml](../deploy/api.yaml) | 只提供内部 HTTP，默认 127.0.0.1:18081。[Nginx 样例](../deploy/nginx.conf) 在 127.0.0.1:18443 终止 TLS |
 | [worker.yaml](../deploy/worker.yaml) | 独立进程处理到期事件，不提供 HTTP。Redis 与扫描协调均关闭，未提供 Broker 时用 MySQL 扫描 |
 
@@ -268,7 +292,7 @@ go test ./internal/baseline -run '^TestDatabaseSaturation$' -count=1 -v
 | 路径 | 含义 |
 |---|---|
 | GET /livez | 进程能响应即为 200，不访问数据库 |
-| GET /readyz | 未退出、数据库可用、服务器两种只读标记均关闭、版本记录数量和最大版本均为 11，时钟检查通过。否则 503 |
+| GET /readyz | 未退出、数据库可用、服务器两种只读标记均关闭、版本记录数量和最大版本均为 13，时钟检查通过。否则 503 |
 | GET /status | 返回 ready、degraded、unready 或 draining。启用 Broker 且会话未建立或 TCP 不可达，但扫描可用时为 degraded，仍返回 200 |
 | GET /healthCheck | API 保留旧数据库连接探活。此项无法替代 /readyz，Worker 监控端不提供旧探活 |
 | POST /internal/drain | 仅回环且正确提供 SLG_CONTROL_TOKEN 才触发与系统停止信号相同的流程，成功为 202，其余为 404 |
@@ -279,7 +303,7 @@ go test ./internal/baseline -run '^TestDatabaseSaturation$' -count=1 -v
 
 在启动前注入至少 24 字节的随机控制令牌，再在回环终端执行[包内退出步骤](../deploy/START.md)。令牌不写入 YAML。信号与控制入口均可用于优雅退出。进程管理器应在 10 秒外预留清理时间，Worker 的监控关闭另预留 1 秒。Broker 建连阶段受客户端已有的 3 秒连接、6 秒操作期限限制。强杀后，事务由 MySQL 回滚或保留已提交结果，未确认消息由 Broker 重投，投递租约及扫描负责接管。
 
-按 D2 步骤构建并解压 D4 包，设置 SLG_TEST_RELEASE_DIR、SLG_TEST_NGINX、SLG_TEST_DSN 和本机 Broker 后可运行以下测试。所有写入都在随机测试库，不修改服务器全局只读设置。
+按 D2 步骤构建并解压当前版本包，设置 SLG_TEST_RELEASE_DIR、SLG_TEST_NGINX、SLG_TEST_DSN 和本机 Broker 后可运行以下测试。所有写入都在随机测试库，不修改服务器全局只读设置。
 
 ```powershell
 go test ./internal/health ./config -count=1
@@ -295,7 +319,7 @@ API、Worker 和合并服务默认启用。无需迁移。先确保系统与 MyS
 
 检查内部 /status 的 node_vs_db 和启用消息时的 broker_vs_db。offset_ms 为相对 MySQL 的有符号偏差，正数表示快，uncertainty_ms 为误差预算。以未取整值判断，绝对偏差加预算超过 2 秒时为 skew。节点采样往返超过 500 ms、检测到回拨或数据库探测失败时拒绝准入。数据库使用下次合格探测恢复。Broker 每 5 秒取样，缺失 Date 或 15 秒无新样本时显示 unknown，未确认超限时降级并保留扫描。broker_clock_blocked 为真时必须等到合格样本才能恢复该进程。
 
-遇到 503 先摘流并核对时钟、数据库延迟和管理端 Date。恢复后确认 ready、队头进度和库存。命令遇到 clock_unavailable 或 clock_regression 时保留原请求号，等待校时或水位追平后再试。切勿回写 settled_at。需要回退时先排空，校时后换回 D4 包。详见[设计及验证范围](plans/2026-12-19-d5.md)。
+遇到 503 先摘流并核对时钟、数据库延迟和管理端 Date。恢复后确认 ready、队头进度和库存。命令遇到 clock_unavailable 或 clock_regression 时保留原请求号，等待校时或水位追平后再试。切勿回写 settled_at。需要回退时先排空，校时后换回已验证可处理当前库结构和事件的版本。详见[设计及验证范围](plans/2026-12-19-d5.md)。
 
 ## D6.1 本机准备与复验
 
@@ -446,7 +470,7 @@ Remove-Item Env:SLG_PULSAR_URL,Env:SLG_PULSAR_TOPIC,Env:SLG_PULSAR_SUBSCRIPTION,
 
 ## 升级已有数据库
 
-**升级顺序为停写、备份、迁移、核对、恢复服务。** 首次建城事务已接入金币策略和钱包。已有库即使显示版本 11，也应使用目标代码的迁移命令核对历史文件校验值。不要用初始化命令替代升级。
+**升级顺序为停写、备份、迁移、核对、恢复服务。** 首次建城事务已接入金币策略和钱包。已有库即使显示版本 13，也应使用目标代码的迁移命令核对历史文件校验值。不要用初始化命令替代升级。
 
 第 5 版更新 24 张表的字段注释，第 6 版新增空的世界金币策略表，第 7 版新增钱包、流水和补发进度。第 8 版调整订单表的完工凭证和时间约束。包含 CHECK 或生成列的表可能发生重建和短时元数据锁等待，仍按停写备份流程操作。字段含义见[数据库表与字段说明](DATABASE_SCHEMA.md)。
 
@@ -512,12 +536,16 @@ if ($LASTEXITCODE -ne 0) { throw '迁移未成功，保持停服并核查错误'
 | [9](../migrations/000009_city_state.up.sql) | 扩展 city_mist_stock，预留派生列。全程停写，禁止启动业务进程 |
 | [10](../migrations/000010_city_state_ready.up.sql) | 迁移程序分批按业务明细回填并验证，再收紧约束。完整备份后先在隔离副本验证，禁止只执行 SQL 文件跳过 Go 回填 |
 | [11](../migrations/000011_city_cache.up.sql) | 新增世界缓存模式和绑定字段。所有世界默认 DB_ONLY，仅在[方案 C 的独立测试环境](plans/2026-12-21-redis-city-consistency-c.md#checks)验证按需重建 |
+| [12](../migrations/000012_mist_training.up.sql) | 增加训练、驻军投影和训练接单开关。首次执行前要求 city_troop、训练订单（queue_type=2）和训练事件（event_type=2）为空 |
+| [13](../migrations/000013_mist_march.up.sql) | 扩展行军、双城事件及在途投影，保留已有训练和驻军。首次执行前要求 army_march、march_troop、battle_report 为空，且无 subject_type=2 或 event_type 为 3、4 的事件 |
+
+**版本 12～13 中断**　预检发现历史数据时保持停写，核对实例和记录来源，禁止删行绕过检查。若中断发生在 ALTER 完成后，保留错误与表定义，在升级副本用同版迁移命令复验。程序核对已完成步骤，结构不匹配时停止。禁止手工登记版本。迁移不会重发已有规则，旧规则库即使升至 v13 也可能缺少训练或战斗配置。需要演练时使用独立新库。
 
 **版本 9～10 中断**　保持停写。若仅 v9 登记且最终 ALTER 未执行，先核对字段、订单、事件、流水和异常行，解决根因后重跑同版迁移。已回填行会重新核对。若结构已变化但对应版本未登记，保留现场，在独立库从升级前备份重新验证，禁止跳过或手改版本号。
 
 ### 4. 核对迁移结果并恢复服务
 
-仍保持停服。重新执行第 1 步查询，确认版本记录连续为 1 至 11，订单和事件各状态数量与升级前相符。再执行以下只读检查。两项异常计数都应为 0。
+仍保持停服。重新执行第 1 步查询，确认版本记录连续为 1 至 13，订单和事件各状态数量与升级前相符。再执行以下只读检查。两项异常计数都应为 0。
 
 ```sql
 SELECT COUNT(*) AS invalid_mist_build_events
@@ -535,6 +563,13 @@ JOIN cfg_ruleset r ON r.id = w.ruleset_id
 WHERE r.code = 'dev-economy-v1' AND e.city_id <> 0;
 ```
 
+再核对目标世界。新世界预期为 DB_ONLY、0、0。已有世界需与升级前配置比较，训练可保留原开关。发现行军已开启或已有在途事件时暂停启动并核对来源，勿手改开关、事件或兵力。
+
+```sql
+SELECT id, name, cache_mode, training_enabled, march_enabled FROM game_world ORDER BY id;
+SELECT COUNT(*) AS march_events FROM world_event WHERE subject_type=2 OR event_type IN (3,4);
+```
+
 分开运行时先启动一台新 Worker，确认积压开始消化，再启动 API 和其余 Worker。合并模式直接用原玩家编号启动 `serve`。已有世界无需再次执行 `init` 或 `init-mist`。
 
 ## 启动后验收
@@ -543,9 +578,11 @@ WHERE r.code = 'dev-economy-v1' AND e.city_id <> 0;
 
 ```powershell
 Invoke-RestMethod -Uri 'http://127.0.0.1:8081/healthCheck'
+Invoke-RestMethod -Uri 'http://127.0.0.1:8081/readyz'
 ```
 
-- [ ] HTTP 返回 200，`data` 为 `ok`。这个接口只检查 API 能否连通 MySQL，不能证明 Worker 或 Pulsar 正常。
+- [ ] `/readyz` 返回 200。若为 503，核对版本、只读标志、时钟和退出状态。
+- [ ] `/healthCheck` 返回 200，`data` 为 `ok`。这个接口只检查 API 能否连通 MySQL，不能证明 Worker 或 Pulsar 正常。
 - [ ] 从原世界及村庄链接进入，核对玩家、资源、建筑和在建订单。没有新建村庄或重复发放开局资源。
 - [ ] 核对一笔已有到期订单。若没有待办订单，可在独立试玩库升一次 2 号农场。关闭页面，等到原定完工时间后再打开，确认扣费一次、升级一次，产率已更新。
 - [ ] `game_order.completed_at` 等于 `finish_at`，事件的 `processed_at` 可以晚于 `due_at`。停机期间到期的订单仍按原定秒切换产率。
@@ -621,11 +658,11 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8081/api/v1/worlds/$worldId/gold" -Head
 | 8081 被占用 | 查看端口所属 PID，确认是否已有试玩服务。复用原窗口或正常停止旧服务，不要直接结束未知进程 |
 | 数据库连接失败或找不到原村庄 | 确认端口、库名和玩家编号。快捷脚本按参数选库，并自行生成令牌，不沿用终端已有的 DSN 和令牌 |
 | HTTP 401 或页面要求重新登录 | 输入当前服务的开发令牌。手动启动时核对 `-player-id`，切勿用世界或城市编号代替 |
-| `game services require migration 11` | 核对目标库与 `schema_migration` 是否可读，再按升级流程执行迁移 |
+| `game services require migration 13` | 核对目标库与 `schema_migration` 是否可读，再按升级流程执行迁移 |
 | `migration lock unavailable` | 排查并行迁移进程，等待其结束，重新核对版本记录 |
 | `checksum mismatch` | 核对原提交下迁移文件及换行符。恢复与数据库记录对应的文件，保留历史校验值 |
 | `unversioned/nonempty`、重复列、重复索引或部分 DDL 失败 | 保持停服，比较版本记录、实际表结构、索引与失败语句。先在备份副本确认修复路径，避免直接重跑或删除原表 |
 | 到期后仍在施工 | 检查是否只启动了 API、是否关闭了合并模式的 Worker、是否有积压。检查 `retry_after` 和 `last_error`，终止失败按[受控恢复](CITY_DELIVERY.md#终止失败的受控恢复)处理，禁止删除队头 |
-| 令牌有效但页面素材缺失 | 从仓库根目录启动，确认 `.local/field-draft/` 内页面、脚本与 PNG 完整 |
+| 令牌有效但页面素材缺失 | 从仓库根目录启动，按启动前检查核对 web/play 页面、脚本和本机素材 |
 
 **需要回退时**，停止新版本全部写入，保留故障现场。仓库只提供向上迁移。若结构已经变化，将升级前备份恢复到独立库，使用与备份匹配的旧代码和独立的消息环境核验。若升级后已有新订单，先逐笔核对新增写入再决定切换，直接覆盖会丢失这些订单。

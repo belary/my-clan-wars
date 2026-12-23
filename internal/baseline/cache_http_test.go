@@ -31,7 +31,12 @@ type cacheTrial struct {
 func newTrial(t *testing.T, n int) *cacheTrial {
 	t.Helper()
 	t.Setenv("SLG_SQL_STATS", "1")
-	d := newDataset(t, n, time.Now().UTC().Add(-10*time.Minute).Truncate(time.Second))
+	return bindTrial(t, newDataset(t, n, time.Now().UTC().Add(-10*time.Minute).Truncate(time.Second)))
+}
+
+func bindTrial(t *testing.T, d *dataset) *cacheTrial {
+	t.Helper()
+	t.Setenv("SLG_SQL_STATS", "1")
 	r := testredis.Start(t)
 	a, row := testCredential(d.cities[0].player, time.Now().Add(time.Hour))
 	other, row2 := testCredential(d.cities[1].player, time.Now().Add(time.Hour))

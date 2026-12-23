@@ -113,7 +113,7 @@ func trainingConfigs(ctx context.Context, tx *sql.Tx, s citystate.State) ([]trai
 
 func loadTrainingWorld(ctx context.Context, tx *sql.Tx, t TrainingTarget) (w world, enabled bool, err error) {
 	err = tx.QueryRowContext(ctx, `SELECT w.ruleset_id,r.code,w.status,w.speed_multiplier,w.start_at,w.end_at,
- (w.training_enabled=1 AND w.cache_mode='DB_ONLY')
+ (w.training_enabled=1)
  FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id AND r.status=1 WHERE w.id=?`, t.World).
 		Scan(&w.Ruleset, &w.Code, &w.Status, &w.Speed, &w.Start, &w.End, &enabled)
 	return

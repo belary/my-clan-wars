@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"my-clan-wars/services"
@@ -28,6 +29,22 @@ func TestTrainingPreviewBoundary(t *testing.T) {
 		router.ServeHTTP(w, req)
 		if w.Code != tc.status {
 			t.Fatalf("%+v: %d %s", tc, w.Code, w.Body)
+		}
+	}
+}
+
+func TestTrainingOrderBoundary(t *testing.T) {
+	router := InitController(&services.GameService{}, "good", 1)
+	const path = "/api/v1/worlds/1/cities/1/training"
+	for _, quantity := range []string{"0", "-1", "21", "1.5", "9223372036854775808", "\"1\"", "null"} {
+		body := `{"request_id":"training","troop_code":"obs_shield","quantity":` + quantity + `,"quote_version":"version"}`
+		req := httptest.NewRequest("POST", path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer good")
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != 400 {
+			t.Fatalf("quantity %s: %d %s", quantity, w.Code, w.Body)
 		}
 	}
 }
