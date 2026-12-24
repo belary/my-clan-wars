@@ -65,7 +65,7 @@ type marchPlan struct {
 	tile     int64
 }
 
-// Stage B accepts fixture traffic in pure database mode. The switch is
+// The switch is
 // closed on creation and there is no administrative opening route yet.
 func loadMarchWorld(ctx context.Context, tx *sql.Tx, t MarchTarget) (world, error) {
 	var w world
@@ -84,7 +84,7 @@ func loadMarchWorld(ctx context.Context, tx *sql.Tx, t MarchTarget) (world, erro
 	if err != nil {
 		return w, err
 	}
-	if !enabled || w.Code != MistRuleset || formula != mistBattleVersion || mode != "DB_ONLY" || !effects {
+	if !enabled || w.Code != MistRuleset || formula != mistBattleVersion || (mode != "DB_ONLY" && mode != "GUARDED") || !effects {
 		return w, ErrMarchDisabled
 	}
 	return w, nil

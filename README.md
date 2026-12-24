@@ -4,7 +4,7 @@
 
 **当前进度** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
-[最新交接 · 出征、行军、战斗与返程](docs/handoffs/2026-12-23-march-combat.md) · [2026-12-23 方案与验收清单](docs/plans/2026-12-23-march-combat.md)。A、B 阶段 M01～M07 已通过，实施 7/16，行军接单默认关闭。
+[最新交接 · 出征、行军、战斗与返程](docs/handoffs/2026-12-23-march-combat.md) · [2026-12-23 方案与验收清单](docs/plans/2026-12-23-march-combat.md)。A、B、C 阶段已通过，实施 12/16，行军接单默认关闭。下一步见[D 阶段详细实施计划](docs/plans/2026-12-24-march-d.md)，从地图出征、私人战报到双人首战和关停演练。
 
 [训练与驻军 D 阶段](docs/handoffs/2026-12-23-training-d.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A～D 阶段（16/16）。兵营训练、集结点驻军、双阵营首局对账与关闭接单演练通过，训练发兵、持续军粮、跨节点及缓存和消息恢复已有隔离证据。接单默认关闭。
 
@@ -22,7 +22,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 当前可试玩 [四资源经营与建造](docs/MIST_ECONOMY.md)。在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
 
-两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、军事、联盟和正式登录暂未开放。
+两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练已完成隔离试玩，行军已验证服务端结算，两者接单默认关闭。联盟和正式登录暂未开放。
 
 在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.23-march-b` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–13，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 

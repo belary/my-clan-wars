@@ -27,7 +27,7 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 	advanced, err := s.processScopedHead(ctx, worldID, scope, target, 0, source)
 	var pair *pairedHead
 	if errors.As(err, &pair) {
-		return s.processMarchPrerequisite(ctx, worldID, pair.event, source)
+		return s.processMarchPrerequisite(ctx, worldID, pair.event, target, source)
 	}
 	return advanced, err
 }
@@ -99,13 +99,12 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	if e.Type == 3 {
 		return false, &pairedHead{e}
 	}
-	if e.Type == 4 {
-		return false, ErrBlocked // Settlement is added in M09.
-	}
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		if e.Type == 2 {
+		if e.Type == 4 {
+			err = s.completeMarchReturn(ctx, tx, worldID, scope, w, e, now)
+		} else if e.Type == 2 {
 			err = s.completeTraining(ctx, tx, worldID, scope, w, e, now)
 		} else {
 			err = s.completeBuilding(ctx, tx, worldID, scope, w, e, nil, now)
@@ -230,7 +229,24 @@ func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, f
 		return err
 	}
 	defer tx.Rollback()
-	w, err := lockScope(ctx, tx, worldID, scope)
+	var w world
+	if failed.Type == 3 {
+		w, _, _, err = lockMistPair(ctx, tx, worldID, failed.City, failed.Peer)
+		if err == nil {
+			peer, peerErr := head(ctx, tx, worldID, failed.Peer, w.Code)
+			if errors.Is(peerErr, sql.ErrNoRows) {
+				return nil
+			}
+			if peerErr != nil {
+				return peerErr
+			}
+			if peer.ID != failed.ID || peer.Status != 0 || peer.Retries != failed.Retries {
+				return nil
+			}
+		}
+	} else {
+		w, err = lockScope(ctx, tx, worldID, scope)
+	}
 	if err != nil {
 		return err
 	}

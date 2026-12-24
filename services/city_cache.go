@@ -25,7 +25,18 @@ func (s *GameService) invalidateCity(ctx context.Context, g citycache.Guard, wor
 }
 
 func (s *GameService) commitCity(ctx context.Context, tx *sql.Tx, start time.Time, w world, worldID, city int64) error {
-	if city != 0 {
+	return s.commitCities(ctx, tx, start, w, worldID, city)
+}
+
+// Invalidate every changed city before the one SQL commit. Never publish
+// a partially committed pair when one cache operation fails.
+func (s *GameService) commitCities(ctx context.Context, tx *sql.Tx, start time.Time, w world, worldID int64, cities ...int64) error {
+	seen := map[int64]bool{}
+	for _, city := range cities {
+		if city == 0 || seen[city] {
+			continue
+		}
+		seen[city] = true
 		if w.Guard.Mode == "GUARDED" {
 			s.count("city_before_invalidate")
 		}
@@ -66,7 +77,7 @@ func (s *GameService) CachedCity(ctx context.Context, player, city int64, at tim
 	}
 	var v snapshot
 	b := s.CityCache.Binding()
-	if json.Unmarshal(body, &v) != nil || v.Format != 2 || v.City != city || v.Base.Player != player || v.Base.World != b.World ||
+	if json.Unmarshal(body, &v) != nil || v.Format != 3 || v.City != city || v.Base.Player != player || v.Base.World != b.World ||
 		v.Base.Revision != rev || citycache.Revision(v.Base.Rule, v.Base.Published) != b.Rule || v.Base.Validate() != nil {
 		return models.City{}, false, false
 	}
@@ -143,7 +154,7 @@ func (s *GameService) lockSnapshot(ctx context.Context, world, player, city int6
 	if b.Rule != citycache.Revision(row.Rule, row.Published) {
 		return v, ref, ErrCacheGuard
 	}
-	v.Format = 2
+	v.Format = 3
 	v.City, v.Base, v.Carry = city, row.State, row.Economy.Carry
 	return v, ref, nil
 }

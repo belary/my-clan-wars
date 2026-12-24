@@ -2,7 +2,7 @@
 
 本字典对应迁移 1～13。实际共有 27 张业务表，另有 `schema_migration`，合计 28 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。程序版本门槛为 v13。[行军 v13 差异](#march-proposal)在文末。结构与出征已在独立实例验收。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。程序版本门槛为 v13。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。私有列表与战报查询见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -34,8 +34,8 @@
 |---|---|---|
 | [alliance](#alliance) | 联盟 | 预留，业务未开放 |
 | [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
-| [army_march](#army_march) | 行军 | 预留，业务未开放 |
-| [battle_report](#battle_report) | 战报 | 预留，业务未开放 |
+| [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
+| [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，玩家查询待 M14 |
 | [cfg_building](#cfg_building) | 建筑类型 | 当前使用 |
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
@@ -53,7 +53,7 @@
 | [gold_ledger](#gold_ledger) | 金币收支流水 | 世界策略控制发放与消费 |
 | [gold_wallet](#gold_wallet) | 领主金币余额 | 当前使用 |
 | [map_tile](#map_tile) | 世界地块 | 当前使用 |
-| [march_troop](#march_troop) | 行军兵力 | 预留，业务未开放 |
+| [march_troop](#march_troop) | 行军兵力 | [v13](#march-proposal) 初始兵数与在途存活数 |
 | [player](#player) | 玩家账号 | 当前使用 |
 | [resource_ledger](#resource_ledger) | 资源流水 | 当前使用 |
 | [schema_migration](#schema_migration) | 数据库迁移 | 当前使用 |
@@ -90,7 +90,7 @@
 
 ## army_march
 
-行军。当前仅有预留结构。
+行军。以下为基础字段，现行约束及增量列见[行军 v13](#march-proposal)。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -105,7 +105,7 @@
 | `departure_at` | `datetime` | 否 | — | 逻辑出发时间，UTC整秒 |
 | `arrival_at` | `datetime` | 否 | — | 逻辑到达时间，UTC整秒 |
 | `return_at` | `datetime` | 是 | — | 逻辑返程到达时间，UTC整秒 |
-| `completed_at` | `datetime` | 是 | — | 行军逻辑完成时间，UTC整秒，军事玩法预留 |
+| `completed_at` | `datetime` | 是 | — | 行军逻辑完成时间，UTC整秒 |
 | `loot_wood` | `bigint unsigned` | 否 | `0` | 行军途中木材战利品，微单位，返程入库前保存在此 |
 | `loot_stone` | `bigint unsigned` | 否 | `0` | 行军途中石料战利品，微单位，返程入库前保存在此 |
 | `loot_iron` | `bigint unsigned` | 否 | `0` | 行军途中铁矿战利品，微单位，返程入库前保存在此 |
@@ -115,7 +115,7 @@
 
 ## battle_report
 
-战报。当前仅有预留结构。
+战报。以下为基础字段，现行约束及增量列见[行军 v13](#march-proposal)。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -129,10 +129,10 @@
 | `defender_city_id` | `bigint unsigned` | 否 | — | 防守城市编号 |
 | `report_type` | `tinyint unsigned` | 否 | — | 1攻击 2掠夺 3侦察 |
 | `result` | `tinyint unsigned` | 否 | — | 1进攻方胜 2防守方胜 3平局 4侦察成功 5侦察失败 |
-| `attacker_snapshot` | `json` | 否 | — | 进攻方结算时快照 JSON，军事玩法预留 |
-| `defender_snapshot` | `json` | 否 | — | 防守方结算时快照 JSON，军事玩法预留 |
-| `casualties` | `json` | 否 | — | 双方战损快照 JSON，军事玩法预留 |
-| `loot` | `json` | 否 | — | 战利品快照 JSON，军事玩法预留 |
+| `attacker_snapshot` | `json` | 否 | — | 进攻方结算时快照 JSON |
+| `defender_snapshot` | `json` | 否 | — | 防守方结算时快照 JSON |
+| `casualties` | `json` | 否 | — | 双方战损快照 JSON |
+| `loot` | `json` | 否 | — | 战利品快照 JSON |
 | `combat_log` | `json` | 否 | — | 确定性战斗回放数据，不存视频 |
 | `random_seed` | `bigint unsigned` | 否 | — | 若算法含随机，则按此种子复现 |
 | `battle_at` | `datetime` | 否 | — | 逻辑到达时间 |
@@ -204,9 +204,9 @@
 | `code` | `varchar(32)` | 否 | — | 类型代码，在所属规则集中唯一 |
 | `name` | `varchar(64)` | 否 | — | 兵种配置名称 |
 | `unit_class` | `tinyint unsigned` | 否 | — | 1步兵 2远程 3骑兵 4法师 5攻城 6拓荒 |
-| `attack` | `int unsigned` | 否 | — | 单位攻击数值，军事玩法预留 |
-| `defense` | `int unsigned` | 否 | — | 单位防御数值，军事玩法预留 |
-| `speed_tiles_per_hour` | `decimal(10,3)` | 否 | — | 每小时移动格数，军事玩法预留 |
+| `attack` | `int unsigned` | 否 | — | 单位攻击数值 |
+| `defense` | `int unsigned` | 否 | — | 单位防御数值 |
+| `speed_tiles_per_hour` | `decimal(10,3)` | 否 | — | 每小时移动格数 |
 | `carry_capacity` | `bigint unsigned` | 否 | — | 微单位 |
 | `cost` | `json` | 否 | — | 单个单位的五类资源成本，微单位整数 |
 | `train_seconds` | `int unsigned` | 否 | — | 单个单位基础训练时长，秒 |
@@ -427,7 +427,7 @@
 
 ## march_troop
 
-行军兵力。当前仅有预留结构。
+行军兵力。以下为基础字段，现行约束及增量列见[行军 v13](#march-proposal)。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -488,11 +488,11 @@
 |---|---|---|---|---|
 | `id` | `bigint unsigned` | 否 | — | 持久化事件主键，自增 |
 | `world_id` | `bigint unsigned` | 否 | — | 所属世界编号，关联 game_world.id |
-| `event_type` | `smallint unsigned` | 否 | — | 1 建筑完工，2 训练完工，3 行军和 4 返回预留 |
+| `event_type` | `smallint unsigned` | 否 | — | 1 建筑完工，2 训练完工，3 行军到达，4 返程归队 |
 | `subject_type` | `tinyint unsigned` | 否 | — | 1 game_order 2 army_march |
 | `subject_id` | `bigint unsigned` | 否 | — | 业务对象编号，由subject_type关联订单或行军 |
 | `due_at` | `datetime` | 否 | — | 原定到期秒。重试或已提前完成时仍保留原值 |
-| `priority` | `smallint unsigned` | 否 | — | 同秒队列优先级，10 建筑、20 训练、30 返回和 40 行军。返回和行军为预留 |
+| `priority` | `smallint unsigned` | 否 | — | 同秒队列优先级，10 建筑、20 训练、30 返回和 40 行军 |
 | `status` | `tinyint unsigned` | 否 | `0` | 0待处理1完成2终止失败，失败阻塞所属队列，世界队头可阻塞城市 |
 | `retry_count` | `int unsigned` | 否 | `0` | 确定性业务失败次数，暂时连接或锁错误不计入 |
 | `retry_after` | `datetime(3)` | 是 | — | 业务失败退避到期时间，UTC毫秒，不得据此跳过队头 |
@@ -567,7 +567,7 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 
 ## 2026-12-23 · 行军 v13 与后续结算
 
-[实施计划 M01～M16](plans/2026-12-23-march-combat.md#checks) 当前 7/16。[迁移 13](../migrations/000013_mist_march.up.sql)增加行军开关、唯一活动队、行军条款、四资源货物、参与城与在途投影，复用三张预留军事表。当前已接通预览、受理、原回执与两城队头。到达时的战斗、战报和归队写入归 C 阶段。
+[实施计划 M01～M16](plans/2026-12-23-march-combat.md#checks) 当前 12/16。[迁移 13](../migrations/000013_mist_march.up.sql)增加行军开关、唯一活动队、行军条款、四资源货物、参与城与在途投影，复用三张预留军事表。当前已接通预览、受理、原回执与两城队头。M08 已在独立 DB_ONLY 实例验证到达、战报及返程事件；M09 已验证原秒归队、实收、溢出与报表不变；M10 已验证纯库跨进程恢复；M12 已验证独立重建、守恒式、双阵营及篡改检测；M11 已验证双城失效回滚、Redis 重启退役及真实消息恢复。
 
 两类军事配置的发布、结构和约束已用真实 MySQL 验证。新库首次发布四资源规则时写入 20 级墙、10 级山洞效果和战斗版本。已有规则按发布记录继续使用，缺任一战斗效果拒绝行军预览和接单。见[验证记录](VALIDATION.md#march-b-validation)。
 
@@ -593,5 +593,5 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 - **完成 2。** 全灭直接完成，completed_at 为 arrival_at，return_at 为空，无返程事件。幸存归队时 completed_at 为 return_at，实际收入和溢出分列。两条路径均清零在途兵货，战损以战报为准，不能用初始数减当前数推断完成后的死亡数。
 - **并发约束。** 可空生成列 active_source_city_id，仅状态 0/1 取来源城，其余为 NULL，配合 (world_id,active_source_city_id) 唯一键限制一城一支活动队伍。先锁来源城再查空位，唯一键作最后保护。army_march 增加目标城、状态、到达秒及 ID 联合索引，明细按原主键读。战报沿用双方时间索引。
 - **双城事件。** 沿用主城索引，新增 (world_id,peer_city_id,status,due_at,priority,id)。查询分别取主城及全局一路、参与城一路的最早状态 0 或 2 候选，再比较，peer 查询仅对正数城市生效，不能把 peer=0 当成全局。世界 0 单独比较。到达必须同时为两城最早可处理事件。扫描和投递只发现主城一次。实际访问路径待独立库 EXPLAIN 复核。
-- **一致性与重建。** 出发和战斗按世界共享锁、城市 ID 升序锁定两座城及库存，返程只锁来源城。明细和流水落定后计算两城队头及各自 read_rev。B 阶段接单限 DB_ONLY。C 阶段接入 GUARDED 时须提交前失效全部受影响城市和重建票，任一失败即回滚。Redis 快照格式拟由 2 升为 3。对账用同一主库快照，按[四条守恒式](plans/2026-12-23-march-combat.md)复查驻军、在途、双方伤亡、实收与溢出，分别比较城市行和独立重建。历史训练样本中的驻军等于完工总数只在无战损、无派兵时成立。
+- **一致性与重建。** 出发和战斗按世界共享锁、城市 ID 升序锁定两座城及库存，返程只锁来源城。明细和流水落定后计算两城队头及各自 read_rev。B 阶段接单限 DB_ONLY。C 阶段接入 GUARDED 时须提交前失效全部受影响城市和重建票，任一失败即回滚。Redis 快照格式已由 2 升为 3，M11 已在专用实例通过，行军接单仍默认关闭，也不混用旧格式进程。对账用同一主库快照，按[四条守恒式](plans/2026-12-23-march-combat.md)复查驻军、在途、双方伤亡、实收与溢出，分别比较城市行和独立重建。历史训练样本中的驻军等于完工总数只在无战损、无派兵时成立。
 - **迁移边界。** 只在新隔离实例演练空库和模拟 v12。先排查预留三表和行军事件，发现未知历史行即停止，不能猜填请求关联或重写兵货。保留历史 DDL 与校验和，不新增外键。逐步校验各 ALTER 的列、默认值、索引、生成表达式与 CHECK，演练中断重入。旧城外出为空，原库存、水位、训练、金币和既有事件不能变化。升级程序和缓存代际统一后再考虑开放。关停只停新单，禁止降级旧程序处理在途事件。

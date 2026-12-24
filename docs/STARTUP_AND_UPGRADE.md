@@ -2,7 +2,7 @@
 
 适用于 Windows 本地开发、试玩和隔离环境打包，最新迁移为 **13**。API、Worker、合并服务和金币管理命令均要求版本 13。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
 
-## 2026-12-23 · 启动前核对
+## 2026-12-24 · 启动前核对
 
 1. 进入包含 `go.mod` 的 backend 仓库。用 `git status -sb` 和 `git rev-parse HEAD` 记录本机版本。切换电脑后分别确认存档所在实例、库名和玩家编号。Git 只同步已提交文件。
 2. 只想检查已有服务时，使用[启动后验收](#启动后验收)的只读探测。快捷脚本会写库，默认的 13316 也可能已有存档。不要把 3308、预览库或历史测试端口当成空库。
@@ -16,7 +16,9 @@ if (-not (Get-ChildItem .local/field-draft/cc0 -Filter *.png -File -ErrorAction 
 Get-Item web/play/island.html,web/play/online.js,web/play/gold.js,web/play/training.js -ErrorAction Stop
 ```
 
-**行军 B 阶段。** v13 预检历史行军表和行军事件，支持已完成 ALTER 后重入。接单开关默认关闭，仅在独立 DB_ONLY 实例用夹具验收。战斗和返程归 C 阶段。请保持行军关闭，当前到达事件会阻塞双方队列，重启 Worker 无法结算。见[数据库 v13](DATABASE_SCHEMA.md#march-proposal)。
+**行军 C 阶段（5/5 已通过）。** v13 预检历史行军表和行军事件，支持已完成 ALTER 后重入。M08～M10 已在独立 DB_ONLY 实例验收到达、战报、返程与跨进程恢复。接单开关默认关闭；M11 已在专用 Redis 验证双城失效、格式 3 与重启恢复，真实 Pulsar 专项通过，不得据此启用行军、GUARDED 试玩或滚动混用缓存格式。见[数据库 v13](DATABASE_SCHEMA.md#march-proposal)。
+
+**下一轮隔离试玩准备。** [D 阶段详细实施计划](plans/2026-12-24-march-d.md)要求新建独立实例并核对归属。下文日常试玩命令会复用存档，不能用于开通行军。当前页面尚无出征确认和战报查询，服务端通过验收不代表页面已交付。
 
 **训练 A～D 阶段验证环境。** v12 增加训练投影、回执及默认关闭的接单开关。当前只在独立测试实例使用该开关。已发布的 v11 规则升级后仍保留原配置，训练测试使用全新规则数据库。训练自然完工、驻军耗粮、缓存与消息故障恢复已通过隔离验证，兵营和集结点页面、在线及离线首局、实际 API 重启后的关停完工与重放已在 D 阶段验收。迁移预检、中断恢复及验证证据见[数据库文档](DATABASE_SCHEMA.md#training-proposal)和[接手文档](handoffs/2026-12-23-training-d.md)。
 

@@ -1,5 +1,62 @@
 # 本轮实测记录
 
+<a id="march-c-validation"></a>
+
+## 2026-12-24 · 行军 C 阶段逐项验收
+
+main，HEAD `31f20409fb0d33e8f1040421ac8519d2ebb06a60`，接手时无未提交文件，本轮新增本地修改。Go 1.25.12。独立 MySQL 8.4.7，端口 23488，UUID `67b1478b-ff49-11f1-8da9-0464fa1e8a98`，数据和日志在 `.local/march-c-20261224/run2/`。每次核对 UUID、随机测试库及四个系统库，正常关闭并保留实例。首次另建的 23487 实例连接中断，重启遇到数据文件占用，现场保留，不用于正式验收。未连接存档/预览/历史 B 实例。
+
+### 2026-12-24 · C 阶段提交前复验
+
+清除本次测试进程继承的 SLG_* 环境变量，执行 `go test -count=1 -json ./...`，含子测试 240 通过、0 失败、217 跳过，退出 0。日志 `.local/march-c-20261224/run2/prepush-20261224-151159.jsonl`。改动的 Go 文件 gofmt 检查无输出，`go vet ./...` 和 `go build ./...` 通过。`node --test web/play/online.test.js` 既有页面测试 3 通过、0 失败、0 跳过。本次离线复验没有重新启动数据库、缓存或消息服务。下方真实实例证据单列，D 阶段尚未执行。
+
+### M11 最终验收通过 · C 5/5，累计 12/16
+
+在上述 main 工作树保留 C 阶段本地差异，续验仅调整测试夹具和文档。M10 提供 DB_ONLY 证据。真实 Pulsar 两项通过、0 失败、0 跳过（`m11-broker-fourth.log`），停机扫描后乱序重复投递 duplicate/ACK 为 4/4，提交后丢 ACK 为 1/2。重建使用新 Broker 数据目录，未验证旧游标持久性。
+
+**GUARDED 实测。** `m11-managed-144602.log` 中 `TestMarchGuardedRecovery` 含子测试 3 通过、0 失败、0 跳过，112.178 秒。两 API、三 Worker。拒绝格式 2 和出征前旧票。第二城失效时断连、丢回包均未提交战报，两城读版本不变。健康 Worker 重试后两城版本各增一，生成返程事件。重启后旧绑定读取失败，旧代退役 confirmed=true，归队后再发旧到达唤醒，来源城无活动队、驻军 2，读版本只再增一，两城明细复核通过。
+
+**现场及边界。** .local 无可启动 Redis，按授权使用 PHPTS 专用空实例 127.0.0.1:6379（8.10.1）。`.local/march-c-20261224/managed-check/restart.py` 用 Go overlay 替换测试实例启动、重启和退役证明来源，经随机回环端口转发，业务实现及一致性断言不变。临时关闭 RDB 保存、使用 noeviction 和受限 ACL。战报提交后在 PHPTS 停止，实测端口拒绝连接，再启动同配置文件，run_id 从 `8dfaff3bc43f03e64f5decc29dc88d22e202410e` 变为 `be7e04a4f1f504d023999a6f194a92acedcdf2db`，核实空库后放行（restart-f198f2b3）。结束时服务运行，save 恢复为 `90 1 30 100 10 10000`、volatile-lru、AOF 关闭，仅 default 用户、键空间空。未验证本机直接拉起 Redis 子进程的路径。
+
+**夹具修正。** 两次故障各用独立 Worker 和代理，出征前启动并禁用自动扫描，归队用新结构体解码以免沿用省略字段。保留 144337、144419 失败日志及 144513 正常退役预演。专项单列，未重跑此前 450/0/68 全量回归。D 未授权，接单仍默认关闭。
+
+### 以下按执行顺序保留各轮记录，进度以本节最终验收为准
+
+**M08 已通过。** `TestMySQLMarchArrival`、`TestMySQLMarchArrivalOutcomes`（平局、攻方全灭、空载）、`TestMySQLMarchArrivalSameSecond` 共 6 个父子节点通过，0 失败，0 跳过，日志 `m08-all.log`。固定 5 格算例真实下单 4 人、留守 2 人，守方 1 人；到达原秒唯一战报，攻击方损 1、返程 3，守方驻军清零，扣 72 单位（72,000,000 微单位）、途中携带 72，攻方未入库，原受理回执可重放。提前一秒拒绝、迟到处理及重复唤醒无重复战报。平局及败方无返程；获胜空载仍返程；两支同秒队伍依事件 ID 顺序使用更新后的守军和库存。夹具初次训练 6 人铁矿不足，补充测试初始库存后复验通过，失败日志保留于 `m08.log`。
+**M09 已通过。** `TestMySQLMarchReturn`、`TestMySQLMarchReturnBeforeAttack` 共 6 个父子节点通过，0 失败、0 跳过，日志 `m09-first.log`。正点、延迟 20 分钟、全满仓、到达及返程均过期后新建服务对象扫描恢复均通过。固定算例 3 人归队、驻军 5、实收 62、溢出 10、途中兵货归零；全满实收 0、溢出 72。迟到时甲乙粮食投影为 5.166666/210.166666，报表保持不变，原号可重放。提前一秒拒绝、重复唤醒无重复入库、同秒先归队再交战（实际守军 5）通过。重建 GameService 验证没有进程内状态依赖，真实 OS 进程重启归 M10。
+**M10 已通过。** `TestMySQLMarchArrivalRollback`、`TestMySQLMarchReturnRollback` 共 19 个父子节点通过；到达 11 个写点注入 MySQL 1213、返程 6 个写点注入 1205 后，库存、驻军、回执、战报及事件全回滚，不消耗业务失败次数。真实行锁争用下两个处理者及新建造指令并发追赶，唯一提交。日志 `m10-retry-and-process.log`（services 通过；其中真实进程构建因本机 Git 所有权导致 VCS stamping 失败，修正为临时 `GOFLAGS=-buildvcs=false`）。`TestMarchProcessRecovery` 使用真实双 API、双 Worker，在 `event_precommit` 和 `event_committed` 分别终止 Worker，重启后双节点并发处理与原号建造重试，双方状态重建一致，原回执一致；3 个父子节点通过，日志 `m10-process-retry.log`。进程专项仅在独立规则中加速行程，正常 5 格原秒证据见 M08/M09。`TestMySQLMarchThreeCityDependency` 通过，较早第三城战斗先提交，对方外出兵不参防，日志 `m10-three-city.log`。首次并发建造夹具余额不足，补足夹具初始资源后复验通过（`m10-rollback.log` 保留）。
+
+**M11 未通过（环境阻塞）。** 已实现双城提交前缓存失效、快照格式 3，并编写 `TestMarchGuardedRecovery`、`TestMarchBrokerRecovery`、`TestMarchBrokerAckLoss`。专用 Redis 子进程启动失败（`m11-cache.log`，MSYS `NtCreateDirectoryObject 0xC0000022`），未复用现有 Redis。另建 Pulsar 实例 26657/28087，配置和日志保留在 `.local/march-c-20261224/broker/`；Broker 初始化有日志，但健康检查超时，未进入故障场景，不能视为通过。DB_ONLY 证据为 M10，GUARDED/真实 Broker 证据待补。接单仍默认关闭，禁止将此实现作为上线或试玩授权。
+
+
+**M12 已通过（独立纯库验收，M11 不因此关闭）。** `TestMySQLMarchAuditRebuild` 在线与离线真实相同算例比较两城全部库存、Carry、净率、战报及返程回执，使用关系表独立重建、按事件 ID 汇总实际产出流水，逐资源核对建造/训练后的兵力、派遣兵、训练及战利品/库存守恒；甲乙粮分别 5.166666/210.166666，Carry 均为 2400，粮净率 2/7 每小时。`TestMySQLMarchReverseFactions` 真实训练森林枪兵后反攻黑曜城，行程 2572 秒、攻击 128 对守防 210，攻方损 4、守方损 3，无返程。`TestMySQLMarchTamperRejected` 篡改途中数量、公式版本、攻击快照、目标、战损由服务拒绝且无额外资源流水；非法事件优先级由数据库 CHECK 拒绝。前两次对账夹具误把 LoadMist 当作完整派生状态、比较指针和值，以及只执行一次离线扫描，修正后全量通过，保留 `m12-audit-first.log`、`m12-audit-retry.log`。M12 含父子节点 11 个通过；`TestMySQLMarchFutureHeadPayment` 通过，原建造、金币、训练回归通过。
+
+**C 阶段本轮回归：** `go test -count=1 -v ./... -run .` 使用独立 23488，450 父子节点通过、0 失败、68 跳过（缺少独立 Redis/Pulsar 或其他专用环境）；进程专项再次通过，services 319.092s、internal/baseline 224.553s，命令退出 0，日志 `full-c-regression.log`。`go vet ./...`、`go build ./...` 均退出 0，`git diff --check` 完成。测试仅为功能回归，包括脚本的 E1 统计单元测试，未执行 E1 流量压测。核对独立实例 UUID、目录及四个系统库后正常关闭，保留实例及日志。累计 M01～M10、M12 为 11/16，C 4/5；M11 未通过，D 未开始。未部署、提交、推送、清理历史环境。
+
+### 2026-12-24 · M11 续验（仍未关闭）
+
+再次核对 main、HEAD `31f20409fb0d33e8f1040421ac8519d2ebb06a60` 与全部本地修改，保留上轮现场。专用 Redis 仍报 MSYS `NtCreateDirectoryObject 0xC0000022`；另一份旧可执行文件缺少运行库，均未启动实例。未连接已有 Redis。
+
+新建 Pulsar 数据目录 `.local/march-c-20261224/broker-retry/`，端口 26658/28088、BookKeeper 23189。独立 Java 子进程在同一驱动会话内启动并通过 `/admin/v2/brokers/health` 200；没有复用原 Broker。恢复测试中关闭本驱动持有的子进程，再创建全新内存元数据及 BookKeeper 目录，属于 Broker 数据丢失后重建场景，不证明原消息和订阅游标持久性。ACK 丢失专项保留 Broker，仅终止提交后未 ACK 的消费者进程。
+
+前两轮日志 `m11-broker-retry.log`、`m11-broker-second.log` 保留。第一轮测试等待 15 秒短于真实 Broker 模式 30 秒城市扫描周期；调整为 75 秒。第二轮扫描已完成，客户端内部重连成功，但测试错误等待 `broker_connected` 再增加；修正为等待端口恢复，随后以实际重复投递和唯一结果断言验收。第二轮 `TestMarchBrokerAckLoss` 已通过，重复投递 1、ACK 2，唯一战报。第三轮 `m11-broker-third.log` 再次通过 ACK 专项；恢复测试在端口绑定后立即发送遇到 `TopicNotFound`，驱动改为同时等待健康检查及 public/default 命名空间就绪，测试等待驱动明确恢复标记。
+
+**本次最终结果：** `m11-broker-fourth.log` 中两个真实 Broker 专项均通过、0 失败、0 跳过，81.740 秒。停机扫描完成后反序重放返程/到达各两条，duplicate=4、ACK=4，唯一战报及归队兵数正确；提交后终止未 ACK 消费者，恢复后 duplicate=1、ACK=2，战报仍唯一。本次只修改测试的等待与恢复握手；业务代码未改，上一轮全量回归保持有效，新增消息专项另计。`go vet ./...`、`go build ./...`、`git diff --check` 通过。核对 UUID 后正常关闭本轮专用 MySQL，停止驱动持有的 Broker 子进程，保留全部数据和日志。
+
+M11 仍未勾选，待使用可在当前执行环境启动的兼容 Redis 可执行文件完成 GUARDED 专项。当前 C 4/5、总计 11/16，不进入 D，无部署、提交、推送或 E1 压测。
+
+### 2026-12-24 · 用户启动本地 Redis 后复验
+
+只读 INFO 确认 127.0.0.1:6379 可访问，Redis 8.10.1，配置位于 D:/tools/phpts2/data/conf/redis/redis.conf。未修改该服务的数据、配置或生命周期。当前执行环境无法列出该服务进程；从 D:/tools/phpts2/apps/redis/phpts-redis-server.exe 启动 --version，以及指定其安装目录作为工作目录启动，均退出 -1073741502（0xC0000142），无标准输出。原因尚未确认，不能据退出码认定具体权限或运行库缺陷。
+
+使用同版程序运行独立 MySQL 23488 上的 TestMarchGuardedRecovery，日志 m11-redis-user-enabled.log：0 通过、1 失败、0 跳过，失败点 disposable Redis startup failed，未进入缓存一致性场景。核对 MySQL UUID 和四个系统库后正常关闭。已有 Redis 启动并未解决测试子进程启动问题。M11 保持未完成，C 4/5、总计 11/16。需要当前执行环境能够启动的兼容 Redis 程序后再续验；未提交、推送、部署或清理。
+
+### 2026-12-24 · 优先检查 .local Redis
+
+用户授权临时调整专用 PHPTS Redis 并重启，随后要求优先查找仓库 .local 的程序。递归检查 .local 未发现 Redis 可执行文件、安装包；.local/d4-redis 只有历史配置、PID 和日志，历史训练 C/D 文档指定 D:/tools/phpts2/apps/redis/phpts-redis-server.exe。现有 6379 只读确认 Redis 8.10.1、空 keyspace、仅 default ACL、主库无副本、RDB 保存启用、volatile-lru。PHPTS 控制工具 doctor 显示当前执行环境无法连接 GUI 控制通道，故未修改现有 Redis 或停止它，保留原 RDB 和配置。原测试仍使用随机非 6379 端口、独立子进程和 MySQL 23488，避免放宽现有缓存绑定安全门槛。
+
+新增本地便捷入口 `.local/march-c-20261224/run2/run-m11-redis-local.ps1`，PowerShell 语法及仓库路径核对通过。可由用户在本机 PowerShell 执行；入口先运行 Redis --version，再调用原有隔离 MySQL 驱动，生成独立时间戳日志。当前未取得新一轮通过结果，M11 未勾选，维持 11/16。
+
 <a id="march-b-package"></a>
 
 ## 2026-12-23 · v13 启动手册与提交前复验

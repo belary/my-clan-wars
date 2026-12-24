@@ -1,0 +1,259 @@
+package services
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"time"
+
+	"my-clan-wars/internal/citystate"
+	"my-clan-wars/models"
+)
+
+type marchAuthority struct {
+	Terms              marchSnapshot
+	Initial, Quantity  int64
+	Departure, Arrival time.Time
+	Returning          sql.NullTime
+	Loot               models.Goods
+}
+
+// All callers already hold the source city lock. The arrival also holds the
+// destination lock; no caller may acquire a second city here.
+func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, source int64, e event, status int) (marchAuthority, error) {
+	var m marchAuthority
+	var raw []byte
+	var target, oldLoot, detailCount int64
+	var expected marchSnapshot
+	err := tx.QueryRowContext(ctx, `SELECT m.target_city_id,m.departure_at,m.arrival_at,m.return_at,m.terms_snapshot,
+ mt.initial_quantity,mt.quantity,m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,
+ m.loot_stone+m.loot_food+m.loot_crystal,(SELECT COUNT(*) FROM march_troop WHERE march_id=m.id),
+ r.combat_formula_version,r.published_at,t.id,t.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),t.carry_capacity,t.upkeep_crop_per_hour
+ FROM army_march m JOIN march_troop mt ON mt.march_id=m.id
+ JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
+ JOIN cfg_ruleset r ON r.id=t.ruleset_id AND r.status=1
+ JOIN command_request req ON req.id=m.command_request_id AND req.world_id=m.world_id AND req.world_player_id=m.world_player_id AND req.command_type=4 AND req.effective_at=m.departure_at
+ JOIN city dest ON dest.id=m.target_city_id AND dest.world_id=m.world_id AND dest.tile_id=m.target_tile_id AND dest.world_player_id<>m.world_player_id
+ WHERE m.id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=? AND m.march_type=1 AND m.status=? AND m.completed_at IS NULL AND m.return_result IS NULL FOR UPDATE OF m,mt`,
+		src.Rule, src.Faction, e.Subject, src.World, src.Member, source, status).Scan(&target, &m.Departure, &m.Arrival, &m.Returning, &raw, &m.Initial, &m.Quantity, &m.Loot.Wood, &m.Loot.Clay, &m.Loot.Iron, &m.Loot.Crop, &oldLoot, &detailCount,
+		&expected.Formula, &expected.Published, &expected.Troop, &expected.Code, &expected.Attack, &expected.Defense, &expected.Speed, &expected.Carry, &expected.Upkeep)
+	if err != nil {
+		return m, err
+	}
+	if err = decode(raw, &m.Terms); err != nil {
+		return m, err
+	}
+	expected.Seconds = m.Arrival.Unix() - m.Departure.Unix()
+	a := src.March
+	if a == nil || a.ID != e.Subject || a.Status != status || a.Troop != m.Terms.Troop || a.Code != m.Terms.Code || a.Upkeep != m.Terms.Upkeep || a.Quantity != m.Quantity || !a.Due.Equal(e.Due) ||
+		expected != m.Terms || expected.Formula != mistBattleVersion || expected.Seconds <= 0 || expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || oldLoot != 0 || detailCount != 1 || m.Quantity <= 0 || m.Quantity > m.Initial {
+		return m, fmt.Errorf("invalid march terms or projection")
+	}
+	from, _, err := loadMarchCity(ctx, tx, src.World, source, 0, 0)
+	if err != nil {
+		return m, err
+	}
+	to, _, err := loadMarchCity(ctx, tx, src.World, target, 0, 0)
+	if err != nil {
+		return m, err
+	}
+	seconds, err := mistMarchSeconds(from.X, from.Y, to.X, to.Y, expected.Speed)
+	if err != nil || seconds != expected.Seconds || from.Player != src.Player || to.Player == src.Player || from.Rule != src.Rule || to.Rule != src.Rule {
+		return m, fmt.Errorf("invalid march route")
+	}
+	if status == 0 && (target != e.City || source != e.Peer || m.Returning.Valid || !m.Arrival.Equal(e.Due) || m.Initial != m.Quantity || m.Loot != (models.Goods{})) ||
+		status == 1 && (source != e.City || e.Peer != 0 || !m.Returning.Valid || !m.Returning.Time.Equal(e.Due) || e.Due.Unix()-m.Arrival.Unix() != expected.Seconds) {
+		return m, fmt.Errorf("invalid march event relationship")
+	}
+	return m, nil
+}
+
+func verifiedMarchCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State) error {
+	rebuilt, err := citystate.Derive(ctx, tx, id, state.Economy)
+	if err != nil {
+		return err
+	}
+	rebuilt.Revision = state.Revision
+	if !reflect.DeepEqual(rebuilt, state) {
+		return fmt.Errorf("march city %d projection differs from authority", id)
+	}
+	return nil
+}
+
+func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.State) (models.GarrisonTroop, int64, mistWallEffect, int64, error) {
+	var troop models.GarrisonTroop
+	var defense, protection int64
+	var wall mistWallEffect
+	// The first release supports exactly one basic infantry type per faction.
+	if len(state.Garrison) > 1 {
+		return troop, 0, wall, 0, fmt.Errorf("unsupported defending troops")
+	}
+	if len(state.Garrison) == 1 {
+		troop = state.Garrison[0]
+		err := tx.QueryRowContext(ctx, `SELECT t.defense FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id WHERE t.id=? AND t.ruleset_id=? AND t.faction_id=? AND t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear'))`, troop.Troop, state.Rule, state.Faction).Scan(&defense)
+		if err != nil {
+			return troop, 0, wall, 0, err
+		}
+	}
+	for _, b := range state.Buildings {
+		if b.Level == 0 {
+			continue
+		}
+		if b.Code == "wall" {
+			if wall.Flat != 0 {
+				return troop, 0, wall, 0, fmt.Errorf("multiple walls")
+			}
+			if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.wall_defense_permille',effects->>'$.wall_flat_defense' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.wall_defense_permille')='INTEGER' AND JSON_TYPE(effects->'$.wall_flat_defense')='INTEGER'`, b.TypeID, b.Level).Scan(&wall.Permille, &wall.Flat); err != nil {
+				return troop, 0, wall, 0, err
+			}
+			if wall.Flat <= 0 || wall.Permille <= 0 || wall.Permille > 1000 {
+				return troop, 0, wall, 0, ErrInvalid
+			}
+		} else if b.Code == "hide" {
+			var n int64
+			if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.hide_per_resource_micro' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.hide_per_resource_micro')='INTEGER'`, b.TypeID, b.Level).Scan(&n); err != nil {
+				return troop, 0, wall, 0, err
+			}
+			if n <= 0 {
+				return troop, 0, wall, 0, ErrInvalid
+			}
+			var err error
+			protection, err = mistMarchSum(protection, n)
+			if err != nil {
+				return troop, 0, wall, 0, err
+			}
+		}
+	}
+	return troop, defense, wall, protection, nil
+}
+
+type battleAttackerSnapshot struct {
+	Terms    marchSnapshot `json:"terms"`
+	Quantity int64         `json:"quantity,string"`
+}
+type battleDefenderSnapshot struct {
+	Troop      models.GarrisonTroop `json:"troop"`
+	Defense    int64                `json:"defense,string"`
+	Wall       mistWallEffect       `json:"wall"`
+	Protection int64                `json:"protection,string"`
+	Stock      models.Goods         `json:"stock"`
+}
+
+func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time) error {
+	if e.Type != 3 || e.SubjectType != 2 || e.Priority != 40 || now.Before(e.Due) || src.Player == dst.Player || !src.Published.Equal(dst.Published) {
+		return fmt.Errorf("invalid arrival")
+	}
+	if err := verifiedMarchCity(ctx, tx, e.Peer, src); err != nil {
+		return err
+	}
+	if err := verifiedMarchCity(ctx, tx, e.City, dst); err != nil {
+		return err
+	}
+	m, err := loadActiveMarch(ctx, tx, src, e.Peer, e, 0)
+	if err != nil {
+		return err
+	}
+	troop, defense, wall, protection, err := battleDefense(ctx, tx, e.City, dst)
+	if err != nil {
+		return err
+	}
+	a, err := src.Economy.At(e.Due)
+	if err != nil {
+		return err
+	}
+	d, err := dst.Economy.At(e.Due)
+	if err != nil {
+		return err
+	}
+	result, err := resolveMistBattle(m.Quantity, int64(m.Terms.Attack), troop.Quantity, defense, wall)
+	if err != nil {
+		return err
+	}
+	survivors := m.Quantity - result.AttackerLoss
+	var loot models.Goods
+	if result.Winner == 1 {
+		loot, err = allocateMistLoot(d.Balance, protection, survivors, m.Terms.Carry)
+		if err != nil {
+			return err
+		}
+	}
+	defenderSnapshot := battleDefenderSnapshot{troop, defense, wall, protection, d.Balance}
+	for _, v := range []struct {
+		id            int64
+		before, after models.Goods
+	}{{e.Peer, src.Economy.Balance, a.Balance}, {e.City, dst.Economy.Balance, d.Balance}} {
+		if err = models.MistLedger(ctx, tx, src.World, v.id, 2, e.ID, 1, 1, v.before, v.after, e.Due); err != nil {
+			return err
+		}
+	}
+	after := d.Balance.Array()
+	for i, n := range loot.Array() {
+		after[i] -= n
+	}
+	if err = models.MistLedger(ctx, tx, src.World, e.City, 2, e.ID, 2, 3, d.Balance, models.GoodsFrom(after), e.Due); err != nil {
+		return err
+	}
+	d.Balance = models.GoodsFrom(after)
+	if result.DefenderLoss > 0 {
+		if result.DefenderLoss == troop.Quantity {
+			_, err = tx.ExecContext(ctx, "DELETE FROM city_troop WHERE city_id=? AND troop_type_id=?", e.City, troop.Troop)
+		} else {
+			_, err = tx.ExecContext(ctx, "UPDATE city_troop SET quantity=? WHERE city_id=? AND troop_type_id=?", troop.Quantity-result.DefenderLoss, e.City, troop.Troop)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE march_troop SET quantity=? WHERE march_id=? AND troop_type_id=?", survivors, e.Subject, m.Terms.Troop); err != nil {
+		return err
+	}
+	var status int
+	var ret, done any
+	if survivors == 0 {
+		status = 2
+		done = e.Due
+	} else {
+		status = 1
+		ret = e.Due.Add(time.Duration(m.Terms.Seconds) * time.Second)
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE army_march SET status=?,return_at=?,completed_at=?,loot_wood=?,loot_clay=?,loot_iron=?,loot_crop=? WHERE id=?`, status, ret, done, loot.Wood, loot.Clay, loot.Iron, loot.Crop, e.Subject); err != nil {
+		return err
+	}
+	snapshots := []any{battleAttackerSnapshot{m.Terms, m.Initial}, defenderSnapshot, result, loot, result}
+	raw := make([][]byte, len(snapshots))
+	for i, v := range snapshots {
+		raw[i], err = json.Marshal(v)
+		if err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO battle_report(world_id,march_id,ruleset_id,attacker_id,defender_id,attacker_city_id,defender_city_id,report_type,result,attacker_snapshot,defender_snapshot,casualties,loot,combat_log,random_seed,battle_at) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?,?,0,?)`, src.World, e.Subject, w.Ruleset, src.Member, dst.Member, e.Peer, e.City, result.Winner, raw[0], raw[1], raw[2], raw[3], raw[4], e.Due); err != nil {
+		return err
+	}
+	if survivors > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,city_id,event_type,subject_type,subject_id,due_at,priority,publish_after) VALUES(?,?,4,2,?,?,30,UTC_TIMESTAMP(3))`, src.World, e.Peer, e.Subject, ret); err != nil {
+			return err
+		}
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", now, e.ID); err != nil {
+		return err
+	}
+	// Derive after all authoritative changes, including the new return boundary.
+	for _, v := range []struct {
+		id    int64
+		old   citystate.State
+		stock models.MistEconomy
+	}{{e.Peer, src, a}, {e.City, dst, d}} {
+		state, err := citystate.Derive(ctx, tx, v.id, v.stock)
+		if err != nil {
+			return err
+		}
+		state.Revision = v.old.Revision
+		if err = state.Save(ctx, tx, v.id, false); err != nil {
+			return err
+		}
+	}
+	return nil
+}

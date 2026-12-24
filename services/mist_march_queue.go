@@ -44,13 +44,16 @@ func earlierEvent(a, b event) bool {
 
 // The caller has released its original locks. Each iteration chooses a
 // strictly earlier dependency and releases both city locks before following it.
-func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int64, e event, source string) (bool, error) {
+func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int64, e event, target int64, source string) (bool, error) {
 	ctx, cancel := s.databaseContext(ctx)
 	defer cancel()
 	for range s.MaxCatchup {
 		prior, err := s.marchPrerequisite(ctx, worldID, e)
 		if err != nil {
 			return false, err
+		}
+		if prior.ID == 0 {
+			return target == 0 || target != e.ID, nil
 		}
 		if prior.Type == 3 {
 			e = prior
@@ -76,10 +79,13 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		return event{}, err
 	}
 	var current event
-	err = tx.QueryRowContext(ctx, `SELECT status,due_at,priority,subject_type,subject_id,retry_after
+	err = tx.QueryRowContext(ctx, `SELECT status,due_at,priority,subject_type,subject_id,retry_after,retry_count
  FROM world_event WHERE world_id=? AND id=? AND city_id=? AND peer_city_id=? AND event_type=3`,
-		worldID, e.ID, e.City, e.Peer).Scan(&current.Status, &current.Due, &current.Priority, &current.SubjectType, &current.Subject, &current.Retry)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && current.Status == 1 {
+		worldID, e.ID, e.City, e.Peer).Scan(&current.Status, &current.Due, &current.Priority, &current.SubjectType, &current.Subject, &current.Retry, &current.Retries)
+	if err == nil && current.Status == 1 {
+		return event{}, nil
+	}
+	if errors.Is(err, sql.ErrNoRows) {
 		return event{}, ErrBacklog
 	}
 	if err != nil {
@@ -109,8 +115,27 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			prior = h
 		}
 	}
-	if prior.ID == 0 || prior.Global || prior.Status != 0 || prior.Retry.Valid && prior.Retry.Time.After(now) {
-		// Both cities have the arrival at the head, but B does not yet settle it.
+	if prior.ID == 0 {
+		e.Retries = current.Retries
+		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now); err != nil {
+			tx.Rollback()
+			if Transient(err) || ctx.Err() != nil {
+				return event{}, err
+			}
+			if recordErr := s.recordFailure(ctx, worldID, e.City, e, err); recordErr != nil {
+				return event{}, errors.Join(err, recordErr)
+			}
+			return event{}, err
+		}
+		s.count("event_precommit")
+		if err = s.commitCities(ctx, tx, now, w, worldID, e.City, e.Peer); err != nil {
+			return event{}, err
+		}
+		s.count("event_committed")
+		return event{}, nil
+	}
+	if prior.Global || prior.Status != 0 || prior.Retry.Valid && prior.Retry.Time.After(now) {
+		// An earlier blocked event must remain at the head.
 		return event{}, ErrBlocked
 	}
 	return prior, nil

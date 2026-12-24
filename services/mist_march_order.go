@@ -195,7 +195,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 	if err != nil {
 		return MarchReceipt{}, event{}, err
 	}
-	if err = s.commitAt(ctx, tx, ref); err != nil {
+	if err = s.commitCities(ctx, tx, ref, w, t.World, t.City, cmd.Target); err != nil {
 		if !errors.Is(err, ErrClock) {
 			err = errors.Join(ErrMarchUnknown, err)
 		}
