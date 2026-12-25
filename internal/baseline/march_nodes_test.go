@@ -16,9 +16,10 @@ import (
 )
 
 type marchHTTPReply struct {
-	Code int
-	Data services.MarchReceipt
-	Err  error
+	Code    int
+	Elapsed time.Duration
+	Data    services.MarchReceipt
+	Err     error
 }
 
 func postMarch(a api, path, body string) marchHTTPReply {
@@ -115,13 +116,17 @@ func TestMarchTwoAPIs(t *testing.T) {
 		results[i] = make(chan marchHTTPReply, 1)
 		go func(out chan marchHTTPReply) {
 			<-gate
-			out <- postMarch(tc.node.as(tokens[tc.city]), path(tc.city), tc.body)
+			start := time.Now()
+			reply := postMarch(tc.node.as(tokens[tc.city]), path(tc.city), tc.body)
+			reply.Elapsed = time.Since(start)
+			out <- reply
 		}(results[i])
 	}
 	close(gate)
 	replies := make([]marchHTTPReply, len(cases))
 	for i, result := range results {
 		replies[i] = <-result
+		t.Logf("departure case=%d source=%d http=%d elapsed=%s", i, cases[i].city, replies[i].Code, replies[i].Elapsed)
 		if replies[i].Err != nil {
 			t.Fatal(replies[i])
 		}

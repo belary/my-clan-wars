@@ -29,6 +29,7 @@ var (
 )
 
 type GameService struct {
+	PlayWorld       int64
 	CityCache       *citycache.Client
 	CheckUTC        func(time.Time, time.Time, time.Time) error
 	Ready           func(context.Context) error

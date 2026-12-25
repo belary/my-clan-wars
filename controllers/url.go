@@ -52,6 +52,9 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	ctl := Controller{Game: s}
 	g := r.Group("/api/v1")
 	g.Use(requirePlayer(authenticate, development))
+	if development && s.PlayWorld != 0 {
+		g.POST("/worlds/:world/cities/:city/play-speed", ctl.PlaySpeed)
+	}
 	g.POST("/worlds/:world/join", ctl.Join)
 	orders := g.Group("/worlds/:world/cities/:city/orders/:order")
 	orders.GET("/finish-quote", ctl.Finish)
@@ -174,6 +177,25 @@ func (ctl Controller) Join(c *gin.Context) {
 	out, err := join(c.Request.Context(), w, playerID(c), f.FactionID, f.Name)
 	respond(c, out, err)
 }
+func (ctl Controller) PlaySpeed(c *gin.Context) {
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Speed int `json:"speed" binding:"required"`
+	}
+	if !validBody(c, &body) {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	if err := ctl.Game.SetPlaySpeed(c.Request.Context(), t, body.Speed); err != nil {
+		respond(c, nil, err)
+		return
+	}
+	ctl.City(c)
+}
+
 func (ctl Controller) City(c *gin.Context) {
 	w, ok := id(c, "world")
 	if !ok {

@@ -81,6 +81,11 @@ async function trainingOpen(mode){
 function trainingCityChanged(){
  if(!training)return
  const s=training
+ if(s.quote&&s.speed!==online.base.speed){
+   s.quote=null
+   $('trainingDuration').textContent=$('trainingFinish').textContent='—'
+   trainingText('世界速度已变化，请重新预览。')
+ }
  if(s.confirmed&&(online.city.active_training||online.city.pending_events)){
   s.confirmed=null;$('trainingDialog').close()
  }
@@ -103,7 +108,7 @@ function trainingRender(){
  const batch=city.active_training
  const name=code=>s.options.find(o=>o.code===code)?.name||code
  if(batch){
-  const seconds=Math.max(0,(Date.parse(batch.finish_at)-Date.parse(city.estimated_at))/1000-(performance.now()-online.base.start)/1000)
+  const seconds=Math.max(0,(Date.parse(batch.finish_at)-Date.parse(city.estimated_at))/1000/online.base.speed-(performance.now()-online.base.start)/1000)
   $('trainingBatch').textContent='在训 '+name(batch.troop_code)+' × '+batch.quantity+' · '+(!city.pending_events&&seconds>0?clockLabel(seconds):'结算中')
  }else $('trainingBatch').textContent='暂无训练批次'
  $('trainingSummary').textContent='现役耗粮 '+trainingAmount(city.upkeep_per_hour||'0')+
@@ -146,10 +151,11 @@ function trainingRender(){
 function trainingShowQuote(q){
  const s=training
  s.quote=q
+ s.speed=online.base.speed
  $('trainingUnitCost').textContent=trainingCosts(q.option.unit_cost)
  $('trainingCost').textContent=trainingCosts(q.cost)
- $('trainingDuration').textContent=q.unit_seconds?clockLabel(q.unit_seconds*q.quantity):'—'
- $('trainingFinish').textContent=q.finish_at?new Date(q.finish_at).toLocaleTimeString('zh-CN'):'—'
+ $('trainingDuration').textContent=q.unit_seconds?clockLabel(q.unit_seconds*q.quantity/online.base.speed):'—'
+ $('trainingFinish').textContent=q.finish_at?new Date(Date.now()+q.unit_seconds*q.quantity*1000/online.base.speed).toLocaleTimeString('zh-CN'):'—'
  $('trainingCrop').textContent=trainingAmount(q.crop_net_per_hour)+' → '+
    (q.crop_net_after_training_per_hour==null?'供粮不足':trainingAmount(q.crop_net_after_training_per_hour))
  $('trainingLimits').textContent='本次最多 '+q.max_quantity+' 人'+(q.limits.length?' · '+q.limits.map(v=>trainingReasons[v]||v).join('、'):'')
@@ -186,7 +192,7 @@ function trainingConfirmOpen(){
  const s=training
  s.confirmed=s.quote
  $('trainingConfirmTerms').textContent=s.quote.option.name+' × '+s.quote.quantity+
-   '，消耗 '+trainingCosts(s.quote.cost)+'，用时 '+clockLabel(s.quote.unit_seconds*s.quote.quantity)+'。'
+   '，消耗 '+trainingCosts(s.quote.cost)+'，用时 '+clockLabel(s.quote.unit_seconds*s.quote.quantity/online.base.speed)+'。'
  $('trainingConfirmReason').textContent='确认后一次扣除材料，整批训练完成后开始耗粮。'
  $('trainingDialog').showModal();trainingRender()
 }

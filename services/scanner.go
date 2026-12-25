@@ -59,7 +59,11 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 	defer c.mu.Unlock()
 	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
 		" AND (e.world_id>? OR (e.world_id=? AND e.city_id>?)) ORDER BY e.world_id,e.city_id LIMIT ?"
-	ids, err := s.game.discover(ctx, query, s.game.now(), c.after.World, c.after.World, c.after.City, s.page)
+	now, err := s.game.scanTime(ctx)
+	if err != nil {
+		return err
+	}
+	ids, err := s.game.discover(ctx, query, now, c.after.World, c.after.World, c.after.City, s.page)
 	if err != nil {
 		return err
 	}

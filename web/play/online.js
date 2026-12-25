@@ -87,7 +87,7 @@ async function connect(){
 // Always start from the same server estimate. Repeated frames must not
 // accumulate rounding errors or advance an unprocessed event.
 function project(base,now){
-  const seconds=BigInt(Math.max(0,Math.floor((Math.min(now,base.until)-base.start)/1000)))
+  const seconds=BigInt(Math.max(0,Math.floor((Math.min(now,base.until)-base.start)*(base.speed||1)/1000)))
   return base.stock.map((amount,i)=>{
     const gain=seconds*base.rate[i]+base.carry[i]
     const value=amount+gain/3600n
@@ -106,15 +106,57 @@ function updateStock(){
   }
 }
 
+function renderSpeed(){
+  const speed=online.city.play_speed
+  $('playSpeed').hidden=!speed
+  if(!speed)return
+  const select=$('speedValue')
+  select.value=String(speed)
+  select.disabled=online.changingSpeed
+  $('speedDown').disabled=!!online.changingSpeed||speed===1
+  $('speedUp').disabled=!!online.changingSpeed||speed===60
+  select.onchange=()=>changeSpeed(Number(select.value))
+  $('speedDown').onclick=()=>changeSpeed(Number(select.options[select.selectedIndex-1].value))
+  $('speedUp').onclick=()=>changeSpeed(Number(select.options[select.selectedIndex+1].value))
+}
+
+async function changeSpeed(speed){
+  if(online.saving||online.request||online.expired||online.changingSpeed){
+    renderSpeed()
+    return
+  }
+  online.changingSpeed=true
+  online.saving=true
+  online.version++
+  clearTimeout(online.timer)
+  online.read?.abort()
+  renderSpeed()
+  try{
+    applyCity(await gameAPI(online.path+'/play-speed',{speed}))
+    liveNotice('世界速度 '+online.city.play_speed+'× · 离线继续生效，耗时按现实时间显示。')
+  }catch(error){
+    online.needsSync=true
+    liveNotice('速度尚未确认，正在同步。'+error.message)
+  }finally{
+    online.saving=false
+    online.changingSpeed=false
+    renderSpeed()
+    scheduleSync()
+    refresh()
+  }
+}
+
 function applyCity(city){
   online.city=city
+  const speed=city.play_speed||1
+  renderSpeed()
   const e=city.economy
   online.rates=units(e.rate_per_hour)
   online.caps=[Number(e.warehouse_capacity)/1e6,Number(e.granary_capacity)/1e6]
   const start=performance.now()
   const event=city.projection.next_event
-  const until=city.pending_events?start:event?start+Date.parse(event)-Date.parse(city.estimated_at):Infinity
-  online.base={start,until,stock:resourceKeys.map(k=>BigInt(e.balance[k])),
+  const until=city.pending_events?start:event?start+(Date.parse(event)-Date.parse(city.estimated_at))/speed:Infinity
+  online.base={start,until,speed,stock:resourceKeys.map(k=>BigInt(e.balance[k])),
     carry:city.projection.carry.map(BigInt),rate:resourceKeys.map(k=>BigInt(e.rate_per_hour[k])),
     caps:resourceKeys.map(k=>BigInt(k==='crop'?e.granary_capacity:e.warehouse_capacity))}
   online.needsSync=until<=start
@@ -133,7 +175,7 @@ function applyCity(city){
     }else if(level)town.plots[slot-19]={key:code,level}
     if(job?.building_id===site.id){
       town.job=slot<=18?{field:slot-1}:{plot:slot-19,key:code}
-      town.job.due=start+Date.parse(job.finish_at)-Date.parse(city.estimated_at)
+      town.job.due=start+(Date.parse(job.finish_at)-Date.parse(city.estimated_at))/speed
     }
   }
   $('liveStatus').hidden=false
@@ -188,7 +230,7 @@ function livePanel(now){
   })
   $('duration').textContent=job?jobLabel(job):'建造耗时'
   $('time').textContent=job?(job.due>now?clockLabel((job.due-now)/1000):'结算中'):
-    next?clockLabel(next.seconds_by_main[town.plots[mainPlot].level-1]):'—'
+    next?clockLabel(next.seconds_by_main[town.plots[mainPlot].level-1]/online.base.speed):'—'
   $('build').disabled=!!issue
   $('build').textContent=issue||(!key?'选择建筑':level||!inVillage?'升级至 '+(level+1)+' 级':'建造'+buildings[key][0])
 }

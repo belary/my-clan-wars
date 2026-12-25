@@ -230,6 +230,13 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #connect small{font-size:13px;color:#785533}
 #connect .low{color:#ad341e}
 #activeTown,#landName,#townNames span{display:block;max-width:10em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#playSpeed{display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:bold;color:#51361d}
+#playSpeed select,#playSpeed button{font:inherit;margin:0;padding:3px 6px;border:1px solid #916834;border-radius:4px;color:#543715;background:#ffe4a3}
+#playSpeed select{background:#fff6df}
+#playSpeed button{min-width:26px;font-size:15px;line-height:1.2;cursor:pointer}
+#playSpeed button:disabled{opacity:.45;cursor:default}
+#playSpeed button:enabled:hover{background:#f0c875}
+.bar:has(#playSpeed:not([hidden])){flex-wrap:wrap;gap:5px;padding-block:5px}
 #liveStatus{color:#256753;font-weight:bold}
 .chart #liveStatus{display:none}
 #notice{background:#ffe4b8;color:#913e20;text-align:center;padding:8px;font-size:14px}
@@ -270,6 +277,15 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
     <button type="button" id="unveil" aria-pressed="false" title="只在原型中临时移除海雾">全图预览</button>
   </form>
   <span id="liveStatus" hidden></span>
+  <div id="playSpeed" role="group" aria-label="世界速度" title="影响全世界资源、建造、训练和行军，离线仍生效。耗时显示现实时间，产率按游戏小时计算。" hidden>
+    <span>世界速度</span>
+    <button type="button" id="speedDown" aria-label="降低世界速度">−</button>
+    <select id="speedValue" aria-label="世界倍率">
+      <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option>
+      <option value="10">10×</option><option value="30">30×</option><option value="60">60×</option>
+    </select>
+    <button type="button" id="speedUp" aria-label="提高世界速度">+</button>
+  </div>
   <div class="group" id="trialControls"><small>试玩 · 60 倍速</small><button id="mature" aria-pressed="false">繁荣预览</button><button id="reset">重置</button></div>
 </div>
 <div id="notice" role="status" hidden><span id="noticeText"></span> <button id="retryBuild" type="button" hidden>重试原订单</button></div>

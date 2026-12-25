@@ -170,6 +170,12 @@ func run() error {
 			return fmt.Errorf("game services require migration %d; run -action migrate before starting services", settings.SchemaVersion)
 		}
 	}
+	if *action == "serve" || *action == "worker" || *action == "api" {
+		local := release != "yes" && *action == "serve" && cfg.AuthMode != config.Deployment && cfg.Worker && !state.BrokerEnabled
+		if err = game.ConfigurePlayClock(ctx, local); err != nil {
+			return err
+		}
+	}
 	var cacheConfig citycache.File
 	if path := os.Getenv("SLG_CITY_CACHE_FILE"); path != "" && (*action == "api" || *action == "worker") {
 		if cfg.AuthMode != config.Deployment {

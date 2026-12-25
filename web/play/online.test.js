@@ -84,3 +84,54 @@ test('idle refresh, hidden tab, reconnect, one in-flight read and late response'
   await next
   assert.equal(ctx.town.stock[0],0.999999)
 })
+
+test('world speed scales income and active order, stops at the event and resets to normal',()=>{
+  const {ctx,city}=page()
+  city.play_speed=60
+  city.buildings=[{id:'101',slot:2,code:'crop',level:0}]
+  city.active_order={building_id:'101',finish_at:'2026-12-21T00:02:00Z'}
+  city.projection.next_event=city.active_order.finish_at
+  ctx.applyCity(city)
+  assert.equal(ctx.town.job.due,2000)
+  assert.equal(ctx.project(ctx.session.base,1000)[1],60n)
+  assert.equal(ctx.project(ctx.session.base,5000)[1],120n)
+  assert.equal(ctx.$('speedUp').disabled,true)
+  city.play_speed=1
+  ctx.applyCity(city)
+  assert.equal(ctx.town.job.due,120000)
+  assert.equal(ctx.$('speedDown').disabled,true)
+  delete city.play_speed
+  ctx.applyCity(city)
+  assert.equal(ctx.$('playSpeed').hidden,true)
+})
+
+test('speed buttons wait for server confirmation and recover on a lost response',async()=>{
+  const {ctx,city}=page()
+  city.play_speed=1
+  ctx.session.path='/cities/1'
+  const select=ctx.$('speedValue')
+  select.options=[{value:'1'},{value:'2'}]
+  select.selectedIndex=0
+  ctx.applyCity(city)
+  let resolve
+  ctx.gameAPI=(path,body)=>{
+    assert.equal(path,'/cities/1/play-speed')
+    assert.equal(body.speed,2)
+    return new Promise(ok=>resolve=ok)
+  }
+  const pending=ctx.$('speedUp').onclick()
+  assert.equal(ctx.session.base.speed,1)
+  assert.equal(select.disabled,true)
+  resolve({...city,play_speed:2})
+  await pending
+  assert.equal(select.value,'2')
+  assert.equal(select.disabled,false)
+  select.selectedIndex=1
+  ctx.gameAPI=async()=>{throw Error('timeout')}
+  await ctx.$('speedDown').onclick()
+  assert.equal(ctx.session.needsSync,true)
+  assert.equal(select.value,'2')
+  ctx.gameAPI=async()=>city
+  await ctx.syncCity()
+  assert.equal(select.value,'1')
+})

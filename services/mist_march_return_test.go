@@ -112,12 +112,7 @@ func TestMySQLMarchReturnBeforeAttack(t *testing.T) {
 	if err := f.s.HandleWake(ctx, wake); err != nil {
 		t.Fatal(err)
 	}
-	third := addMarchCity(t, f, "return-attacker")
-	tile := scalar(t, db, `SELECT t.id FROM map_tile t JOIN city src ON src.id=? JOIN map_tile a ON a.id=src.tile_id WHERE t.world_id=src.world_id AND t.can_found_city=1 AND (CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))*(CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))+(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))*(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))=25 AND NOT EXISTS(SELECT 1 FROM city c WHERE c.tile_id=t.id) LIMIT 1`, from.City)
-	exec(t, db, "UPDATE city SET tile_id=? WHERE id=?", tile, third.City)
-	exec(t, db, `INSERT INTO city_building(city_id,building_type_id,slot_no,level) SELECT ?,b.id,30,1 FROM cfg_building b JOIN game_world w ON w.ruleset_id=b.ruleset_id WHERE w.id=? AND b.code='rally' ON DUPLICATE KEY UPDATE level=1`, third.City, f.world)
-	exec(t, db, `INSERT INTO city_troop(city_id,troop_type_id,quantity) SELECT ?,t.id,4 FROM cfg_troop t JOIN game_world w ON w.ruleset_id=t.ruleset_id WHERE w.id=? AND t.code='obs_shield'`, third.City, f.world)
-	rebuildBattleFixture(t, f, third.City)
+	third := addMarchAttacker(t, f, from.City, 4)
 	sel := marchSelectionFor(t, f, from.City, 4)
 	p, err := f.s.MarchPreview(ctx, MarchTarget(third), sel)
 	if err != nil || !p.Arrival.Equal(r.Preview.ExpectedReturn) {

@@ -12,7 +12,8 @@ import (
 
 // One statement gives both the original authorization chain and a consistent
 // view of inventory, sites, construction and the world-wide event boundary.
-const stateReadSQL = `SELECT UTC_TIMESTAMP(6),
+const stateReadSQL = "SELECT UTC_TIMESTAMP(6)," + stateFields
+const stateFields = `
  (SELECT due_at FROM world_event WHERE world_id=? AND city_id=0 AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1),
  ` + citystate.Columns + ` FROM city c ` + cityRelations + `
  JOIN cfg_ruleset r ON r.id=w.ruleset_id AND r.code=? AND r.status=1
@@ -25,8 +26,18 @@ func (s *GameService) readCityState(ctx context.Context, world, player, city int
 	var row citystate.Record
 	out := models.City{ID: city}
 	dest := append([]any{&ref, &due}, row.Dest()...)
+	query := stateReadSQL
+	var gameAt time.Time
+	var speed int
+	if s.PlayWorld != 0 {
+		if s.PlayWorld != world {
+			return out, ErrForbidden
+		}
+		query = "SELECT UTC_TIMESTAMP(6),(SELECT " + playInstant + " FROM dev_play_clock WHERE world_id=w.id),(SELECT rate FROM dev_play_clock WHERE world_id=w.id)," + stateFields
+		dest = append([]any{&ref, &gameAt, &speed}, dest[1:]...)
+	}
 	start := s.Now()
-	if err := s.DB.QueryRowContext(sqlstats.Stage(ctx, "city_state"), stateReadSQL, world, MistRuleset, city, world, player).Scan(dest...); err != nil {
+	if err := s.DB.QueryRowContext(sqlstats.Stage(ctx, "city_state"), query, world, MistRuleset, city, world, player).Scan(dest...); err != nil {
 		return out, err
 	}
 	if s.CheckUTC == nil {
@@ -37,7 +48,12 @@ func (s *GameService) readCityState(ctx context.Context, world, player, city int
 	if err := row.Decode(); err != nil {
 		return out, err
 	}
-	return projectState(city, row.State, due, ref)
+	if speed != 0 {
+		ref = gameAt
+	}
+	result, err := projectState(city, row.State, due, ref)
+	result.PlaySpeed = speed
+	return result, err
 }
 
 func projectState(city int64, row citystate.State, due sql.NullTime, ref time.Time) (models.City, error) {

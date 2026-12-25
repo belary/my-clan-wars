@@ -78,11 +78,11 @@ async function goldOpen(){
  try{
  const q=await gameAPI(online.path+'/orders/'+job.id+'/finish-quote')
  if(!goldCurrent(state)||goldJob()?.id!==job.id||location.hash!==view)return
- gold.quote=q;gold.balance=q.balance;gold.expires=performance.now()+q.remaining_seconds*1000
+ gold.quote=q;gold.balance=q.balance;gold.expires=performance.now()+q.remaining_seconds*1000/online.base.speed
  $('finishTown').textContent=online.guide.name||$('activeTown').textContent
  $('finishSite').textContent=(job.site.slot<=18?'资源田 ':'建筑位 ')+job.site.slot+' · '+goldName(q.building_code)
  $('finishLevels').textContent=q.current_level+' → '+q.target_level
- $('finishRemaining').textContent=clockLabel(q.remaining_seconds)
+ $('finishRemaining').textContent=clockLabel(q.remaining_seconds/online.base.speed)
  $('finishPrice').textContent=q.price+' 枚金币'
  $('finishBalances').textContent=q.balance+' → '+(q.balance_after??'—')
  $('finishReason').textContent=goldReasons[q.reason]||'付款后立即完成本单，原建造材料不再重复扣除。'

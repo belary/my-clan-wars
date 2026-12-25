@@ -31,6 +31,11 @@ func (s *GameService) commitCity(ctx context.Context, tx *sql.Tx, start time.Tim
 // Invalidate every changed city before the one SQL commit. Never publish
 // a partially committed pair when one cache operation fails.
 func (s *GameService) commitCities(ctx context.Context, tx *sql.Tx, start time.Time, w world, worldID int64, cities ...int64) error {
+	return s.commitCitiesTimed(ctx, tx, start, w, worldID, nil, cities...)
+}
+
+func (s *GameService) commitCitiesTimed(ctx context.Context, tx *sql.Tx, start time.Time, w world, worldID int64, timer *marchTimer, cities ...int64) error {
+	timer.step("invalidate")
 	seen := map[int64]bool{}
 	for _, city := range cities {
 		if city == 0 || seen[city] {
@@ -48,7 +53,7 @@ func (s *GameService) commitCities(ctx context.Context, tx *sql.Tx, start time.T
 			s.count("city_invalidated")
 		}
 	}
-	return s.commitAt(ctx, tx, start)
+	return s.commitAtTimed(ctx, tx, start, timer)
 }
 
 type rebuildKey struct{}

@@ -9,6 +9,7 @@ import (
 )
 
 type City struct {
+	PlaySpeed      int             `json:"play_speed,omitempty"`
 	ReadRevision   int64           `json:"read_rev,string,omitempty"`
 	ID             int64           `json:"id,string"`
 	WorldPlayerID  int64           `json:"world_player_id,string"`

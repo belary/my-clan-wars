@@ -141,7 +141,7 @@ type battleDefenderSnapshot struct {
 	Stock      models.Goods         `json:"stock"`
 }
 
-func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time) error {
+func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time, timer *marchTimer) error {
 	if e.Type != 3 || e.SubjectType != 2 || e.Priority != 40 || now.Before(e.Due) || src.Player == dst.Player || !src.Published.Equal(dst.Published) {
 		return fmt.Errorf("invalid arrival")
 	}
@@ -159,6 +159,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	if err != nil {
 		return err
 	}
+	timer.step("compute")
 	a, err := src.Economy.At(e.Due)
 	if err != nil {
 		return err
@@ -179,6 +180,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 			return err
 		}
 	}
+	timer.step("write")
 	defenderSnapshot := battleDefenderSnapshot{troop, defense, wall, protection, d.Balance}
 	for _, v := range []struct {
 		id            int64
@@ -240,6 +242,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	if _, err = tx.ExecContext(ctx, "UPDATE world_event SET status=1,processed_at=?,retry_after=NULL,last_error='' WHERE id=?", now, e.ID); err != nil {
 		return err
 	}
+	timer.step("derive")
 	// Derive after all authoritative changes, including the new return boundary.
 	for _, v := range []struct {
 		id    int64

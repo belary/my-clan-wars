@@ -24,10 +24,22 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 // A delivery may wake a queue. Only the due database head can commit.
 // target=0 is used by the scanner and synchronous catch-up.
 func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
+	var probe time.Time
+	if s.Observer != nil {
+		probe = time.Now()
+	}
 	advanced, err := s.processScopedHead(ctx, worldID, scope, target, 0, source)
 	var pair *pairedHead
 	if errors.As(err, &pair) {
-		return s.processMarchPrerequisite(ctx, worldID, pair.event, target, source)
+		var elapsed time.Duration
+		if s.Observer != nil {
+			elapsed = time.Since(probe)
+			s.Observer.Duration("march_probe_"+marchSource(source), elapsed)
+		}
+		return s.processMarchPrerequisite(ctx, worldID, pair.event, target, source, elapsed)
+	}
+	if s.Observer != nil && err != nil {
+		s.count("head_error_" + marchSource(source) + "_" + marchError(err))
 	}
 	return advanced, err
 }
@@ -73,6 +85,9 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 		if status == 1 || status == 2 {
 			if status == 1 {
 				s.count("wake_duplicate")
+				if s.Observer != nil {
+					s.count("head_duplicate_" + marchSource(source))
+				}
 			}
 			return false, nil
 		}
@@ -82,12 +97,18 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	}
 	e, err := head(ctx, tx, worldID, scope, w.Code)
 	if errors.Is(err, sql.ErrNoRows) {
+		if s.Observer != nil {
+			s.count("head_idle_" + marchSource(source))
+		}
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
 	if e.Due.After(now) {
+		if s.Observer != nil {
+			s.count("head_idle_" + marchSource(source))
+		}
 		return false, nil
 	}
 	if e.Global || e.Status == 2 || (e.Retry.Valid && e.Retry.Time.After(now)) {

@@ -17,17 +17,31 @@ func (s *GameService) businessTime(ctx context.Context, tx *sql.Tx) (time.Time, 
 		return a.UTC(), nil
 	}
 	var db time.Time
-	err := tx.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6)").Scan(&db)
+	var game time.Time
+	var err error
+	if s.PlayWorld != 0 {
+		err = tx.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6),"+playInstant+" FROM dev_play_clock WHERE world_id=?", s.PlayWorld).Scan(&db, &game)
+	} else {
+		err = tx.QueryRowContext(ctx, "SELECT UTC_TIMESTAMP(6)").Scan(&db)
+	}
 	if err != nil {
 		return time.Time{}, errors.Join(ErrClock, err)
 	}
 	if s.CheckUTC(a, db, s.Now()) != nil {
 		return time.Time{}, ErrClock
 	}
+	if s.PlayWorld != 0 {
+		return game.UTC(), nil
+	}
 	return db.UTC(), nil
 }
 
 func (s *GameService) commitAt(ctx context.Context, tx *sql.Tx, start time.Time) error {
+	return s.commitAtTimed(ctx, tx, start, nil)
+}
+
+func (s *GameService) commitAtTimed(ctx context.Context, tx *sql.Tx, start time.Time, timer *marchTimer) error {
+	timer.step("clock_check")
 	if s.CheckUTC != nil {
 		end, err := s.businessTime(ctx, tx)
 		if err != nil || end.Before(start) {
@@ -38,5 +52,12 @@ func (s *GameService) commitAt(ctx context.Context, tx *sql.Tx, start time.Time)
 			return ErrClock
 		}
 	}
-	return tx.Commit()
+	timer.step("commit")
+	err := tx.Commit()
+	if err != nil {
+		timer.stop("commit_unknown")
+	} else {
+		timer.stop("committed")
+	}
+	return err
 }

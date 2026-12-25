@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"time"
 
 	"my-clan-wars/internal/citystate"
 )
@@ -13,18 +14,25 @@ type pairedHead struct{ event }
 func (*pairedHead) Error() string { return "arrival requires both city locks" }
 
 func lockMistPair(ctx context.Context, tx *sql.Tx, worldID, first, second int64) (world, citystate.State, citystate.State, error) {
+	return lockMistPairTimed(ctx, tx, worldID, first, second, nil)
+}
+
+func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second int64, timer *marchTimer) (world, citystate.State, citystate.State, error) {
 	var a, b citystate.State
 	if first <= 0 || second <= 0 || first == second {
 		return world{}, a, b, ErrInvalid
 	}
+	timer.step("world_lock")
 	w, err := lockWorld(ctx, tx, worldID, true)
 	if err != nil {
 		return w, a, b, err
 	}
+	timer.step("city_lock_1")
 	a, err = lockMistCity(ctx, tx, w, worldID, min(first, second))
 	if err != nil {
 		return w, a, b, err
 	}
+	timer.step("city_lock_2")
 	b, err = lockMistCity(ctx, tx, w, worldID, max(first, second))
 	if first > second {
 		a, b = b, a
@@ -44,11 +52,12 @@ func earlierEvent(a, b event) bool {
 
 // The caller has released its original locks. Each iteration chooses a
 // strictly earlier dependency and releases both city locks before following it.
-func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int64, e event, target int64, source string) (bool, error) {
+func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int64, e event, target int64, source string, probe time.Duration) (bool, error) {
 	ctx, cancel := s.databaseContext(ctx)
 	defer cancel()
 	for range s.MaxCatchup {
-		prior, err := s.marchPrerequisite(ctx, worldID, e)
+		prior, err := s.marchPrerequisite(ctx, worldID, e, source, probe)
+		probe = 0
 		if err != nil {
 			return false, err
 		}
@@ -64,16 +73,42 @@ func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int6
 	return false, ErrBacklog
 }
 
-func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e event) (event, error) {
-	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e event, source string, probe time.Duration) (next event, resultErr error) {
+	timer := s.startMarch(worldID, e, source, probe)
+	begin := s.DB.BeginTx
+	var conn *sql.Conn
+	if timer != nil {
+		defer func() { timer.publish(s.Observer, resultErr) }()
+		var err error
+		conn, err = s.DB.Conn(ctx)
+		if err != nil {
+			return event{}, err
+		}
+		defer func() {
+			if conn != nil {
+				conn.Close()
+			}
+		}()
+		begin = conn.BeginTx
+		timer.step("begin")
+	}
+	tx, err := begin(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return event{}, err
 	}
 	defer tx.Rollback()
-	w, main, peer, err := lockMistPair(ctx, tx, worldID, e.City, e.Peer)
+	if timer != nil {
+		defer func() {
+			if resultErr != nil {
+				timer.stop(marchError(resultErr))
+			}
+		}()
+	}
+	w, main, peer, err := lockMistPairTimed(ctx, tx, worldID, e.City, e.Peer, timer)
 	if err != nil {
 		return event{}, err
 	}
+	timer.step("heads")
 	now, err := s.businessTime(ctx, tx)
 	if err != nil {
 		return event{}, err
@@ -83,6 +118,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
  FROM world_event WHERE world_id=? AND id=? AND city_id=? AND peer_city_id=? AND event_type=3`,
 		worldID, e.ID, e.City, e.Peer).Scan(&current.Status, &current.Due, &current.Priority, &current.SubjectType, &current.Subject, &current.Retry, &current.Retries)
 	if err == nil && current.Status == 1 {
+		timer.stop("duplicate")
 		return event{}, nil
 	}
 	if errors.Is(err, sql.ErrNoRows) {
@@ -117,10 +153,22 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 	}
 	if prior.ID == 0 {
 		e.Retries = current.Retries
-		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now); err != nil {
+		if timer != nil {
+			timer.sample.Retrying = current.Retries > 0
+		}
+		timer.step("verify")
+		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer); err != nil {
+			if timer != nil {
+				timer.stop(marchError(err))
+			}
 			tx.Rollback()
 			if Transient(err) || ctx.Err() != nil {
 				return event{}, err
+			}
+			// recordFailure takes a new connection, even in a one-slot pool.
+			if conn != nil {
+				conn.Close()
+				conn = nil
 			}
 			if recordErr := s.recordFailure(ctx, worldID, e.City, e, err); recordErr != nil {
 				return event{}, errors.Join(err, recordErr)
@@ -128,7 +176,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			return event{}, err
 		}
 		s.count("event_precommit")
-		if err = s.commitCities(ctx, tx, now, w, worldID, e.City, e.Peer); err != nil {
+		if err = s.commitCitiesTimed(ctx, tx, now, w, worldID, timer, e.City, e.Peer); err != nil {
 			return event{}, err
 		}
 		s.count("event_committed")
@@ -138,5 +186,6 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		// An earlier blocked event must remain at the head.
 		return event{}, ErrBlocked
 	}
+	timer.stop("dependency")
 	return prior, nil
 }
