@@ -206,6 +206,11 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 			if n == s.MaxCatchup {
 				return ErrBacklog
 			}
+			if completed, readErr := s.yieldCompleted(ctx, id, city, e, now); readErr != nil {
+				return readErr
+			} else if completed {
+				continue // Recheck receipt and current head under the command lock.
+			}
 			if _, err = s.processHead(ctx, id, city, 0, "catchup"); err != nil {
 				return err
 			}

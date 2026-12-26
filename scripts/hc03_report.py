@@ -30,9 +30,13 @@ def write(path, rows):
         writer.writerows(rows)
 
 
-def parse(trial):
-    summary = json.loads((trial/"verified.txt").read_text())
+def parse(trial, *, dual_mix=False):
     case, number = trial.name.rsplit("-", 1)
+    if dual_mix:
+        if case not in ("ho-high-50-db100", "ho-high-50-guard100"):
+            raise ValueError(f"unexpected mixed layout: {trial}")
+        case = "mix-"+case
+    summary = json.loads((trial/"verified.txt").read_text())
     data = [json.loads(f.read_text()) for f in trial.glob("*.json")]
     due = seconds(summary["Due"])
     points = defaultdict(list)
@@ -73,6 +77,8 @@ def parse(trial):
             raise ValueError(f"incomplete broker delivery: {trial}")
     elif case.startswith("mix-"):
         expected.update({"read", "monitor"})
+        if dual_mix:
+            expected.add("w2")
     elif case.startswith("sustained"):
         expected.add("monitor")
     if roles != expected or len({n["PID"] for n in data}) != len(expected):
@@ -118,6 +124,12 @@ def parse(trial):
                wait_samples=sum(n>0 for n in points["waits"]), peak_wait=max(points["waits"], default=None),
                pool_waits=sum(n["Pool"]["WaitCount"] for n in data),
                pool_wait_ms=sum(n["Pool"]["WaitDuration"] for n in data)/1e6,
+               queue_depth=first_value("queue_depth"),
+               peak_working_set_bytes=first_value("peak_working_set_bytes"),
+               publish_failed=len(points["publish_failed"]),
+               publish_failed_after_ack=sum(t > max(times["ack"]) for t in times["publish_failed"])
+               if times["ack"] else 0,
+               invalid_wake=len(points["invalid_wake"]),
                received=len(points["received"]), redelivered=len(points["redelivered"]),
                full=len(points["queue_full"]), nack=len(points["nack"]), ack=len(points["ack"]),
                shard_p95=rank(shards), shard_max=max(shards,default=None),

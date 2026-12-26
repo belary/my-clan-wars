@@ -76,9 +76,15 @@ func (c *control) hit(point string) {
 	case <-c.ctx.Done():
 	}
 }
-func (c *control) Count(name string)                                      { c.hit(name) }
-func (c *control) Duration(name string, _ time.Duration)                  { c.hit(name) }
-func (c *control) Scanned(context.Context, *sql.Conn, []services.QueueID) {}
+func (c *control) Count(name string)                     { c.hit(name) }
+func (c *control) Duration(name string, _ time.Duration) { c.hit(name) }
+func (c *control) Scanned(_ context.Context, _ *sql.Conn, ids []services.QueueID) {
+	if len(ids) > 0 && ids[0].City > 0 {
+		c.mu.Lock()
+		c.counts["nonempty_city_page"]++
+		c.mu.Unlock()
+	}
+}
 func (c *control) releaseGate() {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -27,6 +27,16 @@ import (
 	"my-clan-wars/settings"
 )
 
+var recordBrokerPeak func(*testing.T, *services.HCRecord)
+
+func hcScanConfig(t *testing.T, c services.HCConfig) config.RedisConfig {
+	t.Helper()
+	if !strings.HasPrefix(c.ScanAddr, "127.0.0.1:") || c.ScanAddr == "127.0.0.1:6379" || c.Redis == c.ScanAddr || !strings.HasPrefix(c.ScanEnv, "ho02-") {
+		t.Fatal("invalid scan endpoint")
+	}
+	return config.RedisConfig{Addr: c.ScanAddr, Environment: c.ScanEnv, Username: "scanner", Password: os.Getenv("HC03_SCAN_PASSWORD"), Enabled: c.ScanMode == "probe" || c.ScanMode == "coord", ScanEnabled: c.ScanMode == "coord"}
+}
+
 // Run only from the HC03 parent. Each role owns its own connection pool.
 // A test binary keeps the launch path and the local identity list out of
 // deployed executables.
@@ -49,6 +59,9 @@ func TestHC03Node(t *testing.T) {
 	if cfg.Net != "tcp" || cfg.Addr != "127.0.0.1:23491" || !strings.HasPrefix(cfg.DBName, "slg_test_") || !filepath.IsAbs(c.Dir) || filepath.Base(c.Role) != c.Role {
 		t.Fatal("not an isolated test")
 	}
+	if len(c.Legal) > 0 {
+		t.Setenv("SLG_SQL_STATS", "1")
+	}
 	db, err := settings.Open(dsn)
 	must(err)
 	defer db.Close()
@@ -61,12 +74,22 @@ func TestHC03Node(t *testing.T) {
 	defer func() { must(r.Save(filepath.Join(c.Dir, c.Role+".json"), db)) }()
 	clock := &health.Clock{}
 	g := &services.GameService{Now: time.Now, DB: db, CheckUTC: clock.Check, MaxCatchup: 64, Observer: r}
+	if c.Trial == "bare" || c.Trial == "idlebare" {
+		g.Observer = nil
+	}
+	if (c.Trial != "" || (c.Role == "broker" && c.ScanMode != "")) && recordBrokerPeak != nil {
+		defer recordBrokerPeak(t, r)
+	}
 	if c.Redis != "" {
 		g.CityCache, err = citycache.New(c.Binding, c.Redis, os.Getenv("HC03_PASSWORD"), false)
 		must(err)
 		defer g.CityCache.Close()
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 55*time.Second)
+	timeout := 55 * time.Second
+	if c.LongWindow {
+		timeout = 6 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	go func() {
 		for ctx.Err() == nil {
@@ -83,12 +106,48 @@ func TestHC03Node(t *testing.T) {
 	r.Count("ready")
 	switch c.Role {
 	case "w1", "w2":
+		if c.ScanMode != "" {
+			cfg := config.Config{DSN: dsn, Redis: hcScanConfig(t, c)}
+			must(cfg.ValidateWorker())
+			if c.DependencyTime != 0 {
+				// Same fixed business instant as the HC01 serial reference.
+				g.Now = func() time.Time { return time.Unix(c.DependencyTime, 0).UTC() }
+				g.CheckUTC = nil
+			}
+			if c.ScanCrash != "" {
+				if !cfg.Redis.ScanEnabled || c.Role != "w1" {
+					t.Fatal("invalid crash mode")
+				}
+				g.Observer = &hoCrash{HCRecord: r, point: c.ScanCrash}
+			}
+			r.TrackPages = true
+			time.Sleep(time.Until(c.Start.Add(100 * time.Millisecond)))
+			r.Count("worker_start")
+			Run(ctx, g, cfg)
+			return
+		}
 		must(services.HCScan(ctx, g, r, c.Start.Add(100*time.Millisecond), time.Second))
 	case "broker":
 		if !strings.HasPrefix(c.Topic, "persistent://public/default/hc03-") {
 			t.Fatal("invalid test topic")
 		}
 		conf := config.Config{PulsarURL: "pulsar://127.0.0.1:26691", PulsarTopic: c.Topic, PulsarSubscription: "hc03"}.WorkerDefaults()
+		switch os.Getenv("HC04_CANDIDATE_DEPTH") {
+		case "":
+		case "32":
+			conf.QueueDepth = 32
+		default:
+			t.Fatal("invalid HC04 candidate")
+		}
+		must(conf.ValidateWorker())
+		r.Point("queue_depth", int64(conf.QueueDepth))
+		if c.ScanMode != "" {
+			conf.Redis = hcScanConfig(t, c)
+			conf.DSN = dsn
+			must(conf.ValidateWorker())
+			Run(ctx, g, conf)
+			return
+		}
 		// Keep the normal 30 second fallback period, with the first pass before
 		// the due instant. Run the real publisher, sharded dispatch and ACK path.
 		scan := make(chan error, 1)
@@ -99,6 +158,9 @@ func TestHC03Node(t *testing.T) {
 			t.Fatal("broker returned early", err)
 		}
 		must(<-scan)
+		if recordBrokerPeak != nil {
+			recordBrokerPeak(t, r)
+		}
 		for _, k := range []string{"broker_connected", "received", "ack"} {
 			found := false
 			for _, p := range r.Points {
@@ -123,10 +185,24 @@ func TestHC03Node(t *testing.T) {
 			must(err)
 			go cc.Run(ctx, db, c.Binding)
 		}
+		if len(c.Legal) > 0 {
+			handler = hoSQL(handler, r)
+		}
+		if c.YieldMS != 0 {
+			next := handler
+			handler = http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				ctx := services.WithHCYield(req.Context(), c.YieldMS, c.Role+"/"+req.Header.Get("X-HO-Operation"), r)
+				next.ServeHTTP(w, req.WithContext(ctx))
+			})
+		}
 		srv := httptest.NewServer(handler)
 		defer srv.Close()
 		client := srv.Client()
 		client.Timeout = 15 * time.Second
+		if len(c.Legal) > 0 {
+			runHOCommands(t, c, client, srv.URL, r)
+			return
+		}
 		call := func(i int, write bool) error {
 			actor := c.Actors[i]
 			path := fmt.Sprintf("%s/api/v1/worlds/%d/cities/%d", srv.URL, actor.World, actor.City)
@@ -176,7 +252,15 @@ func TestHC03Node(t *testing.T) {
 			return nil
 		}
 		if c.Role != "read" {
-			time.Sleep(time.Until(c.Start.Add(100 * time.Millisecond)))
+			offset := 100 * time.Millisecond
+			if c.Trial == "early" {
+				offset = 0
+			}
+			if c.Trial == "late" {
+				offset = 250 * time.Millisecond
+			}
+			time.Sleep(time.Until(c.Start.Add(offset)))
+			r.Count("probe_start")
 			must(call(0, true))
 			return
 		}

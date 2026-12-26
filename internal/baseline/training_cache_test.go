@@ -19,9 +19,7 @@ func TestTrainingCacheRecovery(t *testing.T) {
 	must(t, err)
 	a, b := d.node(t, bin, "api", nil, nil), d.node(t, bin, "api", nil, nil)
 	var original models.City
-	b.check(t, d.path(0), "", 200, &original)
-	old, revision, err := d.game.CityCache.Read(ctx, actor.city, actor.player)
-	must(t, err)
+	old, revision := d.warmSource(t, b, &original)
 	var legacy map[string]any
 	must(t, json.Unmarshal(old, &legacy))
 	delete(legacy, "format")

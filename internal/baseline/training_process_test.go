@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"my-clan-wars/config"
 	"my-clan-wars/models"
 	"my-clan-wars/services"
 )
@@ -51,12 +52,24 @@ func nodeTrainingBody(t *testing.T, d *dataset, i int, request string, quantity 
 }
 
 func trainingNode(t *testing.T, d *dataset, bin, role string) *cacheNode {
+	return startMarchNode(t, d, bin, role, config.Config{})
+}
+
+func startMarchNode(t *testing.T, d *dataset, bin, role string, broker config.Config) *cacheNode {
 	t.Helper()
 	addr, control := freeAddress(t), freeAddress(t)
 	dir := t.TempDir()
 	cfg := filepath.Join(dir, "node.yaml")
 	content := readReleaseFile(t, "../../deploy", role+".yaml")
 	content = strings.ReplaceAll(strings.ReplaceAll(content, "127.0.0.1:18081", addr), "127.0.0.1:18082", addr)
+	if role == "worker" && broker.Redis.ScanEnabled {
+		r := broker.Redis
+		if !strings.HasPrefix(r.Addr, "127.0.0.1:") || r.Addr == "127.0.0.1:6379" || !strings.HasPrefix(r.Environment, "ho04-") {
+			t.Fatal("invalid isolated scan configuration")
+		}
+		content = strings.Replace(content, "  enabled: false", "  enabled: true", 1)
+		content = strings.Replace(content, "  scan_enabled: false", "  scan_enabled: true\n  environment: "+r.Environment, 1)
+	}
 	must(t, os.WriteFile(cfg, []byte(content), 0600))
 	key := rand.Text() + rand.Text()
 	keyPath := filepath.Join(dir, "key")
@@ -69,6 +82,13 @@ func trainingNode(t *testing.T, d *dataset, bin, role string) *cacheNode {
 	cmd.Env = append(os.Environ(), "SLG_DSN="+d.dsn, "SLG_DEV_TOKEN=", "SLG_CITY_CACHE_FILE=",
 		"SLG_REDIS_ADDR=", "SLG_PULSAR_URL=", "SLG_TEST_IDENTITIES_FILE="+identityPath, "GIN_MODE=release",
 		"SLG_D6_FAULT_ENABLE=1", "SLG_D6_FAULT_ADDR="+control, "SLG_D6_FAULT_TOKEN_FILE="+keyPath)
+	if role == "worker" && broker.Redis.ScanEnabled {
+		cmd.Env = append(cmd.Env, "SLG_REDIS_ADDR="+broker.Redis.Addr, "SLG_REDIS_USERNAME="+broker.Redis.Username, "SLG_REDIS_PASSWORD="+broker.Redis.Password)
+	}
+	if broker.PulsarURL != "" {
+		cmd.Env = append(cmd.Env, "SLG_PULSAR_URL="+broker.PulsarURL, "SLG_PULSAR_TOPIC="+broker.PulsarTopic,
+			"SLG_PULSAR_SUBSCRIPTION="+broker.PulsarSubscription, "SLG_PULSAR_TOKEN=")
+	}
 	logFile, err := os.Create(filepath.Join(dir, "node.log"))
 	must(t, err)
 	cmd.Stdout, cmd.Stderr = logFile, logFile
@@ -90,7 +110,7 @@ func trainingNode(t *testing.T, d *dataset, bin, role string) *cacheNode {
 		defer res.Body.Close()
 		return res.StatusCode == 200
 	})
-	if role == "worker" {
+	if role == "worker" && broker.PulsarURL == "" {
 		n.set(t, "scan", `{"disabled":true}`)
 	}
 	return n

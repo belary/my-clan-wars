@@ -119,6 +119,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		worldID, e.ID, e.City, e.Peer).Scan(&current.Status, &current.Due, &current.Priority, &current.SubjectType, &current.Subject, &current.Retry, &current.Retries)
 	if err == nil && current.Status == 1 {
 		timer.stop("duplicate")
+		noteDuplicate(ctx, worldID, e, source)
 		return event{}, nil
 	}
 	if errors.Is(err, sql.ErrNoRows) {

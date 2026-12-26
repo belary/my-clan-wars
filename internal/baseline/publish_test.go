@@ -12,8 +12,16 @@ import (
 )
 
 func pending(t *testing.T, n int, due time.Time) *dataset {
+	return pendingAt(t, n, func() time.Time { return due })
+}
+
+// For early delivery probes start the lead time after migrations, which
+// can exceed the entire early window on a busy disk.
+func pendingAt(t *testing.T, n int, deadline func() time.Time) *dataset {
+	g, dsn := migratedGame(t)
+	due := deadline()
 	start := due.UTC().Truncate(time.Second).Add(-150 * time.Second)
-	d := newDataset(t, n, start)
+	d := seedDataset(t, g, dsn, n, start)
 	for i := range d.cities {
 		o, err := d.build(t.Context(), i)
 		must(t, err)

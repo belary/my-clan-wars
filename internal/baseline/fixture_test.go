@@ -66,12 +66,18 @@ func legacySample(t *testing.T, g *services.GameService, start time.Time) {
 
 func newDataset(t *testing.T, n int, start time.Time) *dataset {
 	t.Helper()
+	g, dsn := migratedGame(t)
+	return seedDataset(t, g, dsn, n, start)
+}
+
+func migratedGame(t *testing.T) (*services.GameService, string) {
+	t.Helper()
 	ctx := t.Context()
 	pool, dsn := testdb.OpenWithDSN(t)
 	g, err := services.New(pool)
 	must(t, err)
 	must(t, settings.MigrateMist(ctx, g.DB, "../../migrations"))
-	return seedDataset(t, g, dsn, n, start)
+	return g, dsn
 }
 
 func seedDataset(t *testing.T, g *services.GameService, dsn string, n int, start time.Time) *dataset {

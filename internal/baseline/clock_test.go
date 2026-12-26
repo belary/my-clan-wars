@@ -130,7 +130,7 @@ func TestClockCommand(t *testing.T) {
 }
 
 func TestClockEarlyWake(t *testing.T) {
-	d := pending(t, 1, time.Now().Add(9*time.Second))
+	d := pendingAt(t, 1, func() time.Time { return time.Now().Add(9 * time.Second) })
 	g, s := d.game, d.cities[0]
 	c := &health.Clock{}
 	g.CheckUTC = c.Check

@@ -20,14 +20,21 @@ func HCShard(c MarchTarget) int {
 }
 
 type HCConfig struct {
-	Start            time.Time
-	World            int64
-	Role, Dir, Topic string
-	Actors           []MarchTarget
-	Tokens           []string
-	Binding          citycache.Binding
-	Redis            string
-	Reads            int
+	ScanMode, ScanAddr, ScanEnv string
+	ScanCrash                   string
+	DependencyTime              int64
+	Legal                       []HCAction
+	LongWindow                  bool
+	Trial                       string
+	YieldMS                     int
+	Start                       time.Time
+	World                       int64
+	Role, Dir, Topic            string
+	Actors                      []MarchTarget
+	Tokens                      []string
+	Binding                     citycache.Binding
+	Redis                       string
+	Reads                       int
 }
 
 type HCPoint struct {
@@ -36,12 +43,13 @@ type HCPoint struct {
 	Value int64
 }
 type HCRecord struct {
-	mu      sync.Mutex
-	Role    string
-	PID     int
-	Points  []HCPoint
-	Battles []MarchSample
-	Pool    sql.DBStats
+	TrackPages bool
+	mu         sync.Mutex
+	Role       string
+	PID        int
+	Points     []HCPoint
+	Battles    []MarchSample
+	Pool       sql.DBStats
 }
 
 func (r *HCRecord) Point(k string, n int64) {
@@ -59,6 +67,11 @@ func (r *HCRecord) ObserveMarch(m MarchSample) {
 }
 func (r *HCRecord) Scanned(_ context.Context, _ *sql.Conn, q []QueueID) {
 	r.Point("discovered", int64(len(q)))
+	if r.TrackPages && len(q) > 0 && q[0].City > 0 {
+		r.Point("page_first", q[0].City)
+		r.Point("page_last", q[len(q)-1].City)
+		r.Point("page_size", int64(len(q)))
+	}
 }
 func (r *HCRecord) Save(file string, db *sql.DB) error {
 	r.Pool = db.Stats()
@@ -92,4 +105,10 @@ func HCScan(ctx context.Context, s *GameService, r *HCRecord, start time.Time, i
 			return nil
 		}
 	}
+}
+
+// HCAction is sent only to the isolated test child, never a deployed API.
+type HCAction struct {
+	Actor                              int
+	Kind, Path, Body, Changed, Request string
 }

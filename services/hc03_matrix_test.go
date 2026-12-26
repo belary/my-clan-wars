@@ -58,16 +58,26 @@ func TestHC03Matrix(t *testing.T) {
 }
 
 func (a *arena) runNodes(t *testing.T, mode, dir string) {
+	a.runWithFault(t, mode, dir, nil)
+}
+
+func (a *arena) runWithFault(t *testing.T, mode, dir string, inject func()) {
 	hcMust(t, os.Mkdir(dir, 0700))
 	a.restore(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	timeout := 60 * time.Second
+	if a.window > 5 {
+		timeout = 6 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	db := a.s.DB
 	var allow strings.Builder
-	c := HCConfig{Dir: dir, World: a.world, Actors: []MarchTarget{a.target, a.home}}
+	c := HCConfig{LongWindow: a.window > 5, Dir: dir, World: a.world, Actors: []MarchTarget{a.target, a.home}}
 	if a.cold.City != 0 {
 		c.Actors = append(c.Actors, a.cold)
 	}
+	c.Legal = a.legal
+	c.Actors = append(c.Actors, a.extra...)
 	for _, actor := range c.Actors {
 		var secret [32]byte
 		_, err := rand.Read(secret[:])
@@ -82,9 +92,19 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 	var roles []string
 	lead := 2
 	switch mode {
+	case "legal1", "legal2", "retry1", "retry2", "alone", "idle", "idlebare":
+		roles = []string{"api1"}
+		if mode != "alone" {
+			roles = append(roles, "w1", "w2")
+		}
+		if strings.HasSuffix(mode, "2") {
+			roles = append(roles, "api2")
+		}
 	case "two":
 		roles = []string{"w1", "w2"}
-	case "api":
+	case "oneapi":
+		roles = []string{"w1", "w2", "api1"}
+	case "early", "late", "bare", "api":
 		roles = []string{"w1", "w2", "api1", "api2"}
 	case "pulsar":
 		lead = 4
@@ -94,13 +114,24 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 		roles = []string{"w1"}
 	default:
 		roles = []string{"w1", "read"}
+		if a.scan != nil {
+			roles = []string{"w1", "w2", "read"}
+		}
 		if strings.HasSuffix(mode, "20") {
 			c.Reads = 20
 		} else if strings.HasSuffix(mode, "100") {
 			c.Reads = 100
 		}
 	}
-	var password string
+	if strings.HasPrefix(filepath.Base(dir), "ho-") {
+		c.Trial = mode
+		c.YieldMS = a.yieldMS
+	}
+	var password, scanPassword string
+	if a.scan != nil {
+		c.ScanAddr, c.ScanEnv, c.ScanMode = a.scan.server.Address, a.scan.env, a.scan.mode
+		scanPassword = a.scan.server.Password
+	}
 	var admin *citycache.Client
 	if strings.HasPrefix(mode, "guard") {
 		var rule int64
@@ -118,8 +149,21 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 		defer admin.Close()
 		hcMust(t, admin.Enable(ctx, db, gen))
 	}
-	c.Start = time.Now().UTC().Truncate(time.Second).Add(time.Duration(lead) * time.Second)
-	a.shift(t, c.Start)
+	if c.LongWindow {
+		lead = 10
+	}
+	start := func() time.Time { return time.Now().UTC().Truncate(time.Second).Add(time.Duration(lead) * time.Second) }
+	due := start()
+	if inject != nil {
+		due = time.Now().UTC().Truncate(time.Second)
+	}
+	a.shift(t, due)
+	c.Start = due
+	if inject != nil {
+		inject()
+		hcCompare(t, a.ref[0], a.snapshot(t, due.Sub(a.due)))
+		c.Start = start()
+	}
 	// The controls were prepared before the marches. Publish all wakeups
 	// in a stable order, with unrelated work at the back of this burst.
 	if mode == "pulsar" {
@@ -131,7 +175,7 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 		payload, err := json.Marshal(c)
 		hcMust(t, err)
 		cmd := proc.CommandContext(ctx, os.Getenv("HC03_BIN"), "-test.run=^TestHC03Node$", "-test.v")
-		cmd.Env = append(os.Environ(), "HC03_NODE="+string(payload), "HC03_DSN="+a.dsn, "HC03_PASSWORD="+password)
+		cmd.Env = append(os.Environ(), "HC03_NODE="+string(payload), "HC03_DSN="+a.dsn, "HC03_PASSWORD="+password, "HC03_SCAN_PASSWORD="+scanPassword)
 		log, err := os.Create(filepath.Join(dir, role+".log"))
 		hcMust(t, err)
 		defer log.Close()
@@ -140,11 +184,25 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 		processes = append(processes, cmd)
 	}
 	deadline := c.Start.Add(45 * time.Second)
+	if c.LongWindow {
+		deadline = c.Start.Add(5 * time.Minute)
+	}
 	watch := &HCRecord{Role: "monitor"}
 	watch.Point("target_shard", int64(HCShard(a.target)))
 	if a.cold.City != 0 {
 		watch.Point("build_shard", int64(HCShard(a.cold)))
 		watch.Point("training_shard", int64(HCShard(a.train)))
+	}
+	var cutoff int64
+	if len(c.Legal) > 0 {
+		cutoff = scalar(t, db, "SELECT COALESCE(MAX(id),0) FROM world_event")
+		if cutoff == 0 {
+			t.Fatal("missing legal fixture history")
+		}
+	}
+	var measured *hoMonitor
+	if c.Trial != "" {
+		measured = hoStart(t, db, watch)
 	}
 	time.Sleep(time.Until(c.Start))
 	// A first visible commit is an upper bound: record the polling timestamp
@@ -152,9 +210,16 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 	var build, train bool
 	for {
 		var pending, building, training, waiting int
-		hcMust(t, db.QueryRowContext(ctx, `SELECT COUNT(*),COALESCE(SUM(event_type=1),0),COALESCE(SUM(event_type=2),0),
+		query := `SELECT COUNT(*),COALESCE(SUM(event_type=1),0),COALESCE(SUM(event_type=2),0),
  (SELECT COUNT(*) FROM performance_schema.data_lock_waits w JOIN performance_schema.data_locks l ON l.ENGINE=w.ENGINE AND l.ENGINE_LOCK_ID=w.REQUESTING_ENGINE_LOCK_ID WHERE l.OBJECT_SCHEMA=DATABASE())
- FROM world_event WHERE status<>1 AND event_type IN (1,2,3)`).Scan(&pending, &building, &training, &waiting))
+ FROM world_event WHERE status<>1 AND event_type IN (1,2,3) `
+		if cutoff != 0 {
+			query += fmt.Sprintf("AND id<=%d", cutoff)
+		}
+		hcMust(t, db.QueryRowContext(ctx, query).Scan(&pending, &building, &training, &waiting))
+		if measured != nil && waiting > 0 {
+			measured.sample(t)
+		}
 		watch.Point("pending", int64(pending))
 		watch.Point("waits", int64(waiting))
 		if a.cold.City != 0 {
@@ -176,7 +241,27 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 	if strings.HasPrefix(mode, "db") || strings.HasPrefix(mode, "guard") {
 		time.Sleep(time.Until(c.Start.Add(3200 * time.Millisecond)))
 	}
+	if len(c.Legal) > 0 {
+		for _, role := range roles {
+			if !strings.HasPrefix(role, "api") {
+				continue
+			}
+			for {
+				if _, err := os.Stat(filepath.Join(dir, role+".done")); err == nil {
+					break
+				}
+				if time.Now().After(c.Start.Add(12 * time.Second)) {
+					t.Errorf("missing completion %s", role)
+					break
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+		}
+	}
 	time.Sleep(180 * time.Millisecond)
+	if measured != nil {
+		measured.finish(t)
+	}
 	hcMust(t, watch.Save(filepath.Join(dir, "monitor.json"), db))
 	hcMust(t, os.WriteFile(filepath.Join(dir, "stop"), nil, 0600))
 	for _, cmd := range processes {
@@ -187,10 +272,24 @@ func (a *arena) runNodes(t *testing.T, mode, dir string) {
 	if t.Failed() {
 		t.FailNow()
 	}
+	if mode == "pulsar" && a.scan != nil {
+		a.ho04Claims(t, dir)
+	}
 	if admin != nil {
 		hcMust(t, admin.Disable(ctx, db))
 	}
-	a.check(t, dir, c.Start)
+	if len(c.Legal) > 0 {
+		a.checkLegal(t, dir, due, mode)
+		return
+	}
+	if mode == "bare" {
+		hcCompare(t, a.ref[1], a.snapshot(t, due.Sub(a.due)))
+		a.returns(t, due)
+		hcCompare(t, a.ref[2], a.snapshot(t, due.Sub(a.due)))
+		hcMust(t, os.WriteFile(filepath.Join(dir, "bare.txt"), []byte(due.Format(time.RFC3339)), 0600))
+		return
+	}
+	a.check(t, dir, due)
 }
 
 func TestHC03Preflight(t *testing.T) {

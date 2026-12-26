@@ -6,11 +6,11 @@
 
 C 阶段开发基线 `31f20409fb0d33e8f1040421ac8519d2ebb06a60`，main，本次交付包含 C 阶段代码、测试与文档。M08～M12 已验收。全量回归 450 通过、0 失败、68 跳过。另计真实 Pulsar 两项及 PHPTS Redis 重启专项（含子测试 3 项）通过，见 run2 下 m11-broker-fourth.log 和 m11-managed-144602.log。Redis 已恢复原配置并运行。测试目录 `.local/march-c-20261224/`，正式纯库记录使用 23488、UUID `67b1478b-ff49-11f1-8da9-0464fa1e8a98`。行军开关保持默认关闭。
 
-## 2026-12-25 · HC01～HC03 已通过，下一步 HC04 单变量验证
+## 2026-12-26 · HC01～HC06 已通过，下一步 M13
 
 [HC01 实测](../VALIDATION.md#hc01)在独立 MySQL 上完成，三轮专项 27 通过、0 失败、0 跳过。接手时请读[重跑说明](../plans/2026-12-25-march-concurrency.md#start)。验收时 main 为 `c13594b`，本地另有试玩调速等未提交修改。重新核对实际分支、HEAD 和差异，保留原工作树、3308 存档与服务。使用独立 MySQL 实例和迁移至 v13 的随机测试库。调速试玩环境不作多进程容量基线。
 
-[HC02 实测](../VALIDATION.md#hc02)已覆盖实际行锁等待、提交失败与回包不明。[HC03 基线](../plans/2026-12-25-hc03-results.md)覆盖纯库、多进程、Pulsar、混合读和短时持续到达。专项 3/6，唯一进度见[HC 清单](../plans/2026-12-25-march-concurrency.md#checks)，结果见[专项记录](../VALIDATION.md#march-hc)。
+[HC02 实测](../VALIDATION.md#hc02)已覆盖实际行锁等待、提交失败与回包不明。[HC03 基线](../plans/2026-12-25-hc03-results.md)覆盖纯库、多进程、Pulsar、混合读和短时持续到达。[HC04 对照](../plans/2026-12-26-hc04-results.md)已完成。[HC05](../VALIDATION.md#hc05)、[HC06](../VALIDATION.md#hc06)通过，专项 6/6，唯一进度见[HC 清单](../plans/2026-12-25-march-concurrency.md#checks)，结果见[专项记录](../VALIDATION.md#march-hc)。
 
 ## 专项交接后 · D 阶段待授权
 
@@ -59,7 +59,7 @@ go test -count=1 -v ./internal/baseline -run '^TestMarchTwoAPIs$'
 
 ## 当前继续执行的提示
 
-> 先按 AGENTS.md 核对 HEAD 及本地差异，保留 3308 试玩环境与调速改动。HC01～HC03 已通过（3/6），从 HC04 开始。用独立 MySQL 与 Pulsar，固定一倍速，复跑 20 路围攻和无关建造、训练互换组。仅改 QueueDepth，按 8 → 32 → 8 对照，逐组预热一次、正式至少三次，核对唯一提交、战报及归队，再比较末战、分片等待、队满、重投和无关城可见时间。证据不足保留原配置。专项交接后再做 M13。保留 E1 截止状态，不部署、不提交、不推送。
+> 获授权后按[最新交接](2026-12-26-march-d.md)实施 M13，保护 3308，使用独立测试实例。保留 E1 截止状态，不部署、不提交、不推送。
 
 ## B 阶段历史接手提示（已执行）
 

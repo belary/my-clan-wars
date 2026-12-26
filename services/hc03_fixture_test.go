@@ -21,6 +21,11 @@ func hcMust(t *testing.T, err error) {
 }
 
 type arena struct {
+	window  int
+	yieldMS int
+	scan    *hoScan
+	legal   []HCAction
+	extra   []MarchTarget
 	*fixture
 	home, target, cold, train MarchTarget
 	due                       time.Time
@@ -44,6 +49,20 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 	cfg.DBName = schema
 	a := &arena{fixture: f, count: n, dsn: cfg.FormatDSN(), initial: map[int64]int64{}}
 	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
+	if n > 1000 {
+		// Keep the 128x128 distance rules. Supplement only unoccupied,
+		// buildable tiles in this disposable world if meadows run out.
+		const free = " FROM map_tile t WHERE t.world_id=? AND t.can_found_city=1 AND NOT EXISTS (SELECT 1 FROM city c WHERE c.tile_id=t.id) AND t.resource_bonus->>'$.kind'"
+		available := scalar(t, db, "SELECT COUNT(*)"+free+"='meadow'", f.world)
+		missing := max(0, n-int(available))
+		t.Log("free meadows", available, "supplement", missing)
+		if missing > 0 {
+			exec(t, db, "UPDATE map_tile t SET terrain_type=1,resource_bonus=JSON_OBJECT('kind','meadow') WHERE world_id=? AND can_found_city=1 AND NOT EXISTS (SELECT 1 FROM city c WHERE c.tile_id=t.id) AND resource_bonus->>'$.kind'<>'meadow' ORDER BY y DESC,x DESC LIMIT ?", f.world, missing)
+			if scalar(t, db, "SELECT COUNT(*)"+free+"='meadow'", f.world) < int64(n) {
+				t.Fatal("insufficient free meadows")
+			}
+		}
+	}
 	actors := []MarchTarget{MarchTarget(first)}
 	add := func() MarchTarget {
 		c := MarchTarget(addMarchCity(t, f, fmt.Sprintf("arena-%03d", len(actors))))
@@ -54,11 +73,14 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 	if layout == "spread" {
 		targets = n
 	}
-	for len(actors) < n+targets {
+	for len(actors) < max(1, n)+targets {
 		add()
+		if len(actors)%300 == 0 {
+			t.Log("cities", len(actors), time.Now().UTC())
+		}
 	}
 	src, dst := actors[:n], actors[n:]
-	if layout == "low" {
+	if layout == "low" || layout == "legal" {
 		src, dst = actors[1:], actors[:1]
 	}
 	a.home, a.target = src[0], dst[0]
@@ -71,6 +93,9 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 		a.initial[d.City] = 1
 	}
 	a.due = time.Unix(f.clock.Load(), 0).UTC().Add(3 * 24 * time.Hour)
+	if layout == "legal" {
+		a.prepareLegal(t, add)
+	}
 	if controls {
 		// Place the unrelated building in the same default shard, and the
 		// unrelated training order in another one. Their work is independent.
@@ -118,7 +143,7 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 	}
 	var routes []route
 	speed := scalar(t, db, "SELECT CAST(speed_tiles_per_hour*1000 AS UNSIGNED) FROM cfg_troop WHERE code='obs_shield' LIMIT 1")
-	for i, c := range src {
+	for i, c := range src[:n] {
 		d := dst[i%len(dst)]
 		p, q := marchSelectionFor(t, f, c.City, 1), marchSelectionFor(t, f, d.City, 1)
 		seconds, err := mistMarchSeconds(p.X, p.Y, q.X, q.Y, speed)
@@ -130,14 +155,24 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 		if layout == "stream" {
 			due += int64(i / 20)
 		}
+		a.window = max(a.window, int(due-a.due.Unix())+1)
 		routes = append(routes, route{c, d.City, due - seconds, due})
 	}
 	sort.SliceStable(routes, func(i, j int) bool { return routes[i].depart < routes[j].depart })
+	began := time.Now()
 	for i, r := range routes {
 		f.clock.Store(r.depart)
 		receipt, _ := hcSend(t, f, r.source, r.target, 4, fmt.Sprintf("attack-%d", i))
 		if receipt.Preview.Arrival.Unix() != r.arrive {
 			t.Fatal("wrong arrival", i)
+		}
+	}
+	if a.window > 5 {
+		elapsed := time.Since(began)
+		accepted := scalar(t, db, "SELECT COUNT(DISTINCT m.source_city_id) FROM army_march m JOIN command_request c ON c.id=m.command_request_id")
+		t.Logf("staged=%d accepted=%d seconds=%.6f", n, accepted, elapsed.Seconds())
+		if accepted != int64(n) {
+			t.Fatal("independent arrivals")
 		}
 	}
 	if scalar(t, db, "SELECT COUNT(*) FROM world_event WHERE event_type=3 AND status=0") != int64(n) {
@@ -146,7 +181,7 @@ func newArena(t *testing.T, n int, layout string, controls bool) *arena {
 	a.save(t)
 	t.Log("fixture ready", layout, n, time.Now().UTC())
 	a.ref[0] = a.snapshot(t, 0)
-	f.clock.Store(a.due.Unix() + 10)
+	f.clock.Store(a.due.Unix() + int64(max(10, a.window-1)))
 	for {
 		ok, err := f.s.ProcessOne(t.Context(), f.world)
 		hcMust(t, err)
@@ -222,7 +257,7 @@ func (a *arena) shift(t *testing.T, due time.Time) {
 		hcMust(t, err)
 	}
 	hcMust(t, tx.Commit())
-	if scalar(t, a.s.DB, "SELECT COUNT(*) FROM world_event e JOIN army_march m ON m.id=e.subject_id AND e.due_at=m.arrival_at JOIN command_request c ON c.id=m.command_request_id AND c.effective_at=m.departure_at WHERE e.event_type=3 AND e.status=0 AND e.due_at BETWEEN ? AND TIMESTAMPADD(SECOND,4,?)", due, due) != int64(a.count) {
+	if scalar(t, a.s.DB, "SELECT COUNT(*) FROM world_event e JOIN army_march m ON m.id=e.subject_id AND e.due_at=m.arrival_at JOIN command_request c ON c.id=m.command_request_id AND c.effective_at=m.departure_at WHERE e.event_type=3 AND e.status=0 AND e.due_at BETWEEN ? AND TIMESTAMPADD(SECOND,?,?)", due, max(4, a.window-1), due) != int64(a.count) {
 		t.Fatal("shifted arrival mismatch")
 	}
 }
@@ -267,7 +302,7 @@ func (a *arena) snapshot(t *testing.T, delta time.Duration) hcSnapshot {
 
 func (a *arena) returns(t *testing.T, due time.Time) {
 	a.clock.Store(due.Add(3 * 24 * time.Hour).Unix())
-	for i := 0; i < 8; i++ {
+	for i := 0; i < 8+a.count/64; i++ {
 		if scalar(t, a.s.DB, "SELECT COUNT(*) FROM world_event WHERE status<>1") == 0 {
 			return
 		}

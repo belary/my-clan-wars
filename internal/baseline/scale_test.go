@@ -133,7 +133,7 @@ func TestBrokerCompetition(t *testing.T) {
 func TestBrokerRedelivery(t *testing.T) {
 	cfg := testdb.Pulsar(t)
 	r := newRecorder()
-	d := pending(t, 8, time.Now().Add(8*time.Second))
+	d := pendingAt(t, 8, func() time.Time { return time.Now().Add(8 * time.Second) })
 	send := d.notify(t, cfg)
 	var stops []func()
 	for range 4 {
@@ -141,6 +141,11 @@ func TestBrokerRedelivery(t *testing.T) {
 	}
 	eventually(t, 4*time.Second, func() bool { return r.count("broker_connected") == 4 && d.published(t) == 8 })
 	first := d.wake(t, 0)
+	if lead := time.Until(d.cities[0].order.FinishAt); lead <= 0 {
+		t.Fatal("missed early delivery window", lead)
+	} else {
+		t.Log("early delivery lead", lead)
+	}
 	send(first)
 	eventually(t, 2*time.Second, func() bool { return r.count("wake_early") > 0 })
 	for _, stop := range stops[1:] {

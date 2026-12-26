@@ -4,9 +4,11 @@
 
 **当前进度** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
-**2026-12-25 · 优先实施[多城攻守高并发专项](docs/plans/2026-12-25-march-concurrency.md)。** [HC01 串行对照](docs/VALIDATION.md#hc01)、[HC02 双城计时](docs/VALIDATION.md#hc02)和 [HC03 分攻与围攻基线](docs/plans/2026-12-25-hc03-results.md)已通过，专项 3/6。下一步 HC04 验证消息队列深度对同分片无关城等待的影响。
+**2026-12-26 · [多城攻守专项](docs/plans/2026-12-25-march-concurrency.md#checks)完成 6/6。** [故障恢复](docs/plans/2026-12-26-hc05-results.md)与[关键档位复验](docs/plans/2026-12-26-hc06-results.md)通过。已测单机同秒 100 路，热点 API 仍可能返回积压。队列深度默认 8，32 仅供测试。
 
-[最新交接 · HC04](docs/handoffs/2026-12-25-march-hc.md) · [行军 C 阶段交接](docs/handoffs/2026-12-23-march-combat.md) · [行军方案与验收清单](docs/plans/2026-12-23-march-combat.md)。A、B、C 阶段已通过，实施 12/16，行军接单默认关闭。专项交接后按 [D 阶段详细实施计划](docs/plans/2026-12-24-march-d.md)继续地图出征、私人战报、双人首战和关停演练。
+**当前进度** · [多城攻防热点优化方案](docs/plans/2026-12-26-march-hotspot.md)和[实施清单](docs/plans/2026-12-26-march-hotspot-implementation.md#checks)（5/5）。[HO02 扫描协调](docs/plans/2026-12-26-ho02-results.md)通过单机候选筛选，[HO03 有限让行](docs/plans/2026-12-26-ho03-results.md)因无关城建造回退被否决。[HO04 扫描协调复验](docs/plans/2026-12-26-ho04-results.md)通过，默认配置不变。[HO05 单机复测](docs/plans/2026-12-26-ho05-results.md)通过，50 路/秒长窗仍积压。
+
+[最新交接 · 热点优化与 M13](docs/handoffs/2026-12-26-march-d.md) · [行军 C 阶段交接](docs/handoffs/2026-12-23-march-combat.md) · [行军方案与验收清单](docs/plans/2026-12-23-march-combat.md)。A、B、C 阶段已通过，实施 12/16，行军接单默认关闭。M13 草稿单独保存在 `wip/m13-20261226`，当前暂停，恢复时按 [D 阶段详细实施计划](docs/plans/2026-12-24-march-d.md)继续地图出征、私人战报、双人首战和关停演练。
 
 [训练与驻军 D 阶段](docs/handoffs/2026-12-23-training-d.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A～D 阶段（16/16）。兵营训练、集结点驻军、双阵营首局对账与关闭接单演练通过，训练发兵、持续军粮、跨节点及缓存和消息恢复已有隔离证据。接单默认关闭。
 

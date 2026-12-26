@@ -372,6 +372,10 @@ func TestMySQLMarchHC01Dependencies(t *testing.T) {
 }
 
 func hcDependencies(t *testing.T, observe bool) {
+	hcDependencyRun(t, observe, nil)
+}
+
+func hcDependencyRun(t *testing.T, observe bool, scan func(*fixture, string)) {
 	var reference []hcSnapshot
 	for _, parallel := range []bool{false, true} {
 		f, base := trainingFixture(t)
@@ -433,14 +437,21 @@ func hcDependencies(t *testing.T, observe bool) {
 			if err := f.s.HandleWake(ctx, wakes[2]); !errors.Is(err, ErrBlocked) {
 				t.Fatal("retry barrier", err)
 			}
-			for _, w := range wakes[3:] {
-				if err := f.s.HandleWake(ctx, w); err != nil {
-					t.Fatal(err)
+			if scan != nil {
+				scan(f, "retry")
+			} else {
+				for _, w := range wakes[3:] {
+					if err := f.s.HandleWake(ctx, w); err != nil {
+						t.Fatal(err)
+					}
 				}
 			}
 			exec(t, db, "UPDATE world_event SET retry_after=NULL,status=2 WHERE id=?", wakes[0].Event)
 			if err := f.s.HandleWake(ctx, wakes[2]); !errors.Is(err, ErrBlocked) {
 				t.Fatal("terminal barrier", err)
+			}
+			if scan != nil {
+				scan(f, "terminal")
 			}
 			blocked := capture()
 			if len(blocked.Rows["reports"]) != 2 {
@@ -453,6 +464,9 @@ func hcDependencies(t *testing.T, observe bool) {
 			}
 			exec(t, db, "UPDATE world_event SET status=0 WHERE id=?", wakes[0].Event)
 			f.clock.Add(1)
+			if scan != nil {
+				scan(f, "released")
+			}
 		}
 		hcReplay(t, f, wakes, parallel)
 		if observe {
@@ -470,6 +484,9 @@ func hcDependencies(t *testing.T, observe bool) {
 			t.Fatal("dependent arrivals committed out of order")
 		}
 		f.clock.Store(due.Add(600 * time.Second).Unix())
+		if parallel && scan != nil {
+			scan(f, "return")
+		}
 		hcReplay(t, f, []Wake{hcEvent(t, f, pairIDs[0], 4), hcEvent(t, f, pairIDs[1], 4)}, parallel)
 		end := capture()
 		if scalar(t, db, "SELECT COUNT(*) FROM world_event WHERE world_id=? AND status<>1", f.world) != 0 {

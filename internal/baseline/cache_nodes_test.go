@@ -123,6 +123,30 @@ func (n *cacheNode) kill() {
 	n.client.CloseIdleConnections()
 }
 
+// A successful GET can use MySQL without rebuilding when CityClock.Window
+// straddles a second. Before injecting a fault, require a real cached fixture.
+// Only an absent key may retry. HTTP, Redis and revision failures remain fatal.
+func (d *cacheTrial) warmSource(t *testing.T, n *cacheNode, out *models.City) ([]byte, int64) {
+	t.Helper()
+	actor := d.cities[0]
+	var body []byte
+	var rev int64
+	eventually(t, 2*time.Second, func() bool {
+		n.check(t, d.path(0), "", 200, out)
+		var err error
+		body, rev, err = d.game.CityCache.Read(t.Context(), actor.city, actor.player)
+		must(t, err)
+		if len(body) == 0 {
+			return false
+		}
+		if out.ID != actor.city || rev != out.ReadRevision {
+			t.Fatal("cached source identity or revision mismatch")
+		}
+		return true
+	})
+	return body, rev
+}
+
 func (d *cacheTrial) node(t *testing.T, bin, role string, r, m *cacheRelay) *cacheNode {
 	t.Helper()
 	addr, control := freeAddress(t), freeAddress(t)

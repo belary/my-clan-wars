@@ -1,8 +1,12 @@
-# 研发待办 · 2026-12-25
+# 研发待办 · 2026-12-26
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [最新接手 · HC04](handoffs/2026-12-25-march-hc.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [最新接手 · 热点优化与 M13](handoffs/2026-12-26-march-d.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
-## 当前 · 多城攻守高并发专项（3/6），下一项 HC04
+## 当前 · 多城攻防热点优化（5/5）
+
+[多城攻防热点优化方案](plans/2026-12-26-march-hotspot.md)和[实施清单](plans/2026-12-26-march-hotspot-implementation.md#checks)。[HO01 固定负载基线](plans/2026-12-26-ho01-results.md)及 [HO02 扫描协调](plans/2026-12-26-ho02-results.md)已通过，[HO03 有限让行](plans/2026-12-26-ho03-results.md)研究完成，两档均否决。[HO04 单机复验](plans/2026-12-26-ho04-results.md)通过。[HO05 单机复测](plans/2026-12-26-ho05-results.md)通过，保留本地扫描。后续可评审成功事务成本与同片消息背压，多机和长稳待验证。只在实施清单勾选。
+
+## 已完成 · 多城攻守高并发专项（6/6）
 
 [12 月 23 日方案](plans/2026-12-23-march-combat.md)已完成规则、数据、双城队头、出征受理、到达、返程、纯库恢复、缓存与消息故障恢复和审计，实施 12/16。见[验证记录](VALIDATION.md#march-c-validation)。
 
@@ -12,13 +16,15 @@
 
 [HC03 已通过](VALIDATION.md#hc03)。保留[30 组实测](plans/2026-12-25-hc03-results.md)和原始逐轮记录。仅验证单机，未测出容量上限。
 
-1. **实施 HC04。** 复用 20 路围攻、同秒无关建造与训练互换的真实消息组。固定分片和并发，只调 QueueDepth，按 8 → 32 → 8 做原版、候选和回退。
-2. 对比末战、两城可见时间、队满、重投、最长停顿和内存。保留 HC01～HC03 对账，若收益不超过原版波动或公平性恶化，保留原实现。
-3. HC05 执行跨进程故障恢复和账目核对。HC06 出具结论、复验与交接。只在[专项清单](plans/2026-12-25-march-concurrency.md#checks)勾选，逐项补[实测证据](VALIDATION.md#march-hc)。
+[HC04 已通过](VALIDATION.md#hc04)。[24 轮对照](plans/2026-12-26-hc04-results.md)支持保留深度 32 供复验，默认仍为 8。
 
-## 专项之后 · 行军 D 阶段（0/4）
+[HC05 已通过](VALIDATION.md#hc05)。保留[真实故障恢复](plans/2026-12-26-hc05-results.md)与停机发布复现，旧游标持久化另验。
 
-获授权后按 [D 阶段计划](plans/2026-12-24-march-d.md)实施。M13 验证选城、确认和断网找回回执。M14 接入按身份裁剪的行军与战报，补混合读对照。M15 双阵营首战与战后经营，M16 关停、重启和原号重放。仅在[行军清单](plans/2026-12-23-march-combat.md#checks)勾选。接单默认关闭。
+[HC06 已通过](VALIDATION.md#hc06)。[单机复验](plans/2026-12-26-hc06-results.md)完成，后续跟踪热点重复检查与 503、长稳积压及真实多机恢复。仅在[专项清单](plans/2026-12-25-march-concurrency.md#checks)勾选。
+
+## 暂停 · 行军 D 阶段 M13（0/4）
+
+恢复时先按[换机接手](handoffs/2026-12-26-march-d.md#换机接手)核对 `wip/m13-20261226` 未验收草稿，再按 [D 阶段计划](plans/2026-12-24-march-d.md)实施。M13 验证选城、确认和断网找回回执。M14 接入按身份裁剪的行军与战报，补混合读对照。M15 双阵营首战与战后经营，M16 关停、重启和原号重放。仅在[行军清单](plans/2026-12-23-march-combat.md#checks)勾选。接单默认关闭。
 
 ## 已完成 · 训练与驻军 A～D 阶段
 

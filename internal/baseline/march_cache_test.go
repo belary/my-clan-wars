@@ -36,12 +36,9 @@ func TestMarchGuardedRecovery(t *testing.T) {
 		}
 		w2 = trial.node(t, bin, "worker", nil, nil)
 		w2.set(t, "scan", `{"disabled":true}`)
-		a.check(t, trial.path(0), "", 200, &before[0])
+		old, oldRev = trial.warmSource(t, a, &before[0])
 		b.as(trial.other).check(t, trial.path(1), "", 200, &before[1])
 		src := d.cities[0]
-		var e error
-		old, oldRev, e = d.game.CityCache.Read(ctx, src.city, src.player)
-		must(t, e)
 		// Explicitly verify 2 is rejected by the new-format reader.
 		var legacy map[string]any
 		must(t, json.Unmarshal(old, &legacy))
@@ -59,7 +56,8 @@ func TestMarchGuardedRecovery(t *testing.T) {
 		ticket, e = d.game.CityCache.Claim(ctx, src.city)
 		must(t, e)
 	})
-	src, dst := d.cities[0], d.cities[1]
+	src := d.cities[0]
+	checkMarchStage(t, d, r.MarchID, 0)
 	db := d.game.DB
 	if err := d.game.CityCache.Publish(ctx, src.city, src.player, oldRev, ticket, old); err == nil {
 		t.Fatal("departure admitted stale cache ticket")
@@ -108,7 +106,11 @@ func TestMarchGuardedRecovery(t *testing.T) {
 			}
 		})
 	}
+	checkMarchStage(t, d, r.MarchID, 0)
+	start := time.Now()
 	w2.set(t, "wake-probe", string(raw))
+	checkMarchStage(t, d, r.MarchID, 1)
+	t.Logf("healthy worker recovery verified in %s", time.Since(start))
 	var after models.City
 	a.check(t, trial.path(0), "", 200, &after)
 	if after.ActiveMarch == nil || after.ActiveMarch.Status != 1 || after.ReadRevision != outbound[0].ReadRevision+1 {
@@ -120,7 +122,13 @@ func TestMarchGuardedRecovery(t *testing.T) {
 	}
 	var returnEvent int64
 	must(t, db.QueryRow("SELECT id FROM world_event WHERE event_type=4 AND subject_id=?", r.MarchID).Scan(&returnEvent))
+	start = time.Now()
+	oldRun := trial.server.RunID
 	trial.server.Restart(t)
+	if oldRun == trial.server.RunID {
+		t.Fatal("Redis did not change generation")
+	}
+	t.Logf("Redis %s run_id %s -> %s", trial.server.Address, oldRun, trial.server.RunID)
 	if raw, _, e := d.game.CityCache.Read(ctx, src.city, src.player); e == nil || len(raw) != 0 {
 		t.Fatal("stale Redis instance accepted")
 	}
@@ -134,6 +142,6 @@ func TestMarchGuardedRecovery(t *testing.T) {
 	if returned.ActiveMarch != nil || len(returned.Garrison) != 1 || returned.Garrison[0].Quantity != 2 || returned.ReadRevision != outbound[0].ReadRevision+2 {
 		t.Fatal(returned)
 	}
-	checkTrainingDetails(t, d, src.city)
-	checkTrainingDetails(t, d, dst.city)
+	checkMarchStage(t, d, r.MarchID, 2)
+	t.Logf("restart, retirement, return and replay verified in %s", time.Since(start))
 }
