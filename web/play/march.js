@@ -1,0 +1,232 @@
+'use strict'
+// One pending command per authenticated home. The origin lock only suppresses
+// duplicate browser writes. MySQL still arbitrates different clients.
+let march=null
+const marchErrors={
+ march_disabled:'本世界暂未开放出征。',
+ march_pending:'已有队伍在外，归队后才能再出征。',
+ missing_prerequisite:'请先建成 1 级集结点。',
+ march_target_unavailable:'目标不可用，请选择其他玩家的村庄。',
+ insufficient_troops:'驻军不足，请重新选择人数。',
+ quote_changed:'出征条件已变化，请重新预览并确认。',
+ request_id_conflict:'原号与已受理的参数不符，请核对城市状态。'
+}
+function marchKey(city){
+ return ['mist.march.v1',online.world,city.world_player_id,city.id].join(':')
+}
+function marchCurrent(s){
+ return march===s&&online.token&&!online.expired&&s.key===marchKey(online.city)
+}
+function marchText(text){
+ $('marchMessage').textContent=text
+ $('marchNotice').textContent=text
+}
+function marchInvalidate(){
+ march.serial++
+ march.read?.abort()
+ march.read=null
+ march.quote=null
+ $('marchTerms').hidden=true
+ $('marchTerms').textContent=''
+}
+function marchRead(s){
+ const raw=localStorage.getItem(s.key)
+ if(raw===null)return null
+ const b=JSON.parse(raw)
+ if(!b||Object.keys(b).length!==7||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+    !['quantity','target_city_id'].every(k=>typeof b[k]==='string'&&/^[1-9]\d{0,18}$/.test(b[k]))||
+    typeof b.troop_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.troop_code)||
+    typeof b.request_id!=='string'||!/^[a-f0-9-]{36}$/.test(b.request_id)||
+    typeof b.quote_version!=='string'||!/^[a-f0-9]{64}$/.test(b.quote_version))throw Error()
+ return b
+}
+function marchRender(){
+ const s=march,c=online.city
+ const blocked=s.busy||!!s.pending||s.storageError||!marchCurrent(s)
+ $('marchFields').disabled=blocked
+ $('marchPreview').hidden=!!s.pending||!!s.quote
+ $('marchPreview').disabled=blocked||!!s.read
+ $('marchConfirm').hidden=!s.quote
+ $('marchConfirm').disabled=blocked
+ $('marchCheck').hidden=!s.pending
+ $('marchRetry').hidden=!s.retry
+ $('marchCheck').disabled=$('marchRetry').disabled=s.busy||!marchCurrent(s)
+ $('marchCancel').textContent=s.pending||s.busy?'关闭':'取消'
+ const a=c.active_march
+ $('marchActive').textContent=a?'外出 '+a.quantity+' 人 · '+(a.status===1?'返程中':'行军中'):''
+}
+function marchCityChanged(){
+ const s=march
+ if(!s)return
+ const c=online.city
+ if(!marchCurrent(s)){
+  marchInvalidate()
+  $('marchDialog').close()
+  marchText('')
+  $('marchActive').textContent=''
+  return
+ }
+ const roster=JSON.stringify([c.garrison,c.active_march,c.pending_events,c.buildings.find(b=>b.code==='rally')?.level])
+ if(s.roster!==roster){
+  s.roster=roster
+  marchInvalidate()
+  $('marchTroop').replaceChildren(...(c.garrison||[]).map(g=>{
+   const name=training?.options.find(o=>o.code===g.troop_code)?.name||g.troop_code
+   return new Option(name+' × '+g.quantity,g.troop_code)
+  }))
+ }
+ marchRender()
+}
+function marchConnect(city){
+ const s=march={key:marchKey(city),serial:0}
+ $('marchOpen').hidden=false
+ $('marchOpen').onclick=()=>{$('marchDialog').showModal();marchRender()}
+ $('marchMap').onclick=()=>{
+  if(!s.pending&&!s.busy){
+   marchInvalidate()
+   $('marchX').value=focusCell.x
+   $('marchY').value=focusCell.y
+   marchText('')
+  }
+  $('marchOpen').click()
+ }
+ // The existing map updates its selection for clicks, keyboard and jumps.
+ new MutationObserver(()=>{
+  const home=online.guide.home
+  $('marchMap').hidden=!focusCell?.name||(home.x===focusCell.x&&home.y===focusCell.y)
+ }).observe($('landPosition'),{childList:true})
+ $('marchFields').oninput=()=>{marchInvalidate();marchText('');marchRender()}
+ $('marchCancel').onclick=()=>$('marchDialog').close()
+ $('marchDialog').onclose=()=>{marchInvalidate();marchRender()}
+ $('marchPreview').onclick=marchPreview
+ $('marchConfirm').onclick=()=>marchAction('send')
+ $('marchCheck').onclick=()=>marchAction('check')
+ $('marchRetry').onclick=()=>marchAction('retry')
+ try{s.pending=marchRead(s)}catch{marchStorageFailure(s)}
+ marchCityChanged()
+ if(s.pending)marchAction('check')
+ window.addEventListener('storage',e=>{
+  if(!marchCurrent(s)||e.key!==s.key||s.busy)return
+  marchInvalidate()
+  s.retry=false
+  try{
+   s.pending=marchRead(s)
+   marchText(s.pending?'另一页面正在提交，请核对原号。':'另一页面已处理，请核对城市状态。')
+   if(!s.pending)syncCity()
+  }catch{marchStorageFailure(s)}
+  marchRender()
+ })
+}
+function marchStorageFailure(s){
+ s.storageError=true
+ marchText('无法安全读取或保存原号。请检查浏览器存储并核对城市状态。')
+}
+function marchSelection(){
+ const coord=id=>/^(0|[1-9]\d{0,2})$/.test($(id).value)?Number($(id).value):NaN
+ return {x:coord('marchX'),y:coord('marchY'),troop_code:$('marchTroop').value,quantity:$('marchQuantity').value}
+}
+async function marchPreview(){
+ const s=march,c=online.city
+ if(!marchCurrent(s)||s.busy||s.pending||s.read)return
+ marchInvalidate()
+ const selection=marchSelection(),{x,y,troop_code,quantity}=selection
+ const g=c.garrison?.find(t=>t.troop_code===troop_code)
+ if(!c.buildings.some(b=>b.code==='rally'&&b.level>0))return marchText(marchErrors.missing_prerequisite)
+ if(c.active_march)return marchText(marchErrors.march_pending)
+ if(![x,y].every(v=>v>=0&&v<=127))return marchText('坐标须为 0 至 127 的整数。')
+ if(!g||!/^[1-9]\d{0,18}$/.test(quantity)||BigInt(quantity)>BigInt(g.quantity))return marchText('人数须为正整数且不能超过驻军。')
+ const serial=s.serial
+ s.read=new AbortController()
+ marchText('正在核对出征条件…')
+ marchRender()
+ try{
+  const q=await gameAPI(online.path+'/marches/preview?'+new URLSearchParams(selection),null,AbortSignal.any([s.read.signal,AbortSignal.timeout(10000)]))
+  if(!marchCurrent(s)||s.serial!==serial)return
+  s.quote={...selection,target_city_id:q.target_city_id,quote_version:q.quote_version}
+  const local=v=>new Date(v).toLocaleString('zh-CN',{hour12:false})
+  const name=online.guide.cells.find(p=>p.x===x&&p.y===y)?.village||'目标城'
+  $('marchTerms').textContent=[
+   name+' ('+x+', '+y+') · 城号 '+q.target_city_id,
+   '出征 '+quantity+' 人 · 本兵种留守 '+q.remaining+' 人',
+   '全军持续耗粮 '+trainingAmount(q.upkeep_per_hour)+' / 小时 · 最大负重 '+trainingAmount(q.max_carry),
+   '单程 '+q.seconds+' 秒 · 预计到达 '+local(q.arrival_at),
+   '若有幸存者，预计返回 '+local(q.expected_return_at)
+  ].join('\n')
+  $('marchTerms').hidden=false
+  marchText('确认后不可撤回。实际时刻以受理回执为准。')
+ }catch(e){
+  if(marchCurrent(s)&&s.serial===serial)marchText(marchErrors[e.code]||'暂时无法预览，请稍后重试。')
+ }finally{
+  if(marchCurrent(s)&&s.serial===serial){s.read=null;marchRender()}
+ }
+}
+async function marchAction(action){
+ const s=march
+ if(!marchCurrent(s)||s.busy||s.storageError)return
+ const quote=s.quote,previous=s.pending
+ if(action==='send'?!quote||previous:!previous||action==='retry'&&!s.retry)return
+ s.busy=true
+ s.retry=false
+ marchRender()
+ try{
+  await navigator.locks.request(s.key,{ifAvailable:true},async lock=>{
+   if(!marchCurrent(s))return
+   if(!lock){marchText('另一页面正在处理，请稍后核对。');return}
+   const stored=marchRead(s)
+   if(action==='send'){
+    if(s.quote!==quote||Object.entries(marchSelection()).some(([k,v])=>quote[k]!==v))return
+    marchInvalidate()
+    if(stored){s.pending=stored;marchText('请先核对原号。');return}
+    const body={...quote,request_id:crypto.randomUUID()}
+    localStorage.setItem(s.key,JSON.stringify(body))
+    s.pending=body
+   }else if(JSON.stringify(stored)!==JSON.stringify(previous)){
+    s.pending=stored
+    marchText('原号记录已变化，请核对城市状态。')
+    return
+   }
+   await marchResolve(s,action!=='check')
+  })
+ }catch{marchStorageFailure(s)}
+ finally{if(marchCurrent(s)){s.busy=false;marchRender()}}
+}
+async function marchResolve(s,send){
+ const b=s.pending,path=online.path+'/marches'
+ let receipt
+ if(send){
+  marchText('正在提交，请勿重复出征。')
+  try{receipt=await gameAPI(path,b)}
+  catch(e){
+   if(!marchCurrent(s))return
+   if(e.status&&!e.retryable&&![401,403].includes(e.status)){
+    localStorage.removeItem(s.key)
+    s.pending=null
+    marchText(marchErrors[e.code]||e.message)
+    return
+   }
+  }
+ }
+ if(!marchCurrent(s))return
+ if(!receipt){
+  marchText('正在查原号回执…')
+  try{receipt=await gameAPI(path+'/result?request_id='+encodeURIComponent(b.request_id))}
+  catch(e){
+   if(!marchCurrent(s))return
+   s.retry=e.code==='march_receipt_unavailable'
+   marchText(s.retry?'暂未查到回执。仅可按原号重试 ('+b.x+', '+b.y+') '+b.troop_code+' × '+b.quantity+'。':'结果待核对，恢复连接后请查原号回执。')
+   return
+  }
+ }
+ if(!marchCurrent(s))return
+ localStorage.removeItem(s.key)
+ s.pending=null
+ const note='已受理行军 #'+receipt.march_id+' · '+receipt.terms.quantity+' 人，受理时预计到达 '+new Date(receipt.terms.arrival_at).toLocaleString('zh-CN')
+ marchText(note)
+ // Only a fresh city snapshot can show an active team, never an old receipt.
+ const version=++online.version
+ online.read?.abort()
+ try{
+  const city=await gameAPI(online.path)
+  if(marchCurrent(s)&&version===online.version){applyCity(city);refresh()}
+ }catch{if(marchCurrent(s))marchText(note+'。城市状态待同步。')}
+}

@@ -69,6 +69,7 @@ async function connect(){
         online.request=readPending()
         if(typeof goldConnect==="function")await goldConnect(city)
         if(typeof trainingConnect==="function")await trainingConnect(city)
+        if(typeof marchConnect==="function")marchConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
@@ -182,6 +183,7 @@ function applyCity(city){
   $('liveStatus').textContent='人口 '+e.population+' · '+(city.pending_events?'结算中':'实时')
   if(typeof goldCityChanged==='function')goldCityChanged()
   if(typeof trainingCityChanged==='function')trainingCityChanged()
+  if(typeof marchCityChanged==="function")marchCityChanged()
 }
 
 function liveProject(){

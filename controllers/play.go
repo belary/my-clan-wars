@@ -12,6 +12,7 @@ func mountPlay(r *gin.Engine) {
 	const dir = ".local/field-draft/"
 	r.StaticFile("/play/", "web/play/island.html")
 	r.StaticFile("/play/gold.js", "web/play/gold.js")
+	r.StaticFile("/play/march.js", "web/play/march.js")
 	r.StaticFile("/play/training.js", "web/play/training.js")
 	r.StaticFile("/play/online.js", "web/play/online.js")
 	for _, file := range []string{"island.js", "village.js", "world.js"} {
