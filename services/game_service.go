@@ -37,6 +37,8 @@ type GameService struct {
 	Ready           func(context.Context) error
 	DatabaseTimeout time.Duration
 	CityActors      bool
+	FenceChecks     bool
+	ActorOwner      string
 	actors          cityActors
 	catalogs        catalogCache
 	scanOnce        sync.Once
@@ -119,6 +121,16 @@ func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, ba
 	fields, lock := citystate.Columns, " FOR UPDATE OF c,s"
 	dest := record.Dest()
 	var material, catalog, garrison, orders, march, troops uint64
+	var fenceOwner string
+	var fenceEpoch uint64
+	var fenceLive bool
+	_, fenced := ctx.Value(fenceContextKey{}).(fencePolicy)
+	if fenced {
+		fields += ",af.owner,af.epoch,af.lease_until>UTC_TIMESTAMP(6)"
+		identity += " JOIN city_actor_fence af ON af.city_id=c.id AND af.world_id=c.world_id "
+		lock += " FOR SHARE OF af"
+		dest = append(dest, &fenceOwner, &fenceEpoch, &fenceLive)
+	}
 	if battle && m != nil {
 		fields += ",vm.revision,vc.revision,va.garrison_rev,va.order_rev,va.march_rev,vg.garrison_rev"
 		identity += " JOIN city_actor_material_revision vm ON vm.city_id=c.id JOIN city_actor_material_revision vc ON vc.city_id=0 JOIN city_actor_asset_revision va ON va.city_id=c.id JOIN city_actor_asset_revision vg ON vg.city_id=0 "
@@ -134,6 +146,11 @@ func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, ba
 	}
 	if err != nil {
 		return record.State, err
+	}
+	if fenced {
+		if err = checkActorFence(ctx, QueueID{id, city}, fenceOwner, fenceEpoch, fenceLive); err != nil {
+			return record.State, err
+		}
 	}
 	if err = record.DecodeWithMemory(m); err != nil {
 		return record.State, err
@@ -224,6 +241,7 @@ func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay 
 		return event{}, time.Time{}, err
 	}
 	defer turn.finish(false)
+	ctx = s.fencedContext(ctx, turn)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return event{}, time.Time{}, err

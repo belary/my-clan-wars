@@ -1137,3 +1137,7 @@ e8d3b0bc1430ebfb6d5564fec51ce7fd72bb44243b44409cd89598c3aa63f9e1
 
 2026-12-28 · S6 动态资产 v15。新增 city_actor_asset_revision，驻军、订单（包括训练事件关系）、本城在途存在性分别有代次，兵种配置增量由全局代次保护。DML 触发器与业务同事务推进；双城锁同时锁定版本，不增加独立读取。命中后驻军、建造/训练订单、无活动行军状态直接复用；有活动行军仍核验关联及条款，队头依然实时 SQL 核验，不缓存事件先后。战后按实际战损和本次源城行军更新递增已知代次，提交成功才公开候选，旧代次/未知提交回到权威读。版本机制允许多个进程 DML 写者自动触发失效；DB 围栏与路由另由 S10/S11 完成。
 隔离 MySQL 定向：CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 通过。HO05Short 50×2 两轮 100/100 均窗内结算、无重复，单战 14.344/14.619 ms，verify 2.873/2.860 ms，Questions/战 27.79/27.79（v14 28.80），P95 769.0/792.2 ms。对照原始目录 .local/ho05short-8a4169f1065f410f986a38b6ebc529b3。保留原 50×60 记录，不重复长窗。S6 核心完成；不以缓存活跃行军跨城关系及队头为验收必要条件。
+
+## 2026-12-28 S10 DB 围栏
+
+2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。S11 继续实现调度归属与跨 Worker 接管，容量另计。

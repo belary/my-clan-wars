@@ -11,6 +11,7 @@ import (
 
 type Config struct {
 	CityActors       bool             `yaml:"city_actors"`
+	ActorFencing     bool             `yaml:"actor_fencing"`
 	HealthAddr       string           `yaml:"health_addr"`
 	ControlToken     string           `yaml:"-"`
 	ShutdownTimeout  time.Duration    `yaml:"shutdown_timeout"`
@@ -134,6 +135,9 @@ const (
 
 // ValidateAction runs before opening the database or starting any listeners.
 func (c Config) ValidateAction(action string, playerID int64) error {
+	if c.ActorFencing && !c.CityActors {
+		return fmt.Errorf("actor_fencing requires city_actors")
+	}
 	if c.Role != "" && (c.Role != action || c.AuthMode != Deployment || (action != "api" && action != "worker" && action != "migrate")) {
 		return fmt.Errorf("deployment role must be api, worker or migrate and match -action")
 	}

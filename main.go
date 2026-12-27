@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/rand"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -116,6 +117,10 @@ func run() error {
 	}
 	game.DatabaseTimeout = cfg.Database.Defaults().Timeout
 	game.CityActors = cfg.CityActors
+	game.FenceChecks = true
+	if cfg.ActorFencing {
+		game.ActorOwner = rand.Text()
+	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	state := &health.State{Probe: health.Database(pool), Stop: cancel, Token: cfg.ControlToken}

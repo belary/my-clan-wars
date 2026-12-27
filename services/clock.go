@@ -52,6 +52,10 @@ func (s *GameService) commitAtTimed(ctx context.Context, tx *sql.Tx, start time.
 			return ErrClock
 		}
 	}
+	if err := checkActorCommit(ctx, tx); err != nil {
+		tx.Rollback()
+		return err
+	}
 	timer.step("commit")
 	err := tx.Commit()
 	if err != nil {

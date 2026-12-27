@@ -1,6 +1,7 @@
 auth_mode: deployment
 role: worker
 city_actors: false
+actor_fencing: false
 scan_burst: false
 scan_dynamic: false
 max_procs: 2

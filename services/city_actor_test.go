@@ -178,3 +178,53 @@ func TestMySQLCityActorMaterialVersion(t *testing.T) {
 	exec(t, db, "UPDATE city_building SET level=level-1 WHERE city_id=? AND slot_no=1", to.City)
 	check(false)
 }
+
+func TestMySQLCityActorFence(t *testing.T) {
+	f, from, to, _, r, wake := marchBattleFixture(t)
+	ctx, db := t.Context(), f.s.DB
+	f.s.CityActors = true
+	f.s.FenceChecks = true
+	f.s.ActorOwner = "worker-a"
+	a, err := f.s.enterCities(ctx, f.world, to.City, from.City)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale := f.s.fencedContext(ctx, a)
+	a.finish(false)
+	// A database-only writer cannot enter a live owned city.
+	tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = lockScope(context.WithValue(ctx, fenceContextKey{}, fencePolicy{}), tx, f.world, to.City)
+	tx.Rollback()
+	if !errors.Is(err, ErrBacklog) {
+		t.Fatal("bypass accepted", err)
+	}
+	other := &GameService{DB: db, Now: f.s.Now, MaxCatchup: 64, CityActors: true, FenceChecks: true, ActorOwner: "worker-b"}
+	if _, err = other.enterCities(ctx, f.world, to.City, from.City); !errors.Is(err, ErrBacklog) {
+		t.Fatal("live lease was stolen", err)
+	}
+	exec(t, db, "UPDATE city_actor_fence SET lease_until=UTC_TIMESTAMP(6)-INTERVAL 1 SECOND WHERE city_id IN (?,?)", to.City, from.City)
+	b, err := other.enterCities(ctx, f.world, to.City, from.City)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.finish(false)
+	tx, err = db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, _, err = lockMistPair(stale, tx, f.world, to.City, from.City)
+	tx.Rollback()
+	if !errors.Is(err, ErrBacklog) {
+		t.Fatal("stale epoch admitted", err)
+	}
+	f.clock.Store(r.Preview.Arrival.Unix())
+	if err = other.HandleWake(ctx, wake); err != nil {
+		t.Fatal("takeover settlement", err)
+	}
+	if scalar(t, db, "SELECT COUNT(*) FROM battle_report WHERE march_id=?", r.MarchID) != 1 {
+		t.Fatal("missing unique battle")
+	}
+}

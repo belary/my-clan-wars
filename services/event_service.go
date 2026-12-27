@@ -76,6 +76,7 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 		return false, err
 	}
 	defer turn.finish(false)
+	ctx = s.fencedContext(ctx, turn)
 	turn.setReadOnly(true)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {

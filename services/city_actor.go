@@ -21,6 +21,7 @@ type cityActor struct {
 	queue  []*actorTurn
 	idle   *list.Element
 	memory citystate.Memory
+	fence  fenceTicket
 }
 type actorTurn struct {
 	owner     *cityActors
@@ -29,6 +30,7 @@ type actorTurn struct {
 	started   bool
 	readOnly  bool
 	candidate [2]citystate.Memory
+	tickets   []fenceTicket
 }
 
 const maxCityActors = 2048
@@ -98,6 +100,10 @@ func (s *GameService) enterCities(ctx context.Context, world, city, peer int64) 
 					turn.finish(false)
 					return nil, err
 				}
+			}
+			if err := s.acquireActorFences(ctx, turn); err != nil {
+				turn.finish(false)
+				return nil, err
 			}
 			return turn, nil
 		}

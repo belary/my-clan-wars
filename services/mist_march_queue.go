@@ -88,6 +88,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 	}
 	committed := false
 	defer func() { turn.finish(committed) }()
+	ctx = s.fencedContext(ctx, turn)
 	begin := s.DB.BeginTx
 	var conn *sql.Conn
 	if timer != nil {

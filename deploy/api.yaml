@@ -1,6 +1,7 @@
 auth_mode: deployment
 role: api
 city_actors: false
+actor_fencing: false
 addr: 127.0.0.1:18081
 worker: false
 max_procs: 2
