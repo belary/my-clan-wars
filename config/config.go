@@ -30,6 +30,7 @@ type Config struct {
 	Direct             bool   `yaml:"direct_consume"`
 	Shards             int    `yaml:"shards"`
 	QueueDepth         int    `yaml:"queue_depth"`
+	ScanDynamic        bool   `yaml:"scan_dynamic"`
 	ScanBurst          bool   `yaml:"scan_burst"`
 	ScanWorkers        int    `yaml:"scan_workers"`
 	ScanPage           int    `yaml:"scan_page"`

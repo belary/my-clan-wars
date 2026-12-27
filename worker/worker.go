@@ -40,6 +40,7 @@ func RunManaged(ctx context.Context, game *services.GameService, cfg config.Conf
 	cfg = cfg.WorkerDefaults()
 	scan := services.NewScanner(game, cfg.ScanPage, cfg.ScanEvents, cfg.ScanWorkers)
 	scan.Burst = cfg.ScanBurst
+	scan.Dynamic = cfg.ScanDynamic
 	var wg sync.WaitGroup
 	client := newRedisClient(cfg.Redis)
 	if client != nil {

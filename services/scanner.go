@@ -6,13 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // Cursors are hints local to a worker. Restarts may rediscover queues.
 // A world queue is always serial, even with multiple city scan slots.
 type Scanner struct {
-	Burst                 bool
+	Burst, Dynamic        bool
 	game                  *GameService
 	page, events, workers int
 	legacy, cities        scanCursor
@@ -97,9 +98,18 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 	}
 	failures := make([]error, len(ids))
 	var group sync.WaitGroup
+	var nextCity atomic.Int64
 	for i := range min(slots, len(ids)) {
 		group.Go(func() {
-			for index := i; index < len(ids) && !IntakeStopped(ctx); index += slots {
+			for index := i; !IntakeStopped(ctx); index += slots {
+				// The shared counter assigns an entire queue visit to one slot.
+				// Never enqueue a second visit while a hot city is still executing.
+				if s.Dynamic && slots > 1 {
+					index = int(nextCity.Add(1) - 1)
+				}
+				if index >= len(ids) {
+					return
+				}
 				id := ids[index]
 				visit := new(scanVisit)
 				visitCtx := context.WithValue(ctx, scanVisitKey{}, visit)
