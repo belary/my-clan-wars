@@ -35,7 +35,11 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 					return false, err
 				}
 			}
-			s.count("march_scan_hint")
+			if source == "consumer" {
+				s.count("march_consumer_hint")
+			} else {
+				s.count("march_scan_hint")
+			}
 			return s.processMarchPrerequisite(ctx, worldID, h, 0, source, 0)
 		}
 	}
