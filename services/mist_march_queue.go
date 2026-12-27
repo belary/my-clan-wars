@@ -21,10 +21,10 @@ type pairedHead struct{ event }
 func (*pairedHead) Error() string { return "arrival requires both city locks" }
 
 func lockMistPair(ctx context.Context, tx *sql.Tx, worldID, first, second int64) (world, citystate.State, citystate.State, error) {
-	return lockMistPairTimed(ctx, tx, worldID, first, second, nil)
+	return lockMistPairTimed(ctx, tx, worldID, first, second, nil, nil)
 }
 
-func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second int64, timer *marchTimer) (world, citystate.State, citystate.State, error) {
+func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second int64, timer *marchTimer, turn *actorTurn) (world, citystate.State, citystate.State, error) {
 	var a, b citystate.State
 	if first <= 0 || second <= 0 || first == second {
 		return world{}, a, b, ErrInvalid
@@ -35,12 +35,12 @@ func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second i
 		return w, a, b, err
 	}
 	timer.step("city_lock_1")
-	a, err = lockMistRecord(ctx, tx, w, worldID, min(first, second), true)
+	a, err = lockMistRecord(ctx, tx, w, worldID, min(first, second), true, turn.memory(min(first, second)))
 	if err != nil {
 		return w, a, b, err
 	}
 	timer.step("city_lock_2")
-	b, err = lockMistRecord(ctx, tx, w, worldID, max(first, second), true)
+	b, err = lockMistRecord(ctx, tx, w, worldID, max(first, second), true, turn.memory(max(first, second)))
 	if first > second {
 		a, b = b, a
 	}
@@ -117,7 +117,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			}
 		}()
 	}
-	w, main, peer, err := lockMistPairTimed(ctx, tx, worldID, e.City, e.Peer, timer)
+	w, main, peer, err := lockMistPairTimed(ctx, tx, worldID, e.City, e.Peer, timer, turn)
 	if err != nil {
 		return event{}, err
 	}

@@ -248,7 +248,7 @@ func (s *State) RefreshBoundary(ctx context.Context, tx *sql.Tx, city int64) err
 // matched their authoritative rows in this transaction. Construction, active
 // training and buildings are unchanged. Refresh the boundary after inserting
 // the return event and retiring the arrival, not before.
-func (s State) SaveBattle(ctx context.Context, tx *sql.Tx, city int64, before State) error {
+func (s *State) SaveBattle(ctx context.Context, tx *sql.Tx, city int64, before State) error {
 	oldCost, err := before.Upkeep()
 	if err != nil {
 		return err
@@ -304,5 +304,6 @@ func (s State) SaveBattle(ctx context.Context, tx *sql.Tx, city int64, before St
 	if n != 1 {
 		return errors.New("battle state version or watermark mismatch")
 	}
+	s.Revision = before.Revision + 1
 	return nil
 }

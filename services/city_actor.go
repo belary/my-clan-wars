@@ -27,6 +27,7 @@ type actorTurn struct {
 	actors    []*cityActor
 	ready     chan struct{}
 	started   bool
+	readOnly  bool
 	candidate [2]citystate.Memory
 }
 
@@ -136,6 +137,9 @@ func (t *actorTurn) finish(committed bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for i, a := range t.actors {
+		if t.started && len(t.actors) == 1 && !t.readOnly {
+			a.memory.DropProjection()
+		}
 		if t.started && len(t.actors) == 2 {
 			if committed {
 				a.memory = t.candidate[i]
@@ -159,6 +163,11 @@ func (t *actorTurn) finish(committed bool) {
 		if len(a.queue) > 0 {
 			a.queue[0].tryStart()
 		}
+	}
+}
+func (t *actorTurn) setReadOnly(v bool) {
+	if t != nil {
+		t.readOnly = v
 	}
 }
 func (t *actorTurn) memory(city int64) *citystate.Memory {

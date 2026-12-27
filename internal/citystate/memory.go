@@ -15,6 +15,7 @@ type Memory struct {
 	identity   materialKey
 	slots      [41]*siteEffect
 	production *siteProduction
+	projection *projectionMemory
 }
 type materialKey struct {
 	world, member, player, faction, rule int64

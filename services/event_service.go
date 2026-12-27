@@ -72,6 +72,7 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 		return false, err
 	}
 	defer turn.finish(false)
+	turn.setReadOnly(true)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err
@@ -140,6 +141,7 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	if e.Type == 3 {
 		return false, &pairedHead{e}
 	}
+	turn.setReadOnly(false)
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {

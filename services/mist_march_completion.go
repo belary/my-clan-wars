@@ -290,5 +290,10 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	} else if err = defenderAfter.RefreshBoundary(ctx, tx, e.City); err != nil {
 		return err
 	}
-	return defenderAfter.SaveBattle(ctx, tx, e.City, dst)
+	if err = defenderAfter.SaveBattle(ctx, tx, e.City, dst); err != nil {
+		return err
+	}
+	turn.memory(e.Peer).RememberBattle(sourceAfter)
+	turn.memory(e.City).RememberBattle(defenderAfter)
+	return nil
 }

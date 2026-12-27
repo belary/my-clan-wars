@@ -101,10 +101,10 @@ func lockWorld(ctx context.Context, tx *sql.Tx, id int64, shared bool) (world, e
 }
 
 func lockMistCity(ctx context.Context, tx *sql.Tx, w world, id, city int64) (citystate.State, error) {
-	return lockMistRecord(ctx, tx, w, id, city, false)
+	return lockMistRecord(ctx, tx, w, id, city, false, nil)
 }
 
-func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, battle bool) (citystate.State, error) {
+func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, battle bool, m *citystate.Memory) (citystate.State, error) {
 	if w.Code != MistRuleset {
 		return citystate.State{}, ErrInvalid
 	}
@@ -126,7 +126,7 @@ func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, ba
 	if err != nil {
 		return record.State, err
 	}
-	if err = record.Decode(); err != nil {
+	if err = record.DecodeWithMemory(m); err != nil {
 		return record.State, err
 	}
 	if record.Rule != w.Ruleset {
