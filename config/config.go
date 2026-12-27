@@ -10,6 +10,7 @@ import (
 )
 
 type Config struct {
+	CityActors       bool             `yaml:"city_actors"`
 	HealthAddr       string           `yaml:"health_addr"`
 	ControlToken     string           `yaml:"-"`
 	ShutdownTimeout  time.Duration    `yaml:"shutdown_timeout"`

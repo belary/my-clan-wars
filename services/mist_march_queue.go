@@ -78,6 +78,12 @@ func (s *GameService) processMarchPrerequisite(ctx context.Context, worldID int6
 
 func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e event, source string, probe time.Duration) (next event, resultErr error) {
 	timer := s.startMarch(worldID, e, source, probe)
+	turn, err := s.enterCities(ctx, worldID, e.City, e.Peer)
+	if err != nil {
+		return event{}, err
+	}
+	committed := false
+	defer func() { turn.finish(committed) }()
 	begin := s.DB.BeginTx
 	var conn *sql.Conn
 	if timer != nil {
@@ -162,7 +168,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		}
 		timer.step("verify")
 		var hint event
-		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer, &hint); err != nil {
+		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer, &hint, turn); err != nil {
 			if timer != nil {
 				timer.stop(marchError(err))
 			}
@@ -184,6 +190,7 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		if err = s.commitCitiesTimed(ctx, tx, now, w, worldID, timer, e.City, e.Peer); err != nil {
 			return event{}, err
 		}
+		committed = true
 		if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && hint.City == e.City && hint.Type == 3 && hint.Status == 0 && !hint.Due.After(now) && (!hint.Retry.Valid || !hint.Retry.Time.After(now)) {
 			visit.next = hint
 		}

@@ -36,6 +36,8 @@ type GameService struct {
 	CheckUTC        func(time.Time, time.Time, time.Time) error
 	Ready           func(context.Context) error
 	DatabaseTimeout time.Duration
+	CityActors      bool
+	actors          cityActors
 	catalogs        catalogCache
 	scanOnce        sync.Once
 	scanner         *Scanner

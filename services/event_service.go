@@ -67,6 +67,11 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	}
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
+	turn, err := s.enterCities(ctx, worldID, scope, 0)
+	if err != nil {
+		return false, err
+	}
+	defer turn.finish(false)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return false, err

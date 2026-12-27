@@ -1,0 +1,115 @@
+package citystate
+
+import (
+	"bytes"
+	"encoding/json"
+	"slices"
+	"time"
+
+	"my-clan-wars/models"
+)
+
+// Memory is a per-city snapshot. Its pointers always reference immutable
+// values so a shallow copy is a private transaction candidate.
+type Memory struct {
+	identity   materialKey
+	slots      [41]*siteEffect
+	production *siteProduction
+}
+type materialKey struct {
+	world, member, player, faction, rule int64
+	published                            time.Time
+}
+type siteEffect struct {
+	building Building
+	raw      []byte
+	effect   Effect
+}
+type siteProduction struct {
+	sites []models.Site
+	gross models.MistEconomy
+}
+
+func (m *Memory) bind(s State) {
+	if m == nil {
+		return
+	}
+	k := materialKey{s.World, s.Member, s.Player, s.Faction, s.Rule, s.Published}
+	if m.identity != k {
+		*m = Memory{identity: k}
+	}
+}
+
+// Only called on buildings verified against this transaction's ReadSites.
+func (m *Memory) BuildingEffect(b Building) (Effect, bool) {
+	if m != nil && b.Slot > 0 && b.Slot < len(m.slots) {
+		if v := m.slots[b.Slot]; v != nil && v.building == b {
+			return v.effect, true
+		}
+	}
+	return Effect{}, false
+}
+
+func (m *Memory) decode(p models.Site, raw []byte) (Effect, error) {
+	b := Building{p.Building, p.TypeID}
+	if e, ok := m.BuildingEffect(b); ok && bytes.Equal(m.slots[p.Slot].raw, raw) {
+		return e, nil
+	}
+	var e Effect
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&e); err != nil {
+		return e, err
+	}
+	if m != nil && p.Slot > 0 && p.Slot < len(m.slots) {
+		m.slots[p.Slot] = nil
+		if len(raw) <= 4096 {
+			// SQL JSON paths for defenses are case sensitive. Preserve that
+			// behavior even though encoding/json matches struct tags loosely.
+			if p.Code == "wall" || p.Code == "hide" {
+				var exact map[string]json.RawMessage
+				if err := json.Unmarshal(raw, &exact); err != nil {
+					return e, err
+				}
+				keys := []string{"wall_defense_permille", "wall_flat_defense"}
+				if p.Code == "hide" {
+					keys = []string{"hide_per_resource_micro"}
+				}
+				for _, k := range keys {
+					var v int64
+					if json.Unmarshal(exact[k], &v) != nil || v <= 0 {
+						return e, nil
+					}
+					switch k {
+					case "wall_defense_permille":
+						e.WallDefense = v
+					case "wall_flat_defense":
+						e.WallFlat = v
+					default:
+						e.Hide = v
+					}
+				}
+			}
+			m.slots[p.Slot] = &siteEffect{b, bytes.Clone(raw), e}
+		}
+	}
+	return e, nil
+}
+
+// Never cache balances, time, carries or troop upkeep. Only reuse the
+// output of WithSites when every ordered site input still matches.
+func (m *Memory) withSites(r models.MistEconomy, sites []models.Site) (models.MistEconomy, error) {
+	if m == nil {
+		return r.WithSites(sites)
+	}
+	if m.production == nil || !slices.Equal(m.production.sites, sites) {
+		gross, err := (models.MistEconomy{}).WithSites(sites)
+		if err != nil {
+			return r, err
+		}
+		m.production = &siteProduction{slices.Clone(sites), gross}
+	}
+	g := m.production.gross
+	g.Balance, g.SettledAt, g.Carry = r.Balance, r.SettledAt, r.Carry
+	return g, nil
+}

@@ -2,7 +2,6 @@
 package citystate
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -127,6 +126,9 @@ func ActiveOrder(ctx context.Context, tx *sql.Tx, worldID, cityID int64) (*model
 
 // ReadSites is the source of truth for migration and business writes.
 func ReadSites(ctx context.Context, tx *sql.Tx, city, rule int64) ([]models.Site, error) {
+	return readSites(ctx, tx, city, rule, nil)
+}
+func readSites(ctx context.Context, tx *sql.Tx, city, rule int64, m *Memory) ([]models.Site, error) {
 	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "sites"), `SELECT cb.id,cb.building_type_id,cb.slot_no,b.code,cb.level,b.ruleset_id,l.effects
  FROM city_building cb JOIN city c ON c.id=cb.city_id JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id
  LEFT JOIN cfg_building b ON b.id=cb.building_type_id AND (b.faction_id IS NULL OR b.faction_id=wp.faction_id)
@@ -151,10 +153,8 @@ func ReadSites(ctx context.Context, tx *sql.Tx, city, rule int64) ([]models.Site
 			p.Value = 3
 		}
 		if p.Level > 0 {
-			var e Effect
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.DisallowUnknownFields()
-			if err = dec.Decode(&e); err != nil {
+			e, err := m.decode(p, raw)
+			if err != nil {
 				return nil, err
 			}
 			p.Population, p.Value = e.Population, e.Value
@@ -171,7 +171,10 @@ func ReadSites(ctx context.Context, tx *sql.Tx, city, rule int64) ([]models.Site
 }
 
 func (s *State) SetSites(sites []models.Site) error {
-	r, err := s.Economy.WithSites(sites)
+	return s.setSites(sites, nil)
+}
+func (s *State) setSites(sites []models.Site, m *Memory) error {
+	r, err := m.withSites(s.Economy, sites)
 	if err != nil {
 		return err
 	}
@@ -218,6 +221,12 @@ func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (
 }
 
 func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool) (State, error) {
+	return deriveWithMemory(ctx, tx, city, r, training, nil)
+}
+func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, m *Memory) (State, error) {
+	return deriveWithMemory(ctx, tx, city, r, true, m)
+}
+func deriveWithMemory(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool, m *Memory) (State, error) {
 	s := State{Revision: 1, Economy: r}
 	err := tx.QueryRowContext(ctx, `SELECT c.world_id,wp.id,p.id,f.id,r.id,r.published_at
  FROM city c JOIN game_world w ON w.id=c.world_id
@@ -228,7 +237,8 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 	if err != nil {
 		return s, err
 	}
-	sites, err := ReadSites(ctx, tx, city, s.Rule)
+	m.bind(s)
+	sites, err := readSites(ctx, tx, city, s.Rule, m)
 	if err != nil {
 		return s, err
 	}
@@ -240,7 +250,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 			return s, err
 		}
 	}
-	if err = s.SetSites(sites); err != nil {
+	if err = s.setSites(sites, m); err != nil {
 		return s, err
 	}
 	if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {

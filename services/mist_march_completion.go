@@ -71,7 +71,10 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 }
 
 func verifiedMarchCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State) error {
-	rebuilt, err := citystate.Derive(ctx, tx, id, state.Economy)
+	return verifyBattleCity(ctx, tx, id, state, nil)
+}
+func verifyBattleCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State, m *citystate.Memory) error {
+	rebuilt, err := citystate.DeriveBattle(ctx, tx, id, state.Economy, m)
 	if err != nil {
 		return err
 	}
@@ -82,7 +85,7 @@ func verifiedMarchCity(ctx context.Context, tx *sql.Tx, id int64, state citystat
 	return nil
 }
 
-func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.State) (models.GarrisonTroop, int64, mistWallEffect, int64, error) {
+func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.State, m *citystate.Memory) (models.GarrisonTroop, int64, mistWallEffect, int64, error) {
 	var troop models.GarrisonTroop
 	var defense, protection int64
 	var wall mistWallEffect
@@ -105,7 +108,9 @@ func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.
 			if wall.Flat != 0 {
 				return troop, 0, wall, 0, fmt.Errorf("multiple walls")
 			}
-			if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.wall_defense_permille',effects->>'$.wall_flat_defense' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.wall_defense_permille')='INTEGER' AND JSON_TYPE(effects->'$.wall_flat_defense')='INTEGER'`, b.TypeID, b.Level).Scan(&wall.Permille, &wall.Flat); err != nil {
+			if ef, ok := m.BuildingEffect(b); ok {
+				wall.Permille, wall.Flat = ef.WallDefense, ef.WallFlat
+			} else if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.wall_defense_permille',effects->>'$.wall_flat_defense' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.wall_defense_permille')='INTEGER' AND JSON_TYPE(effects->'$.wall_flat_defense')='INTEGER'`, b.TypeID, b.Level).Scan(&wall.Permille, &wall.Flat); err != nil {
 				return troop, 0, wall, 0, err
 			}
 			if wall.Flat <= 0 || wall.Permille <= 0 || wall.Permille > 1000 {
@@ -113,7 +118,9 @@ func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.
 			}
 		} else if b.Code == "hide" {
 			var n int64
-			if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.hide_per_resource_micro' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.hide_per_resource_micro')='INTEGER'`, b.TypeID, b.Level).Scan(&n); err != nil {
+			if ef, ok := m.BuildingEffect(b); ok {
+				n = ef.Hide
+			} else if err := tx.QueryRowContext(ctx, `SELECT effects->>'$.hide_per_resource_micro' FROM cfg_building_level WHERE building_type_id=? AND level=? AND JSON_TYPE(effects->'$.hide_per_resource_micro')='INTEGER'`, b.TypeID, b.Level).Scan(&n); err != nil {
 				return troop, 0, wall, 0, err
 			}
 			if n <= 0 {
@@ -141,21 +148,21 @@ type battleDefenderSnapshot struct {
 	Stock      models.Goods         `json:"stock"`
 }
 
-func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time, timer *marchTimer, hint *event) error {
+func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time, timer *marchTimer, hint *event, turn *actorTurn) error {
 	if e.Type != 3 || e.SubjectType != 2 || e.Priority != 40 || now.Before(e.Due) || src.Player == dst.Player || !src.Published.Equal(dst.Published) {
 		return fmt.Errorf("invalid arrival")
 	}
-	if err := verifiedMarchCity(ctx, tx, e.Peer, src); err != nil {
+	if err := verifyBattleCity(ctx, tx, e.Peer, src, turn.memory(e.Peer)); err != nil {
 		return err
 	}
-	if err := verifiedMarchCity(ctx, tx, e.City, dst); err != nil {
+	if err := verifyBattleCity(ctx, tx, e.City, dst, turn.memory(e.City)); err != nil {
 		return err
 	}
 	m, err := loadActiveMarch(ctx, tx, src, e.Peer, e, 0)
 	if err != nil {
 		return err
 	}
-	troop, defense, wall, protection, err := battleDefense(ctx, tx, e.City, dst)
+	troop, defense, wall, protection, err := battleDefense(ctx, tx, e.City, dst, turn.memory(e.City))
 	if err != nil {
 		return err
 	}
