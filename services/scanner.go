@@ -6,11 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 // Cursors are hints local to a worker. Restarts may rediscover queues.
 // A world queue is always serial, even with multiple city scan slots.
 type Scanner struct {
+	Burst                 bool
 	game                  *GameService
 	page, events, workers int
 	legacy, cities        scanCursor
@@ -41,7 +43,26 @@ func (s *Scanner) Legacy(ctx context.Context) error {
 	return s.scan(ctx, &s.legacy, "e.city_id=0", 1, nil)
 }
 func (s *Scanner) Cities(ctx context.Context) error {
-	return s.scan(ctx, &s.cities, "e.city_id>0", s.workers, nil)
+	s.cities.mu.Lock()
+	defer s.cities.mu.Unlock()
+	start := time.Now()
+	for page := 1; ; page++ {
+		if IntakeStopped(ctx) {
+			return ctx.Err()
+		}
+		if err := s.scanPage(ctx, &s.cities, "e.city_id>0", s.workers, nil); err != nil {
+			return err
+		}
+		if !s.Continue(start, page, s.cities.after) {
+			return nil
+		}
+	}
+}
+
+// Continue limits admissions, never the duration of a running transaction.
+// A full page has a nonzero cursor. A short or empty page wraps to zero.
+func (s *Scanner) Continue(start time.Time, pages int, after QueueID) bool {
+	return s.Burst && pages < 3 && after.City > 0 && time.Since(start) < 2*time.Second
 }
 
 // CityPage stages a shared cursor independently of the local fallback cursor.
@@ -57,6 +78,9 @@ func (s *Scanner) CityPage(ctx context.Context, after QueueID, admit func() erro
 func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots int, admit func() error) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return s.scanPage(ctx, c, scope, slots, admit)
+}
+func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slots int, admit func() error) error {
 	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
 		" AND (e.world_id>? OR (e.world_id=? AND e.city_id>?)) ORDER BY e.world_id,e.city_id LIMIT ?"
 	now, err := s.game.scanTime(ctx)
@@ -67,9 +91,9 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 	if err != nil {
 		return err
 	}
-	c.after = QueueID{}
+	var next QueueID
 	if len(ids) == s.page {
-		c.after = ids[len(ids)-1]
+		next = ids[len(ids)-1]
 	}
 	failures := make([]error, len(ids))
 	var group sync.WaitGroup
@@ -106,7 +130,13 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 		})
 	}
 	group.Wait()
-	return errors.Join(append(failures, ctx.Err())...)
+	err = errors.Join(append(failures, ctx.Err())...)
+	// Local cursors rotate past failed cities to avoid starving later pages.
+	// CityPage discards its private cursor on error, before Redis acknowledgement.
+	if !IntakeStopped(ctx) {
+		c.after = next
+	}
+	return err
 }
 
 func (s *GameService) discover(ctx context.Context, query string, args ...any) ([]QueueID, error) {

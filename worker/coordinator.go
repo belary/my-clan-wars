@@ -85,20 +85,31 @@ func (c *cityCoordinator) round(ctx context.Context) (time.Duration, error) {
 			after = services.QueueID{World: values[2], City: values[3]}
 		}
 		started = true
-		s.client.count("redis_scan_started")
-		cursor, err := c.scanner.CityPage(ctx, after, admit)
-		if err != nil {
-			return err
+		for page := 1; ; page++ {
+			if err := admit(); err != nil {
+				return err
+			}
+			s.client.count("redis_scan_started")
+			cursor, err := c.scanner.CityPage(ctx, after, admit)
+			if err != nil {
+				return err
+			}
+			if err := admit(); err != nil {
+				return err
+			}
+			s.client.count("redis_scan_precommit")
+			if err := l.complete(ctx, cursor); err != nil {
+				return err
+			}
+			s.client.count("redis_scan_completed")
+			c.uncertain = false
+			// Only a confirmed full page may feed the next read. No wraparound
+			// or local fallback after an ambiguous receipt.
+			if !c.scanner.Continue(start, page, cursor) || !l.hasTime(250*time.Millisecond) {
+				break
+			}
+			after = cursor
 		}
-		if err := admit(); err != nil {
-			return err
-		}
-		s.client.count("redis_scan_precommit")
-		if err := l.complete(ctx, cursor); err != nil {
-			return err
-		}
-		s.client.count("redis_scan_completed")
-		c.uncertain = false
 		wait = max(time.Millisecond, c.interval-time.Since(start))
 		return nil
 	})

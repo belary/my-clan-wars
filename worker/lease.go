@@ -102,9 +102,12 @@ func (s *scanLeaseStore) compareAndApply(ctx context.Context, token, op string, 
 // Check before dispatching each transaction. A running transaction keeps its
 // original context; only further admissions stop when the lease expires.
 func (l *scanLease) canDispatch() bool {
+	return l.hasTime(0)
+}
+func (l *scanLease) hasTime(reserve time.Duration) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return time.Now().Before(l.until)
+	return time.Now().Add(reserve).Before(l.until)
 }
 
 func (l *scanLease) mutate(ctx context.Context, op string, cursor services.QueueID) error {
