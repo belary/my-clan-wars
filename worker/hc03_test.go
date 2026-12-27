@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -75,6 +76,10 @@ func TestHC03Node(t *testing.T) {
 	defer func() { must(r.Save(filepath.Join(c.Dir, c.Role+".json"), db)) }()
 	clock := &health.Clock{}
 	g := &services.GameService{CityActors: os.Getenv("HC_CITY_ACTORS") == "1", Now: time.Now, DB: db, CheckUTC: clock.Check, MaxCatchup: 64, Observer: r}
+	if os.Getenv("HC_ACTOR_FENCING") == "1" {
+		g.FenceChecks = true
+		g.ActorOwner = rand.Text()
+	}
 	if c.Trial == "bare" || c.Trial == "idlebare" {
 		g.Observer = nil
 	}

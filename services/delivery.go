@@ -44,7 +44,7 @@ func (s *GameService) AdvanceWakeQueue(ctx context.Context, w Wake) error {
 			return ctx.Err()
 		}
 		more, err := s.processHead(ctx, w.World, w.City, 0, "consumer")
-		if errors.Is(err, ErrBlocked) {
+		if errors.Is(err, ErrBlocked) || errors.Is(err, ErrActorBusy) {
 			return nil
 		}
 		if err != nil || !more {

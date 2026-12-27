@@ -241,6 +241,7 @@ func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay 
 		return event{}, time.Time{}, err
 	}
 	defer turn.finish(false)
+	defer s.releaseActorTickets(ctx, turn)
 	ctx = s.fencedContext(ctx, turn)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {

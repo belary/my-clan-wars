@@ -3,15 +3,20 @@ package services
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
-	"my-clan-wars/internal/citystate"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"my-clan-wars/internal/citystate"
 )
 
 // The database issues the epoch. A Redis lease or local deadline can never
 // authorize a write. Keep leases short so foreign owners can retry promptly.
+var ErrActorBusy = fmt.Errorf("%w: actor lease busy or expired", ErrBacklog)
+
 const actorLease = 750 * time.Millisecond
 const actorRenewBefore = 100 * time.Millisecond
 
@@ -65,25 +70,60 @@ func (s *GameService) acquireActorFences(ctx context.Context, t *actorTurn) erro
 		return err
 	}
 	defer tx.Rollback()
+	// One ordered locking read and one batched update for the pair. Claim
+	// the exact observed generations; do not increment based on a second clock
+	// sample that might cross the lease deadline between statements.
+	ids := make([]string, 0, len(entries))
+	args := []any{entries[0].key.World}
 	for _, a := range entries {
+		ids = append(ids, "?")
+		args = append(args, a.key.City)
+	}
+	condition := "world_id=? AND city_id IN (" + strings.Join(ids, ",") + ")"
+	rows, err := tx.QueryContext(ctx, "SELECT city_id,owner,epoch,lease_until>UTC_TIMESTAMP(6) FROM city_actor_fence WHERE "+condition+" ORDER BY city_id FOR UPDATE NOWAIT", args...)
+	if err != nil {
+		var dbErr *mysql.MySQLError
+		if errors.As(err, &dbErr) && dbErr.Number == 3572 {
+			return ErrActorBusy
+		}
+		return err
+	}
+	for rows.Next() {
+		var city int64
 		var owner string
 		var epoch uint64
 		var live bool
-		err = tx.QueryRowContext(ctx, "SELECT owner,epoch,lease_until>UTC_TIMESTAMP(6) FROM city_actor_fence WHERE world_id=? AND city_id=? FOR UPDATE NOWAIT", a.key.World, a.key.City).Scan(&owner, &epoch, &live)
-		if err != nil {
+		if err = rows.Scan(&city, &owner, &epoch, &live); err != nil {
+			rows.Close()
 			return err
 		}
 		if live && owner != s.ActorOwner {
-			return ErrBacklog
+			rows.Close()
+			return ErrActorBusy
 		}
 		if !live || owner != s.ActorOwner {
 			epoch++
 		}
-		_, err = tx.ExecContext(ctx, "UPDATE city_actor_fence SET owner=?,epoch=?,lease_until=TIMESTAMPADD(MICROSECOND,?,UTC_TIMESTAMP(6)) WHERE world_id=? AND city_id=?", s.ActorOwner, epoch, actorLease.Microseconds(), a.key.World, a.key.City)
-		if err != nil {
-			return err
-		}
-		t.tickets = append(t.tickets, fenceTicket{a.key, s.ActorOwner, epoch, start.Add(actorLease)})
+		t.tickets = append(t.tickets, fenceTicket{QueueID{entries[0].key.World, city}, s.ActorOwner, epoch, start.Add(actorLease)})
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	if len(t.tickets) != len(entries) {
+		return ErrForbidden
+	}
+	cases := make([]string, 0, len(entries))
+	writeArgs := []any{s.ActorOwner}
+	for _, f := range t.tickets {
+		cases = append(cases, "WHEN ? THEN ?")
+		writeArgs = append(writeArgs, f.key.City, f.epoch)
+	}
+	writeArgs = append(writeArgs, actorLease.Microseconds())
+	writeArgs = append(writeArgs, args...)
+	_, err = tx.ExecContext(ctx, "UPDATE city_actor_fence SET owner=?,epoch=CASE city_id "+strings.Join(cases, " ")+" ELSE epoch END,lease_until=TIMESTAMPADD(MICROSECOND,?,UTC_TIMESTAMP(6)) WHERE "+condition, writeArgs...)
+	if err != nil {
+		return err
 	}
 	if err = tx.Commit(); err != nil {
 		return err
@@ -115,7 +155,7 @@ func checkActorFence(ctx context.Context, key QueueID, owner string, epoch uint6
 	for _, f := range p.tickets {
 		if f.key == key {
 			if !live || owner != f.owner || epoch != f.epoch {
-				return ErrBacklog
+				return ErrActorBusy
 			}
 			return nil
 		}
@@ -123,7 +163,7 @@ func checkActorFence(ctx context.Context, key QueueID, owner string, epoch uint6
 	// A database-only path may run only without an active actor lease. Its
 	// shared fence row lock blocks a concurrent claim until this tx finishes.
 	if len(p.tickets) != 0 || live {
-		return ErrBacklog
+		return ErrActorBusy
 	}
 	return nil
 }
@@ -147,7 +187,23 @@ func checkActorCommit(ctx context.Context, tx *sql.Tx) error {
 		return err
 	}
 	if count != len(p.tickets) {
-		return ErrBacklog
+		return ErrActorBusy
 	}
 	return nil
+}
+
+// Yield only our exact generation. This is advisory cleanup; expiry remains
+// the recovery path if the process or DB connection goes away.
+func (s *GameService) releaseActorTickets(ctx context.Context, t *actorTurn) {
+	if t == nil || s.ActorOwner == "" {
+		return
+	}
+	for _, a := range t.actors {
+		f := a.fence
+		if f.owner != s.ActorOwner || f.epoch == 0 {
+			continue
+		}
+		_, _ = s.DB.ExecContext(ctx, "UPDATE city_actor_fence SET lease_until=UTC_TIMESTAMP(6) WHERE world_id=? AND city_id=? AND owner=? AND epoch=?", f.key.World, f.key.City, f.owner, f.epoch)
+		a.fence = fenceTicket{}
+	}
 }

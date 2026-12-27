@@ -145,6 +145,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 		return out, event{}, err
 	}
 	defer turn.finish(false)
+	defer s.releaseActorTickets(ctx, turn)
 	ctx = s.fencedContext(ctx, turn)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {

@@ -90,13 +90,22 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 	return s.scanPage(ctx, c, scope, slots, admit)
 }
 func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slots int, admit func() error) error {
-	query := "SELECT DISTINCT e.world_id,e.city_id FROM world_event e JOIN game_world w ON w.id=e.world_id WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
+	route := s.game.ActorOwner != "" && scope == "e.city_id>0"
+	fields, joins := "e.world_id,e.city_id", ""
+	var args []any
+	if route {
+		fields += ",COALESCE(af.owner<>? AND af.lease_until>UTC_TIMESTAMP(6),FALSE)"
+		joins = " LEFT JOIN city_actor_fence af ON af.world_id=e.world_id AND af.city_id=e.city_id "
+		args = append(args, s.game.ActorOwner)
+	}
+	query := "SELECT DISTINCT " + fields + " FROM world_event e JOIN game_world w ON w.id=e.world_id" + joins + " WHERE w.status=1 AND e.status=0 AND e.due_at<=? AND " + scope +
 		" AND (e.world_id>? OR (e.world_id=? AND e.city_id>?)) ORDER BY e.world_id,e.city_id LIMIT ?"
 	now, err := s.game.scanTime(ctx)
 	if err != nil {
 		return err
 	}
-	ids, err := s.game.discover(ctx, query, now, c.after.World, c.after.World, c.after.City, s.page)
+	args = append(args, now, c.after.World, c.after.World, c.after.City, s.page)
+	ids, foreign, err := s.game.discover(ctx, query, route, args...)
 	if err != nil {
 		return err
 	}
@@ -106,7 +115,7 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 	}
 	failures := make([]error, len(ids))
 	var wakes []time.Time
-	if s.Burst && admit != nil {
+	if (s.Burst && admit != nil) || route {
 		wakes = make([]time.Time, len(ids))
 	}
 	var group sync.WaitGroup
@@ -123,6 +132,13 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 					return
 				}
 				id := ids[index]
+				if foreign[id] {
+					s.game.count("actor_route_foreign")
+					if wakes != nil {
+						wakes[index] = time.Now().Add(actorLease)
+					}
+					continue
+				}
 				visit := &scanVisit{admit: admit}
 				visitCtx := context.WithValue(ctx, scanVisitKey{}, visit)
 				for range min(s.events, s.game.MaxCatchup) {
@@ -136,6 +152,11 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 						}
 					}
 					done, e := s.game.processHead(visitCtx, id.World, id.City, 0, "scan")
+					if errors.Is(e, ErrActorBusy) {
+						s.game.count("actor_route_busy")
+						visit.wake = time.Now().Add(actorLease)
+						break
+					}
 					if admit != nil && errors.Is(e, ErrBlocked) {
 						s.game.count("scan_blocked")
 						break
@@ -169,7 +190,7 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 	return err
 }
 
-func (s *GameService) discover(ctx context.Context, query string, args ...any) ([]QueueID, error) {
+func (s *GameService) discover(ctx context.Context, query string, route bool, args ...any) ([]QueueID, map[QueueID]bool, error) {
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
 	run := s.DB.QueryContext
@@ -178,29 +199,38 @@ func (s *GameService) discover(ctx context.Context, query string, args ...any) (
 		var err error
 		conn, err = s.DB.Conn(ctx)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		defer conn.Close()
 		run = conn.QueryContext
 	}
 	rows, err := run(ctx, query, args...)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer rows.Close()
 	var ids []QueueID
+	foreign := make(map[QueueID]bool)
 	for rows.Next() {
 		var id QueueID
-		if err = rows.Scan(&id.World, &id.City); err != nil {
-			return nil, err
+		dest := []any{&id.World, &id.City}
+		var busy bool
+		if route {
+			dest = append(dest, &busy)
+		}
+		if err = rows.Scan(dest...); err != nil {
+			return nil, nil, err
 		}
 		ids = append(ids, id)
+		if busy {
+			foreign[id] = true
+		}
 	}
 	if err = rows.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if s.Observer != nil {
 		s.Observer.Scanned(ctx, conn, ids)
 	}
-	return ids, nil
+	return ids, foreign, nil
 }

@@ -62,6 +62,9 @@ func RunManaged(ctx context.Context, game *services.GameService, cfg config.Conf
 			}
 		})
 	}
+	if game.ActorOwner != "" {
+		interval = min(interval, time.Second)
+	}
 	wg.Go(func() {
 		poll(ctx, time.Second, func(call context.Context) error {
 			if fault.SkipScan() {

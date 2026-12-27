@@ -1141,3 +1141,9 @@ e8d3b0bc1430ebfb6d5564fec51ce7fd72bb44243b44409cd89598c3aa63f9e1
 ## 2026-12-28 S10 DB 围栏
 
 2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。S11 继续实现调度归属与跨 Worker 接管，容量另计。
+
+## 2026-12-28 S11 双进程调度与接管
+
+2026-12-28 · S11 城市归属调度与接管。扫描查询同页读取有效归属，外属城市跳过并安排近租期回查，双城领取冲突只让出当前队列，不阻塞无关城市或错误置为扫描故障。领取合并为一次按城市 ID 排序的锁查询和一次批量更新；API 指令结束释放精确代次，失败/退出由 DB TTL 恢复；互攻领取冲突让出本地票，禁止持锁互等。Pulsar Key_Shared 按城投递，其他节点持票时沿用 NACK，ACK 后补偿不强占他城。现有 Redis 扫描租约和游标继续只收敛调度，丢失后本地补扫仍走 DB 围栏。Fenced Worker 补扫最长 1 秒；所有业务仍执行原双城事务，不增加跨 Actor RPC。API 遇外属短租约返回原 queue_backlog，客户端沿用请求号重试；未实施 API RPC 转发。
+
+真实隔离 MySQL + Redis、两个独立 Worker 进程，HO05Short 50×2 一轮 100/100 窗内提交，100 次成功尝试，P95 769.3 ms、最晚 843.1 ms，平均单战 14.462 ms（含领取等待，connection 2.480、verify 2.832、derive 1.711、commit 1.815 ms）、Questions/战 33.85。首次未合并双城领取的短窗 15.152 ms、35.86 Questions/战；合并后减少约 2 次。对照 S6 无分布式围栏 27.79 Questions/战，围栏引入额外 SQL，短窗单战仍低于 20 ms；不能声称围栏版长时容量已验收。HO02Crash/mid：W1 提交 1 战后进程退出，Redis 余租期约 1964 ms，W2 接管剩余 19 战，2.902s 完成，原有回执、账本和游标断言通过；TestMySQLCityActorFence 同轮通过。证据 .local/ho05short-0adffd7f689f421093b9c91bde85ce70；首次候选 .local/ho05short-8723740c60e6461ca1525adaab548f38。仅同机多进程，真实跨主机部署与网络分区、最终容量及撤回留 S12/上线前；不重复大规模故障矩阵。

@@ -17,6 +17,7 @@ func (s *GameService) finishAttempt(ctx context.Context, t FinishTarget, c Finis
 		return out, 0, err
 	}
 	defer turn.finish(false)
+	defer s.releaseActorTickets(ctx, turn)
 	ctx = s.fencedContext(ctx, turn)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {

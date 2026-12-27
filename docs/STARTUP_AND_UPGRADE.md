@@ -699,3 +699,5 @@ Invoke-RestMethod -Uri "http://127.0.0.1:8081/api/v1/worlds/$worldId/gold" -Head
 
 ## Actor 数据库围栏 v16
 停写、排空、备份并迁移到 v16 后重启所有正式写者。默认 actor_fencing=false；需 city_actors=true 才可启用。关闭前停止新票并排空，等待 750ms 租期及未结束事务后恢复 DB-only。不得混部旧二进制、直接清空票表或代次表。
+
+S11：增加有效异主城市的扫描跳过与回查，fenced Worker 补偿扫描最大间隔 1 秒，API 事务结束释放本次票。Redis 原扫描协调和 Pulsar Key_Shared 继续使用，Redis 故障时 MySQL 票仍是权威。配置默认关闭，旧版不得混部。

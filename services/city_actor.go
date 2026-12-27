@@ -3,6 +3,7 @@ package services
 import (
 	"container/list"
 	"context"
+	"errors"
 	"sync"
 
 	"my-clan-wars/internal/citystate"
@@ -102,8 +103,23 @@ func (s *GameService) enterCities(ctx context.Context, world, city, peer int64) 
 				}
 			}
 			if err := s.acquireActorFences(ctx, turn); err != nil {
+				if len(turn.actors) == 2 && errors.Is(err, ErrActorBusy) {
+					s.releaseActorTickets(ctx, turn)
+				}
 				turn.finish(false)
 				return nil, err
+			}
+			if IntakeStopped(ctx) || ctx.Err() != nil {
+				s.releaseActorTickets(ctx, turn)
+				turn.finish(false)
+				return nil, context.Canceled
+			}
+			if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && visit.admit != nil {
+				if err := visit.admit(); err != nil {
+					s.releaseActorTickets(ctx, turn)
+					turn.finish(false)
+					return nil, err
+				}
 			}
 			return turn, nil
 		}
