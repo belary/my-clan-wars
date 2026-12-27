@@ -85,17 +85,27 @@ func (c *cityCoordinator) round(ctx context.Context) (time.Duration, error) {
 			after = services.QueueID{World: values[2], City: values[3]}
 		}
 		started = true
+		nextDelay := c.interval
 		for page := 1; ; page++ {
 			if err := admit(); err != nil {
 				return err
 			}
 			s.client.count("redis_scan_started")
-			cursor, err := c.scanner.CityPage(ctx, after, admit)
+			cursor, wake, err := c.scanner.CityPageWithWake(ctx, after, admit)
 			if err != nil {
 				return err
 			}
 			if err := admit(); err != nil {
 				return err
+			}
+			// First try at the next known UTC second rather than a full
+			// interval after an already late round. Never delay the normal
+			// schedule. Only the relative delay is mapped to Redis time.
+			if !wake.IsZero() {
+				nextDelay = min(nextDelay, max(time.Millisecond, wake.Sub(start)+5*time.Millisecond))
+				l.mu.Lock()
+				l.nextAt = now + nextDelay.Milliseconds()
+				l.mu.Unlock()
 			}
 			s.client.count("redis_scan_precommit")
 			if err := l.complete(ctx, cursor); err != nil {
@@ -110,7 +120,7 @@ func (c *cityCoordinator) round(ctx context.Context) (time.Duration, error) {
 			}
 			after = cursor
 		}
-		wait = max(time.Millisecond, c.interval-time.Since(start))
+		wait = max(time.Millisecond, nextDelay-time.Since(start))
 		return nil
 	})
 	if ctx.Err() != nil {

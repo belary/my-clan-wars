@@ -22,6 +22,7 @@ type Scanner struct {
 type scanCursor struct {
 	mu    sync.Mutex
 	after QueueID
+	wake  time.Time
 }
 
 func NewScanner(game *GameService, page, events, workers int) *Scanner {
@@ -69,11 +70,18 @@ func (s *Scanner) Continue(start time.Time, pages int, after QueueID) bool {
 // CityPage stages a shared cursor independently of the local fallback cursor.
 // The caller may publish it only after this page and its lease checks succeed.
 func (s *Scanner) CityPage(ctx context.Context, after QueueID, admit func() error) (QueueID, error) {
+	cursor, _, err := s.CityPageWithWake(ctx, after, admit)
+	return cursor, err
+}
+
+// CityPageWithWake also returns a scheduling hint from committed battles.
+// It never authorizes settlement and is ignored on page or receipt failure.
+func (s *Scanner) CityPageWithWake(ctx context.Context, after QueueID, admit func() error) (QueueID, time.Time, error) {
 	page := scanCursor{after: after}
 	if err := s.scan(ctx, &page, "e.city_id>0", s.workers, admit); err != nil {
-		return after, err
+		return after, time.Time{}, err
 	}
-	return page.after, nil
+	return page.after, page.wake, nil
 }
 
 func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots int, admit func() error) error {
@@ -97,6 +105,10 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 		next = ids[len(ids)-1]
 	}
 	failures := make([]error, len(ids))
+	var wakes []time.Time
+	if s.Burst && admit != nil {
+		wakes = make([]time.Time, len(ids))
+	}
 	var group sync.WaitGroup
 	var nextCity atomic.Int64
 	for i := range min(slots, len(ids)) {
@@ -136,10 +148,18 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 						break
 					}
 				}
+				if wakes != nil {
+					wakes[index] = visit.wake
+				}
 			}
 		})
 	}
 	group.Wait()
+	for _, at := range wakes {
+		if !at.IsZero() && (c.wake.IsZero() || at.Before(c.wake)) {
+			c.wake = at
+		}
+	}
 	err = errors.Join(append(failures, ctx.Err())...)
 	// Local cursors rotate past failed cities to avoid starving later pages.
 	// CityPage discards its private cursor on error, before Redis acknowledgement.

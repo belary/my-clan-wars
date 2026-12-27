@@ -10,7 +10,10 @@ import (
 )
 
 type scanVisitKey struct{}
-type scanVisit struct{ next event }
+type scanVisit struct {
+	next event
+	wake time.Time
+}
 
 type pairedHead struct{ event }
 
@@ -191,8 +194,14 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			return event{}, err
 		}
 		committed = true
-		if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && hint.City == e.City && hint.Type == 3 && hint.Status == 0 && !hint.Due.After(now) && (!hint.Retry.Valid || !hint.Retry.Time.After(now)) {
-			visit.next = hint
+		if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil {
+			visit.wake = time.Time{}
+			if hint.City == e.City && hint.Type == 3 && hint.Status == 0 && (!hint.Retry.Valid || !hint.Retry.Time.After(now)) {
+				visit.wake = hint.Due
+				if !hint.Due.After(now) {
+					visit.next = hint
+				}
+			}
 		}
 		s.count("event_committed")
 		return event{}, nil
