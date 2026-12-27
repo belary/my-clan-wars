@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -71,6 +72,11 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city/marches/preview", ctl.MarchPreview)
 	g.GET("/worlds/:world/cities/:city/marches/result", ctl.MarchResult)
 	g.POST("/worlds/:world/cities/:city/marches", ctl.March)
+	for _, path := range []string{marchRoute, reportRoute} {
+		relative := strings.TrimPrefix(path, "/api/v1")
+		g.GET(relative, ctl.PrivateFeed)
+		g.GET(relative+"/:entry", ctl.PrivateFeed)
+	}
 	g.POST("/worlds/:world/cities/:city/upgrades", ctl.Upgrade)
 	g.POST("/worlds/:world/cities/:city/buildings", ctl.Build)
 	return r
@@ -103,6 +109,8 @@ var gameErrors = []struct {
 	{services.ErrTrainingPending, 409, "training_pending", false},
 	{services.ErrTrainingReceiptMissing, 404, "training_receipt_unavailable", true},
 	{services.ErrTrainingDisabled, 409, "training_disabled", false},
+	{services.ErrPrivateMissing, 404, "private_record_unavailable", false},
+	{services.ErrFeedChanged, 409, "feed_changed", true},
 	{services.ErrMarchDisabled, 409, "march_disabled", false},
 	{services.ErrMarchPending, 409, "march_pending", false},
 	{services.ErrMarchTroops, 409, "insufficient_troops", false},

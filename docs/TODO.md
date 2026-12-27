@@ -1,14 +1,14 @@
-# 研发待办 · 2026-12-26
+# 研发待办 · 2026-12-27
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [最新接手 · 热点优化与 M13](handoffs/2026-12-26-march-d.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [最新接手 · 行军完成](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
-## 当前 · 多城攻防热点优化（5/5）
+## 已完成 · 多城攻防热点优化（5/5）
 
 [多城攻防热点优化方案](plans/2026-12-26-march-hotspot.md)和[实施清单](plans/2026-12-26-march-hotspot-implementation.md#checks)。[HO01 固定负载基线](plans/2026-12-26-ho01-results.md)及 [HO02 扫描协调](plans/2026-12-26-ho02-results.md)已通过，[HO03 有限让行](plans/2026-12-26-ho03-results.md)研究完成，两档均否决。[HO04 单机复验](plans/2026-12-26-ho04-results.md)通过。[HO05 单机复测](plans/2026-12-26-ho05-results.md)通过，保留本地扫描。后续可评审成功事务成本与同片消息背压，多机和长稳待验证。只在实施清单勾选。
 
 ## 已完成 · 多城攻守高并发专项（6/6）
 
-[12 月 23 日方案](plans/2026-12-23-march-combat.md)已完成规则、数据、双城队头、出征受理、到达、返程、纯库恢复、缓存与消息故障恢复和审计，实施 12/16。见[验证记录](VALIDATION.md#march-c-validation)。
+[12 月 23 日方案](plans/2026-12-23-march-combat.md)已完成规则、数据、双城队头、出征受理、到达、返程、纯库恢复、缓存与消息故障恢复和审计。含 [M13 地图出征](VALIDATION.md#m13)、[M14 私有行军与战报](VALIDATION.md#m14)、[M15 双人首战](VALIDATION.md#m15) 和 [M16 关停与履约](VALIDATION.md#m16) 共完成 16/16。见 [C 阶段记录](VALIDATION.md#march-c-validation)。
 
 [HC01 已通过](VALIDATION.md#hc01)。后续改动保留[逐波回归](../services/mist_march_hc01_test.go)，包括同秒城防、六城依赖与互攻及三项负例。
 
@@ -22,9 +22,9 @@
 
 [HC06 已通过](VALIDATION.md#hc06)。[单机复验](plans/2026-12-26-hc06-results.md)完成，后续跟踪热点重复检查与 503、长稳积压及真实多机恢复。仅在[专项清单](plans/2026-12-25-march-concurrency.md#checks)勾选。
 
-## 暂停 · 行军 D 阶段 M13（0/4）
+## 已完成 · 行军 D 阶段（4/4）
 
-恢复时先按[换机接手](handoffs/2026-12-26-march-d.md#换机接手)核对 `wip/m13-20261226` 未验收草稿，再按 [D 阶段计划](plans/2026-12-24-march-d.md)实施。M13 验证选城、确认和断网找回回执。M14 接入按身份裁剪的行军与战报，补混合读对照。M15 双阵营首战与战后经营，M16 关停、重启和原号重放。仅在[行军清单](plans/2026-12-23-march-combat.md#checks)勾选。接单默认关闭。
+[M16](VALIDATION.md#m16) 在隔离世界完成停新单、重启、原号重放、延迟归还和重新开放后结清。[行军清单](plans/2026-12-23-march-combat.md#checks) 16/16。接单默认关闭。后续风险与运行边界见[交接](handoffs/2026-12-27-march-complete.md)。
 
 ## 已完成 · 训练与驻军 A～D 阶段
 

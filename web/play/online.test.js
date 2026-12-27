@@ -23,6 +23,16 @@ function page(){
   return {ctx,events,city}
 }
 
+test('a late city read cannot resurrect a returned march',()=>{
+  const {ctx,city}=page()
+  const home={...city,id:'4',world_player_id:'7',read_rev:'9007199254740993'}
+  ctx.applyCity(home)
+  ctx.applyCity({...home,read_rev:'9007199254740992',active_march:{id:'1'}})
+  assert.equal(ctx.session.city.active_march,undefined)
+  ctx.applyCity({...home,id:'5',read_rev:'1'})
+  assert.equal(ctx.session.city.id,'5')
+})
+
 test('current job only, cleared on completion',()=>{
   const {ctx,city}=page()
   city.buildings=[{id:'101',slot:2,code:'crop',level:0}]

@@ -32,6 +32,7 @@ function marchInvalidate(){
 function marchRead(s){
  const raw=localStorage.getItem(s.key)
  if(raw===null)return null
+ if(raw.length>2048)throw Error()
  const b=JSON.parse(raw)
  if(!b||Object.keys(b).length!==7||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
     !['quantity','target_city_id'].every(k=>typeof b[k]==='string'&&/^[1-9]\d{0,18}$/.test(b[k]))||
@@ -42,6 +43,7 @@ function marchRead(s){
 }
 function marchRender(){
  const s=march,c=online.city
+ $('marchOpen').disabled=$('marchMap').disabled=!marchCurrent(s)
  const blocked=s.busy||!!s.pending||s.storageError||!marchCurrent(s)
  $('marchFields').disabled=blocked
  $('marchPreview').hidden=!!s.pending||!!s.quote
@@ -62,11 +64,13 @@ function marchCityChanged(){
  if(!marchCurrent(s)){
   marchInvalidate()
   $('marchDialog').close()
+  $('marchOpen').hidden=$('marchMap').hidden=true
   marchText('')
   $('marchActive').textContent=''
   return
  }
  const roster=JSON.stringify([c.garrison,c.active_march,c.pending_events,c.buildings.find(b=>b.code==='rally')?.level])
+ if(s.quote&&s.roster!==roster)marchText('驻军或城市状态已变化，请重新预览。')
  if(s.roster!==roster){
   s.roster=roster
   marchInvalidate()
@@ -91,10 +95,11 @@ function marchConnect(city){
   $('marchOpen').click()
  }
  // The existing map updates its selection for clicks, keyboard and jumps.
- new MutationObserver(()=>{
+ const updateMap=()=>{
   const home=online.guide.home
-  $('marchMap').hidden=!focusCell?.name||(home.x===focusCell.x&&home.y===focusCell.y)
- }).observe($('landPosition'),{childList:true})
+  $('marchMap').hidden=!marchCurrent(s)||!focusCell?.name||(home.x===focusCell.x&&home.y===focusCell.y)
+ }
+ new MutationObserver(updateMap).observe($('landPosition'),{childList:true})
  $('marchFields').oninput=()=>{marchInvalidate();marchText('');marchRender()}
  $('marchCancel').onclick=()=>$('marchDialog').close()
  $('marchDialog').onclose=()=>{marchInvalidate();marchRender()}
@@ -106,7 +111,7 @@ function marchConnect(city){
  marchCityChanged()
  if(s.pending)marchAction('check')
  window.addEventListener('storage',e=>{
-  if(!marchCurrent(s)||e.key!==s.key||s.busy)return
+  if(!marchCurrent(s)||(e.key!==s.key&&e.key!==null)||s.busy)return
   marchInvalidate()
   s.retry=false
   try{
@@ -127,7 +132,7 @@ function marchSelection(){
 }
 async function marchPreview(){
  const s=march,c=online.city
- if(!marchCurrent(s)||s.busy||s.pending||s.read)return
+ if(!marchCurrent(s)||s.busy||s.pending||s.read||s.storageError)return
  marchInvalidate()
  const selection=marchSelection(),{x,y,troop_code,quantity}=selection
  const g=c.garrison?.find(t=>t.troop_code===troop_code)
@@ -163,6 +168,10 @@ async function marchPreview(){
 async function marchAction(action){
  const s=march
  if(!marchCurrent(s)||s.busy||s.storageError)return
+ if(!navigator.locks||!crypto.randomUUID){
+  marchText('需要支持安全存储和跨页锁的浏览器，请从本机回环地址进入。')
+  return
+ }
  const quote=s.quote,previous=s.pending
  if(action==='send'?!quote||previous:!previous||action==='retry'&&!s.retry)return
  s.busy=true
@@ -171,8 +180,13 @@ async function marchAction(action){
  try{
   await navigator.locks.request(s.key,{ifAvailable:true},async lock=>{
    if(!marchCurrent(s))return
-   if(!lock){marchText('另一页面正在处理，请稍后核对。');return}
    const stored=marchRead(s)
+   if(!lock){
+    marchInvalidate()
+    s.pending=stored
+    marchText('另一页面正在处理，请稍后核对。')
+    return
+   }
    if(action==='send'){
     if(s.quote!==quote||Object.entries(marchSelection()).some(([k,v])=>quote[k]!==v))return
     marchInvalidate()
@@ -190,6 +204,12 @@ async function marchAction(action){
  }catch{marchStorageFailure(s)}
  finally{if(marchCurrent(s)){s.busy=false;marchRender()}}
 }
+function marchClear(s,body){
+ // A late response must not erase a different pending order.
+ if(JSON.stringify(marchRead(s))!==JSON.stringify(body))throw Error()
+ localStorage.removeItem(s.key)
+ s.pending=null
+}
 async function marchResolve(s,send){
  const b=s.pending,path=online.path+'/marches'
  let receipt
@@ -198,9 +218,8 @@ async function marchResolve(s,send){
   try{receipt=await gameAPI(path,b)}
   catch(e){
    if(!marchCurrent(s))return
-   if(e.status&&!e.retryable&&![401,403].includes(e.status)){
-    localStorage.removeItem(s.key)
-    s.pending=null
+   if(e.status>=400&&e.status<500&&e.code&&!e.retryable&&![401,403].includes(e.status)){
+    marchClear(s,b)
     marchText(marchErrors[e.code]||e.message)
     return
    }
@@ -218,8 +237,13 @@ async function marchResolve(s,send){
   }
  }
  if(!marchCurrent(s))return
- localStorage.removeItem(s.key)
- s.pending=null
+ const terms=receipt.terms
+ if(receipt.city_id!==online.city.id||receipt.troop_code!==b.troop_code||!terms||
+    !['x','y','quantity','target_city_id','quote_version'].every(k=>terms[k]===b[k])){
+  marchText('回执与原出征不符，已保留原号，请核对城市状态。')
+  return
+ }
+ marchClear(s,b)
  const note='已受理行军 #'+receipt.march_id+' · '+receipt.terms.quantity+' 人，受理时预计到达 '+new Date(receipt.terms.arrival_at).toLocaleString('zh-CN')
  marchText(note)
  // Only a fresh city snapshot can show an active team, never an old receipt.
@@ -228,5 +252,5 @@ async function marchResolve(s,send){
  try{
   const city=await gameAPI(online.path)
   if(marchCurrent(s)&&version===online.version){applyCity(city);refresh()}
- }catch{if(marchCurrent(s))marchText(note+'。城市状态待同步。')}
+ }catch{if(marchCurrent(s)){online.needsSync=true;scheduleSync();marchText(note+'。城市状态待同步。')}}
 }

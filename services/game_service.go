@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"crypto/cipher"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ var (
 )
 
 type GameService struct {
+	feedKey         cipher.AEAD
 	PlayWorld       int64
 	CityCache       *citycache.Client
 	CheckUTC        func(time.Time, time.Time, time.Time) error

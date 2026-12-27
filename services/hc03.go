@@ -24,7 +24,7 @@ type HCConfig struct {
 	ScanCrash                   string
 	DependencyTime              int64
 	Legal                       []HCAction
-	LongWindow                  bool
+	LongWindow, PrivateReads    bool
 	Trial                       string
 	YieldMS                     int
 	Start                       time.Time

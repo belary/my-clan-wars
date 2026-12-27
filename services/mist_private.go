@@ -1,0 +1,308 @@
+package services
+
+import (
+	"context"
+	"crypto/aes"
+	"crypto/cipher"
+	"crypto/rand"
+	"database/sql"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"my-clan-wars/models"
+)
+
+var (
+	ErrPrivateMissing = errors.New("private record unavailable")
+	ErrFeedChanged    = errors.New("city changed; reload first page")
+)
+
+type FeedQuery struct {
+	ID     int64
+	Limit  int
+	Cursor string
+}
+type PrivatePage[T any] struct {
+	Revision int64     `json:"read_rev,string"`
+	Now      time.Time `json:"server_time"`
+	Items    []T       `json:"items"`
+	Next     string    `json:"next_cursor,omitempty"`
+}
+type MarchView struct {
+	Kind     string        `json:"kind"`
+	X        int           `json:"x"`
+	Y        int           `json:"y"`
+	Due      time.Time     `json:"due_at"`
+	ID       int64         `json:"id,string,omitempty"`
+	Quantity string        `json:"quantity,omitempty"`
+	Troop    string        `json:"troop_code,omitempty"`
+	Cargo    *models.Goods `json:"cargo,omitempty"`
+	Received *models.Goods `json:"received,omitempty"`
+	Overflow *models.Goods `json:"overflow,omitempty"`
+}
+type ReportView struct {
+	ID          int64        `json:"id,string"`
+	MarchID     int64        `json:"march_id,string,omitempty"`
+	Role        string       `json:"role"`
+	At          time.Time    `json:"battle_at"`
+	Winner      int          `json:"winner"`
+	Attack      int64        `json:"attackers,string"`
+	Defense     int64        `json:"defenders,string"`
+	AttackLoss  int64        `json:"attacker_loss,string"`
+	DefenseLoss int64        `json:"defender_loss,string"`
+	Loot        models.Goods `json:"loot"`
+}
+
+// Even the tie breaker for an incoming march is private. Never put it in
+// a cleartext cursor. A restart invalidates the page, not the authority check.
+var feedCipher = func() cipher.AEAD {
+	key := make([]byte, 32)
+	rand.Read(key)
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		panic(err)
+	}
+	a, err := cipher.NewGCMWithRandomNonce(block)
+	if err != nil {
+		panic(err)
+	}
+	return a
+}()
+
+// ConfigureFeedKey is called before serving requests. Replicas can share
+// the same random key without sharing sessions or a cursor table.
+func (s *GameService) ConfigureFeedKey(value string) error {
+	key, err := hex.DecodeString(value)
+	if err != nil || len(key) != 32 {
+		return errors.New("SLG_MARCH_CURSOR_KEY requires 32 hex-encoded bytes")
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return err
+	}
+	s.feedKey, err = cipher.NewGCMWithRandomNonce(block)
+	return err
+}
+
+type feedAnchor struct {
+	At      time.Time
+	ID, Rev int64
+}
+
+func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q FeedQuery, kind string, load func(context.Context, *sql.Tx, int64, feedAnchor) ([]T, feedAnchor, error)) (PrivatePage[T], error) {
+	var page PrivatePage[T]
+	if q.ID < 0 || q.ID == 0 && (q.Limit < 1 || q.Limit > 50) || q.ID > 0 && (q.Cursor != "" || q.Limit != 0) || len(q.Cursor) > 256 {
+		return page, ErrInvalid
+	}
+	codec := s.feedKey
+	if codec == nil {
+		codec = feedCipher
+	}
+	scope, _ := json.Marshal(struct {
+		Target MarchTarget
+		Kind   string
+	}{t, kind})
+	var start feedAnchor
+	if q.Cursor != "" {
+		raw, err := base64.RawURLEncoding.Strict().DecodeString(q.Cursor)
+		if err != nil || base64.RawURLEncoding.EncodeToString(raw) != q.Cursor {
+			return page, ErrInvalid
+		}
+		plain, err := codec.Open(nil, nil, raw, scope)
+		if err != nil || json.Unmarshal(plain, &start) != nil {
+			return page, ErrInvalid
+		}
+	}
+	ctx, cancel := s.databaseContext(ctx)
+	defer cancel()
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true, Isolation: sql.LevelRepeatableRead})
+	if err != nil {
+		return page, err
+	}
+	defer tx.Rollback()
+	var member int64
+	err = tx.QueryRowContext(ctx, "SELECT wp.id,st.read_rev FROM city c "+cityRelations+" JOIN city_mist_stock st ON st.city_id=c.id "+cityOwnerFilter, t.City, t.World, t.Player).Scan(&member, &page.Revision)
+	if errors.Is(err, sql.ErrNoRows) {
+		return page, ErrPrivateMissing
+	}
+	if err != nil {
+		return page, err
+	}
+	if q.Cursor != "" && page.Revision != start.Rev {
+		return page, ErrFeedChanged
+	}
+	page.Now, err = s.businessTime(ctx, tx)
+	if err != nil {
+		return page, err
+	}
+	items, last, err := load(ctx, tx, member, start)
+	if err != nil {
+		return page, err
+	}
+	if q.ID > 0 && len(items) != 1 {
+		return page, ErrPrivateMissing
+	}
+	if err = tx.Commit(); err != nil {
+		return page, err
+	}
+	page.Items = items
+	if q.ID == 0 && len(items) > q.Limit {
+		page.Items = items[:q.Limit]
+		last.Rev = page.Revision
+		raw, err := json.Marshal(last)
+		if err != nil {
+			return page, err
+		}
+		page.Next = base64.RawURLEncoding.EncodeToString(codec.Seal(nil, nil, raw, scope))
+	}
+	return page, nil
+}
+
+// Only one outgoing row exists. Bound the incoming index scan before merging.
+const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
+ CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result
+ FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
+ JOIN march_troop mt ON mt.march_id=m.id
+ WHERE m.world_id=? AND m.world_player_id=? AND m.source_city_id=?`
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL
+ FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
+ JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
+ WHERE m.world_id=? AND m.target_city_id=? AND m.status=0`
+
+func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (PrivatePage[MarchView], error) {
+	return privateRead(ctx, s, t, q, "marches", func(ctx context.Context, tx *sql.Tx, member int64, start feedAnchor) ([]MarchView, feedAnchor, error) {
+		query := ownMarchSQL
+		args := []any{t.World, member, t.City}
+		if q.ID != 0 {
+			query += " AND m.id=?"
+			args = append(args, q.ID)
+		} else {
+			query += " AND m.active_source_city_id=?"
+			args = append(args, t.City)
+			if start.ID != 0 {
+				query += " AND (COALESCE(m.return_at,m.arrival_at),m.id)>(?,?)"
+				args = append(args, start.At, start.ID)
+			}
+			query += " UNION ALL (" + incomingSQL
+			args = append(args, t.World, t.City)
+			if start.ID != 0 {
+				query += " AND (m.arrival_at>? OR (m.arrival_at=? AND m.id>?))"
+				args = append(args, start.At, start.At, start.ID)
+			}
+			query += " ORDER BY m.arrival_at,m.id LIMIT ?) ORDER BY due,id LIMIT ?"
+			args = append(args, q.Limit+1, q.Limit+1)
+		}
+		var last feedAnchor
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, last, err
+		}
+		defer rows.Close()
+		out := make([]MarchView, 0, q.Limit+1)
+		for rows.Next() {
+			var v MarchView
+			var status int
+			var qty, code sql.NullString
+			var cargo models.Goods
+			var raw []byte
+			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw); err != nil {
+				return nil, last, err
+			}
+			if len(out) < q.Limit {
+				last = feedAnchor{At: v.Due, ID: v.ID}
+			}
+			v.Quantity, v.Troop = qty.String, code.String
+			switch status {
+			case -1:
+				v.Kind = "incoming"
+				v.ID = 0
+			case 0:
+				v.Kind = "outbound"
+			case 1:
+				v.Kind = "returning"
+				v.Cargo = &cargo
+			case 2:
+				v.Kind = "defeated"
+				if len(raw) > 0 {
+					var r marchReturnResult
+					if err = json.Unmarshal(raw, &r); err != nil {
+						return nil, last, err
+					}
+					v.Kind = "returned"
+					v.Quantity = fmt.Sprint(r.Quantity)
+					v.Received = &r.Received
+					v.Overflow = &r.Overflow
+				}
+			default:
+				return nil, last, ErrPrivateMissing
+			}
+			out = append(out, v)
+		}
+		return out, last, rows.Err()
+	})
+}
+
+// Each role scans its own ordered index. Join the bounded IDs back to fetch
+// public battle terms only. Return accounting is never part of a report.
+const reportFields = `SELECT r.id,r.battle_at,r.result,
+ r.attacker_snapshot->>'$.quantity',r.defender_snapshot->>'$.troop.quantity',
+ r.casualties->>'$.AttackerLoss',r.casualties->>'$.DefenderLoss',r.loot,
+ IF(r.attacker_city_id=?,r.march_id,0) FROM battle_report r `
+
+func reportBranch(role string, start feedAnchor) string {
+	where := "world_id=? AND " + role + "_id=? AND " + role + "_city_id=?"
+	if start.ID != 0 {
+		where += " AND (battle_at<? OR (battle_at=? AND id<?))"
+	}
+	return "(SELECT id,battle_at FROM battle_report WHERE " + where + " ORDER BY battle_at DESC,id DESC LIMIT ?)"
+}
+func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (PrivatePage[ReportView], error) {
+	return privateRead(ctx, s, t, q, "reports", func(ctx context.Context, tx *sql.Tx, member int64, start feedAnchor) ([]ReportView, feedAnchor, error) {
+		query := reportFields
+		args := []any{t.City}
+		if q.ID != 0 {
+			query += "WHERE r.world_id=? AND r.id=? AND ((r.attacker_id=? AND r.attacker_city_id=?) OR (r.defender_id=? AND r.defender_city_id=?))"
+			args = append(args, t.World, q.ID, member, t.City, member, t.City)
+		} else {
+			query += "JOIN (" + reportBranch("attacker", start) + " UNION ALL " + reportBranch("defender", start) + ") k ON k.id=r.id ORDER BY k.battle_at DESC,k.id DESC LIMIT ?"
+			for range 2 {
+				args = append(args, t.World, member, t.City)
+				if start.ID != 0 {
+					args = append(args, start.At, start.At, start.ID)
+				}
+				args = append(args, q.Limit+1)
+			}
+			args = append(args, q.Limit+1)
+		}
+		var last feedAnchor
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return nil, last, err
+		}
+		defer rows.Close()
+		out := make([]ReportView, 0, q.Limit+1)
+		for rows.Next() {
+			var v ReportView
+			var loot []byte
+			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID); err != nil {
+				return nil, last, err
+			}
+			if err = json.Unmarshal(loot, &v.Loot); err != nil {
+				return nil, last, err
+			}
+			v.Role = "defender"
+			if v.MarchID != 0 {
+				v.Role = "attacker"
+			}
+			if len(out) < q.Limit {
+				last = feedAnchor{At: v.At, ID: v.ID}
+			}
+			out = append(out, v)
+		}
+		return out, last, rows.Err()
+	})
+}

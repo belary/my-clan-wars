@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -203,10 +204,32 @@ func TestHC03Node(t *testing.T) {
 			runHOCommands(t, c, client, srv.URL, r)
 			return
 		}
-		call := func(i int, write bool) error {
+		var revisions [3]atomic.Int64
+		var refresh [3]atomic.Bool
+		call := func(index int, write bool) error {
+			i := index % 3
 			actor := c.Actors[i]
 			path := fmt.Sprintf("%s/api/v1/worlds/%d/cities/%d", srv.URL, actor.World, actor.City)
 			verb, body := "GET", ""
+			resource := "city"
+			reject := false
+			if c.PrivateReads {
+				switch (index / 3) % 4 {
+				case 1:
+					resource = "marches"
+				case 3:
+					resource = "reports"
+				}
+				reject = index == 5 || index == 11
+				if reject {
+					path = fmt.Sprintf("%s/api/v1/worlds/%d/cities/%d", srv.URL, actor.World, c.Actors[0].City)
+				}
+				if resource != "city" {
+					path += "/" + resource + "?limit=10"
+				} else if refresh[i].Swap(false) {
+					r.Count("version_refresh")
+				}
+			}
 			if write {
 				// A valid schema with a non-adjacent level exercises synchronous
 				// catch-up but cannot create an unrelated new order.
@@ -243,10 +266,38 @@ func TestHC03Node(t *testing.T) {
 				return fmt.Errorf("unexpected command status %d %.120s", res.StatusCode, b)
 			}
 			elapsed := time.Since(start)
+			if c.PrivateReads && resource != "city" {
+				if reject {
+					if res.StatusCode != 404 || !strings.Contains(string(b), "private_record_unavailable") {
+						return fmt.Errorf("third-party read %d", res.StatusCode)
+					}
+					r.Count("denied")
+					return nil
+				}
+				var page struct {
+					Data services.PrivatePage[json.RawMessage]
+				}
+				if res.StatusCode != 200 || json.Unmarshal(b, &page) != nil || page.Data.Items == nil || page.Data.Revision <= 0 || len(page.Data.Items) > 10 {
+					return fmt.Errorf("private read %s %d %.100s", resource, res.StatusCode, b)
+				}
+				for _, row := range page.Data.Items {
+					var fields map[string]any
+					if json.Unmarshal(row, &fields) != nil || fields["kind"] == "incoming" && len(fields) != 4 || fields["role"] == "defender" && fields["march_id"] != nil || fields["stock"] != nil {
+						return fmt.Errorf("unexpected projection")
+					}
+				}
+				if revisions[i].Load() != page.Data.Revision {
+					refresh[i].Store(true)
+					r.Count("version_miss")
+				}
+				r.Duration(resource, elapsed)
+				return nil
+			}
 			var out struct{ Data models.City }
 			if res.StatusCode != 200 || json.Unmarshal(b, &out) != nil || out.Data.ID != actor.City || out.Data.ReadRevision <= 0 {
 				return fmt.Errorf("bad city response %d %.120s", res.StatusCode, b)
 			}
+			revisions[i].Store(out.Data.ReadRevision)
 			r.Duration(fmt.Sprintf("read_%d", i), elapsed)
 			r.Point(fmt.Sprintf("rev_%d", i), out.Data.ReadRevision)
 			return nil
@@ -275,7 +326,7 @@ func TestHC03Node(t *testing.T) {
 			time.Sleep(time.Until(at))
 			wg.Go(func() {
 				r.Duration("read_schedule_lag", time.Since(at))
-				if err := call(i%3, false); err != nil {
+				if err := call(i, false); err != nil {
 					errs <- err
 				}
 			})

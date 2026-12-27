@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+	"my-clan-wars/config"
 	"my-clan-wars/internal/citycache"
 	"my-clan-wars/models"
 )
@@ -149,6 +150,11 @@ func (d *cacheTrial) warmSource(t *testing.T, n *cacheNode, out *models.City) ([
 
 func (d *cacheTrial) node(t *testing.T, bin, role string, r, m *cacheRelay) *cacheNode {
 	t.Helper()
+	return d.nodeWithBroker(t, bin, role, r, m, config.Config{})
+}
+
+func (d *cacheTrial) nodeWithBroker(t *testing.T, bin, role string, r, m *cacheRelay, broker config.Config) *cacheNode {
+	t.Helper()
 	addr, control := freeAddress(t), freeAddress(t)
 	dir := t.TempDir()
 	file := filepath.Join(dir, "config.yaml")
@@ -173,6 +179,9 @@ func (d *cacheTrial) node(t *testing.T, bin, role string, r, m *cacheRelay) *cac
 	cmd.Env = append(os.Environ(), "SLG_DSN="+dsn, "SLG_CITY_CACHE_FILE="+d.config(t, cache), "SLG_CITY_PASSWORD="+d.server.Password,
 		"SLG_DEV_TOKEN=", "SLG_REDIS_ADDR=", "SLG_PULSAR_URL=", "GIN_MODE=release", "SLG_TEST_IDENTITIES_FILE="+d.file,
 		"SLG_D6_FAULT_ENABLE=1", "SLG_D6_FAULT_ADDR="+control, "SLG_D6_FAULT_TOKEN_FILE="+keyFile)
+	if role == "worker" && broker.PulsarURL != "" {
+		cmd.Env = append(cmd.Env, "SLG_PULSAR_URL="+broker.PulsarURL, "SLG_PULSAR_TOPIC="+broker.PulsarTopic, "SLG_PULSAR_SUBSCRIPTION="+broker.PulsarSubscription, "SLG_PULSAR_TOKEN=")
+	}
 	must(t, cmd.Start())
 	n := &cacheNode{api{"http://" + addr, d.token, &http.Client{Timeout: 6 * time.Second}}, cmd, "http://" + control, key}
 	t.Cleanup(n.kill)

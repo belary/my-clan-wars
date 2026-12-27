@@ -194,6 +194,17 @@ func TestMySQLMarchArrivalOutcomes(t *testing.T) {
 			if err := f.s.HandleWake(t.Context(), wake); err != nil {
 				t.Fatal(err)
 			}
+			reports, readErr := f.s.Reports(t.Context(), to, FeedQuery{Limit: 5})
+			if readErr != nil || len(reports.Items) != 1 || int64(reports.Items[0].Winner) != tc.winner || reports.Items[0].Defense != tc.defenders {
+				t.Fatal(reports, readErr)
+			}
+			team, readErr := f.s.Marches(t.Context(), from, FeedQuery{ID: r.MarchID})
+			if readErr != nil || len(team.Items) != 1 {
+				t.Fatal(team, readErr)
+			}
+			if tc.survivors == 0 && team.Items[0].Kind != "defeated" || tc.survivors > 0 && (team.Items[0].Cargo == nil || *team.Items[0].Cargo != (models.Goods{})) {
+				t.Fatal(team)
+			}
 			if got := scalar(t, db, "SELECT result FROM battle_report WHERE march_id=?", r.MarchID); got != tc.winner {
 				t.Fatal(got)
 			}
