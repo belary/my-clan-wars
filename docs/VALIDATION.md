@@ -1,8 +1,21 @@
 # 本轮实测记录
 
+<a id="actor-results"></a>
+
+## 2026-12-28 · 城市 Actor 11/12
+
+[办公室接手](handoffs/2026-12-28-office.md) · [逐项清单](plans/2026-12-27-march-settlement-implementation.md#checks) · [v14～16 原始验收摘要](#actor-v14) · [S11 接管记录](#actor-v16)
+
+| 已验证版本 | 主要结果 | 适用范围 |
+|---|---|---|
+| S6 v15，动态资产按代次复用 | 50×2 秒两轮均 100/100，14.344、14.619 ms/战，Questions/战均 27.79 | 未启用分布式围栏 |
+| S10～S11 v16，双城归属围栏 | 50×2 秒一轮 100/100，窗末积压 0，14.462 ms/战，Questions/战 33.85，P95 769.3 ms | 同机双进程。W1 提交首战后退出，W2 接管余下 19 战，合计 2.902 秒 |
+
+**S12 未验收。** 下方 3000/3000 为早期无围栏组合 `8a3f3a8`。当前 v16 尚缺持续负载、分攻与同片等待核对和开关撤回。Questions 包括额外探测与监控。换机整理只复核已有记录，没有增加性能样本。
+
 ## 2026-12-27 · 热点结算与城市 Actor 改造
 
-[逐项台账及精确数据](plans/2026-12-27-march-settlement-implementation.md#checks) · [技术设计](plans/2026-12-27-march-settlement.md) · [接手文档](handoffs/2026-12-27-city-actor-progress.md)
+[逐项台账及精确数据](plans/2026-12-27-march-settlement-implementation.md#checks) · [技术设计](plans/2026-12-27-march-settlement.md) · [阶段记录](handoffs/2026-12-27-city-actor-progress.md)
 
 - 第一阶段 50×60 单轮 2963/3000 窗内，16.425 ms/战，P95 1440.8 ms；组合后 3000/3000 窗内，13.413 ms/战，P95 652.6 ms，零积压。3000 战与归队完整对账通过。不同提交、不同轮次，容量结论按实际版本记录。
 - 129 分攻两处页界间隔约 21.7、21.1 ms。冷热两组无关建造约 150 ms。真 Pulsar 20 战尾部由按城轮转的 7154.9 ms 改为有界追赶的 421.5 ms；最后 ACK 仍约 6201 ms，保留消息重投和业务结算耗时的区别。
@@ -1129,9 +1142,11 @@ e8d3b0bc1430ebfb6d5564fec51ce7fd72bb44243b44409cd89598c3aa63f9e1
 
 只实现经营切片。正式登录、训练、战斗、分城、联盟、完整赛季政策、美术和前端均未开展。测试数值不能视作玩法定稿；没有运行容量或上线承诺。分阶段计划见 `DEVELOPMENT_PLAN.md`，运行及接口示例见根目录 `README.md`。
 
+<a id="actor-v14"></a>
+
 ## 2026-12-28 Actor 建筑资料版本 v14
 
-2026-12-28 · S6 建筑资料版本协议（v14）。双城锁读取时同时锁定持久化代次；暖 Actor 命中跳过 ReadSites。MySQL 8.4.7 定向验证 CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 共 5 项通过。复用 HO05Short 50×2 两轮：100/100、100/100 窗内完成，零重复、零积压。平均单战 14.869/14.847 ms（前版 15.917/15.859）；verify 3.247/3.239 ms（前版 3.650/3.604）；Questions/战 28.80/28.80（前版 29.83/29.82，含监控），P95 789.8/781.9 ms（前版 840.4/853.0）。减少约一次建筑权威查询/战，提交时延差异不全部归因于本次改动。保留前版长窗，无需重复全矩阵。原始证据 .local/ho05short-fb7c146f89424dd78599987706f0c0e6。go test -count=1 ./...、go vet ./...、go build ./... 通过（全仓未配置外部依赖的专项按原条件跳过）。S6 资产/事件版本仍未完成，S10～S12 不勾选。
+2026-12-28 · S6 建筑资料版本协议（v14）。双城锁读取时同时锁定持久化代次；暖 Actor 命中跳过 ReadSites。MySQL 8.4.7 定向验证 CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 共 5 项通过。复用 HO05Short 50×2 两轮：100/100、100/100 窗内完成，零重复、零积压。平均单战 14.869/14.847 ms（前版 15.917/15.859）；verify 3.247/3.239 ms（前版 3.650/3.604）；Questions/战 28.80/28.80（前版 29.83/29.82，含监控），P95 789.8/781.9 ms（前版 840.4/853.0）。减少约一次建筑权威查询/战，提交时延差异不全部归因于本次改动。保留前版长窗，无需重复全矩阵。原始证据 .local/ho05short-fb7c146f89424dd78599987706f0c0e6。go test -count=1 ./...、go vet ./...、go build ./... 通过（全仓未配置外部依赖的专项按原条件跳过）。此时仅验收建筑代次，资产代次和围栏见下文。
 
 ## 2026-12-28 S6 动态资产缓存
 
@@ -1140,7 +1155,9 @@ e8d3b0bc1430ebfb6d5564fec51ce7fd72bb44243b44409cd89598c3aa63f9e1
 
 ## 2026-12-28 S10 DB 围栏
 
-2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。S11 继续实现调度归属与跨 Worker 接管，容量另计。
+2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。后续接管见 S11，容量另计。
+
+<a id="actor-v16"></a>
 
 ## 2026-12-28 S11 双进程调度与接管
 

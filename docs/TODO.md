@@ -1,10 +1,16 @@
-# 研发待办 · 2026-12-27
+# 研发待办 · 2026-12-28
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [最新接手 · 行军完成](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+
+## 当前 · 城市 Actor 11/12
+
+[唯一勾选清单](plans/2026-12-27-march-settlement-implementation.md#checks)已记录 S1～S11。S6 完成建筑及动态资产复用，S10 和 S11 完成 v16 数据库围栏、同机双 Worker 调度与接管。[实测记录](VALIDATION.md#actor-results)区分了不同版本。
+
+**下一项为 [S12](plans/2026-12-27-march-settlement-implementation.md#s12)。** 先用围栏版做一次协调扫描 50×60 秒，按需补 129 路和同片等待，保留在途队伍做撤回。只跟进实际失败或性能缺口，不重跑 HC、HO 全套。
 
 ## 已完成 · 多城攻防热点优化（5/5）
 
-[多城攻防热点优化方案](plans/2026-12-26-march-hotspot.md)和[实施清单](plans/2026-12-26-march-hotspot-implementation.md#checks)。[HO01 固定负载基线](plans/2026-12-26-ho01-results.md)及 [HO02 扫描协调](plans/2026-12-26-ho02-results.md)已通过，[HO03 有限让行](plans/2026-12-26-ho03-results.md)研究完成，两档均否决。[HO04 单机复验](plans/2026-12-26-ho04-results.md)通过。[HO05 单机复测](plans/2026-12-26-ho05-results.md)通过，保留本地扫描。后续可评审成功事务成本与同片消息背压，多机和长稳待验证。只在实施清单勾选。
+[多城攻防热点优化方案](plans/2026-12-26-march-hotspot.md)和[实施清单](plans/2026-12-26-march-hotspot-implementation.md#checks)。[HO01 固定负载基线](plans/2026-12-26-ho01-results.md)及 [HO02 扫描协调](plans/2026-12-26-ho02-results.md)已通过，[HO03 有限让行](plans/2026-12-26-ho03-results.md)研究完成，两档均否决。[HO04 单机复验](plans/2026-12-26-ho04-results.md)通过。[HO05 单机复测](plans/2026-12-26-ho05-results.md)通过，保留本地扫描。该轮为 S1 之前的基线。
 
 ## 已完成 · 多城攻守高并发专项（6/6）
 
@@ -39,15 +45,7 @@
 
 ## 后续与上线前
 
-- [性能计划](plans/2026-12-27-march-settlement-implementation.md#checks)与[世界通知和百科计划](plans/2026-12-27-world-features-implementation.md)独立计数。性能 S1～S11 核心完成（11/12），继续 S12 最终容量与撤回、独立战果通知；真实两机部署及分区专列上线前。W07 接入主线时复验出征确认、原号恢复、战报分页和归队。
+- [世界通知和百科](plans/2026-12-27-world-features-implementation.md)在独立分支完成 5/8，W07 接入时复核出征确认、原号恢复、战报分页和归队。独立战果通知另列。真实两机和网络分区恢复留到上线前。
 - 八种候选兵、分设施队列、侦察、袭掠、同盟集结与援军另评估。普通玩家对战前确定新手保护、反复攻击冷却及同盟边界。正式行军容量在上线前按目标环境和预算另验。
 - [金币 F1](plans/2026-12-13-gold-instant-completion.md) 余同负载对照，当前 25/26。[方案 C 第 10 步](plans/2026-12-21-redis-city-consistency-c.md#checks) 余成本及容量验证。均留到上线前单独确认，目标环境复验另记。
 - [D6 放行门槛](plans/2026-12-20-d6-gates.md)与消息确认专项继续保留。[E1 截止记录](E1_BASELINE.md)不自动续跑。
-
-- [x] S6 子项：v14 建筑资料代次与暖 Actor 跨事务复用，短窗及真库定向验收通过。资产、事件代次仍未完成。
-
-- [x] S6 v15 动态资产版本协议、Actor 复用及增量发布。下一步 S10 数据库围栏、S11 接管。
-
-- [x] S10 v16 持久化城市归属与数据库围栏，双城、旧票与 DB-only 拒绝通过。
-
-- [x] S11 同机双进程城市归属调度、跨城领取与崩溃接管；实际双主机与最终容量留 S12。

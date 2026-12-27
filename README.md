@@ -1,14 +1,16 @@
 # 雾海诸邦：SLG 经营闭环原型
 
+**2026-12-28 · [办公室接手](docs/handoffs/2026-12-28-office.md)**　主线已合入行军 M16。[城市 Actor 实施清单](docs/plans/2026-12-27-march-settlement-implementation.md#checks)完成 11/12，下一项为 S12。v16 围栏版已验证同机双进程短窗和崩溃接管，持续 50 战/秒尚待验证。世界通知与百科进度 5/8，保存在独立分支 `feat/world-features-20261227`，尚未合入。
+
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前服务要求 MySQL 迁移 1–16，快捷脚本会自动迁移目标库。
 
-**当前进度** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
+**城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
 **2026-12-26 · [多城攻守专项](docs/plans/2026-12-25-march-concurrency.md#checks)完成 6/6。** [故障恢复](docs/plans/2026-12-26-hc05-results.md)与[关键档位复验](docs/plans/2026-12-26-hc06-results.md)通过。已测单机同秒 100 路，热点 API 仍可能返回积压。队列深度默认 8，32 仅供测试。
 
-**当前进度** · [多城攻防热点优化方案](docs/plans/2026-12-26-march-hotspot.md)和[实施清单](docs/plans/2026-12-26-march-hotspot-implementation.md#checks)（5/5）。[HO02 扫描协调](docs/plans/2026-12-26-ho02-results.md)通过单机候选筛选，[HO03 有限让行](docs/plans/2026-12-26-ho03-results.md)因无关城建造回退被否决。[HO04 扫描协调复验](docs/plans/2026-12-26-ho04-results.md)通过，默认配置不变。[HO05 单机复测](docs/plans/2026-12-26-ho05-results.md)通过，50 路/秒长窗仍积压。
+**优化前基线** · [多城攻防热点优化方案](docs/plans/2026-12-26-march-hotspot.md)和[实施清单](docs/plans/2026-12-26-march-hotspot-implementation.md#checks)（5/5）。[HO02 扫描协调](docs/plans/2026-12-26-ho02-results.md)通过单机候选筛选，[HO03 有限让行](docs/plans/2026-12-26-ho03-results.md)因无关城建造回退被否决。[HO04 扫描协调复验](docs/plans/2026-12-26-ho04-results.md)通过，默认配置不变。[HO05 单机复测](docs/plans/2026-12-26-ho05-results.md)通过，50 路/秒长窗仍积压。
 
-[最新交接 · 行军完成](docs/handoffs/2026-12-27-march-complete.md) · [行军方案与唯一清单](docs/plans/2026-12-23-march-combat.md#checks) · [M13 验收](docs/VALIDATION.md#m13)。行军 16/16 已[合入主线](docs/VALIDATION.md#march-merge)。可在世界地图选城或从集结点输入坐标，预览并确认出征，断线后按原号核对。新世界接单默认关闭。集结点可查[私有行军与战报](docs/VALIDATION.md#m14)。[双人首战与战后经营](docs/VALIDATION.md#m15)及[停新单与在途履约](docs/VALIDATION.md#m16)已通过，仅在隔离环境验收，见 [D 阶段计划](docs/plans/2026-12-24-march-d.md)。
+[行军完成交接](docs/handoffs/2026-12-27-march-complete.md) · [行军方案与唯一清单](docs/plans/2026-12-23-march-combat.md#checks) · [M13 验收](docs/VALIDATION.md#m13)。行军 16/16 已[合入主线](docs/VALIDATION.md#march-merge)。可在世界地图选城或从集结点输入坐标，预览并确认出征，断线后按原号核对。新世界接单默认关闭。集结点可查[私有行军与战报](docs/VALIDATION.md#m14)。[双人首战与战后经营](docs/VALIDATION.md#m15)及[停新单与在途履约](docs/VALIDATION.md#m16)已通过，仅在隔离环境验收，见 [D 阶段计划](docs/plans/2026-12-24-march-d.md)。
 
 [训练与驻军 D 阶段](docs/handoffs/2026-12-23-training-d.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A～D 阶段（16/16）。兵营训练、集结点驻军、双阵营首局对账与关闭接单演练通过，训练发兵、持续军粮、跨节点及缓存和消息恢复已有隔离证据。接单默认关闭。
 
@@ -24,17 +26,17 @@
 
 Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合并运行或分别启动。默认由 Worker 扫描 MySQL，配置 Pulsar 后支持延迟投递。
 
-当前可试玩 [四资源经营与建造](docs/MIST_ECONOMY.md)。在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
+当前可试玩[四资源经营与建造](docs/MIST_ECONOMY.md)。仅在确认要升级并使用 3308 存档时，在仓库根目录运行 `.\scripts\play-mist.ps1 -Local3308`，输入本地 MySQL 密码，按终端显示的网址和开发令牌进入资源田、村庄中心和世界地图。
 
-两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练已完成隔离试玩，行军已验证服务端结算，两者接单默认关闭。联盟和正式登录暂未开放。
+两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、出征、战报及归队均已完成隔离试玩，两者接单默认关闭。联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.23-march-b` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–16，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.28-actor-v16` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–16，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
 本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。运行服务前需要完成版本 16 迁移。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
 
-Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探测)与[城市扫描协调](docs/STARTUP_AND_UPGRADE.md#启用与关闭城市扫描协调)，两项默认关闭。启用协调后，多实例按轮次共享分页进度。Redis 不可用时，各实例可继续本地扫描。MySQL 仍负责事件顺序与结算。
+Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探测)与[城市扫描协调](docs/STARTUP_AND_UPGRADE.md#启用与关闭城市扫描协调)，两项默认关闭。启用协调后，多实例按轮次共享分页进度。Redis 协调不可用时，各实例可继续本地扫描。启用[城市 Actor 与归属围栏](docs/STARTUP_AND_UPGRADE.md#actor-switches)后，MySQL 仍负责归属校验、事件顺序和双城提交。
 
 已有存档升级前，请先停止旧版服务并备份，再按[升级已有数据库](docs/STARTUP_AND_UPGRADE.md#升级已有数据库)执行版本校验、迁移和验收。
 

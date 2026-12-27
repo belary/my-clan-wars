@@ -1,5 +1,7 @@
 # 从单机到多副本：城市结算与 Redis 实施方案
 
+> 2026-12-28 · 本文保留早期扩容设计。现行实现见[双城事务与城市 Actor](plans/2026-12-27-march-settlement.md#actor)和[切换步骤](STARTUP_AND_UPGRADE.md#actor-switches)。Redis 共享扫描进度，MySQL v16 核对写入归属并提交双城变化。已验证同机多进程接管，真实两机与网络分区另验。
+
 2026-12-12 · 代码基线 `5740db0` · 设计与实施计划，尚未部署
 
 [已实现的架构](CITY_DELIVERY.md) · [逐项任务与目标拓扑](SCALABILITY_TASKS.md) · [已有验证记录](VALIDATION.md)

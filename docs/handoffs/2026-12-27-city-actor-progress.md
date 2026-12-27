@@ -1,15 +1,17 @@
 # 城市 Actor 与热点结算接手记录
 
-2026-12-27 · [设计](../plans/2026-12-27-march-settlement.md) · [逐项清单](../plans/2026-12-27-march-settlement-implementation.md#checks) · [启动开关](../STARTUP_AND_UPGRADE.md#城市事件推进开关v13)
+2026-12-27 · [设计](../plans/2026-12-27-march-settlement.md) · [逐项清单](../plans/2026-12-27-march-settlement-implementation.md#checks) · [启动开关](../STARTUP_AND_UPGRADE.md#actor-switches)
 
-## 当前分支与保护范围
+> 2026-12-28 · [最新办公室交接](2026-12-28-office.md)列出了远端分支和提交号。以下保留家中各阶段现场。当前为 v16，S1～S11 核心完成 11/12，下一项是 [S12](../plans/2026-12-27-march-settlement-implementation.md#s12)。
+
+## 12 月 27 日分支与保护范围
 
 - 本地 backend 的 main 从 89401df 开始，已合入 M16（bfc73a3、行军交付 6bc0f37）。所有本轮业务改动和文档单独提交在 main，尚未推送。
 - 世界通知与百科保存在独立 worktree backend-world-features，分支 feat/world-features-20261227，31fd622，W01、W03～W06 已保存。未合入 main。backend-m13 的 resume-m13 保持 6bc0f37。不要重置、切换或改动这些 worktree。
 - 旧 S1 未验收诊断草稿在 Git stash 中，名为“旧 S1 未验收诊断草稿，保留重用，按新计划不并入生产变更”。不用恢复它来继续本轮。先读现行两份计划。
 - 未迁移试玩 DB，未改 3308、正式配置、开关和原 M16 测试目录。所有新真库由 scripts/hc03.ps1 的隔离流程初始化，端口 23491，Redis 临时随机端口，Pulsar 26691；同一端口的专项不要同时运行。
 
-## 生产代码和边界
+## 12 月 27 日生产代码和边界（v13）
 
 | 提交 | 模块与内容 |
 |---|---|
@@ -22,7 +24,7 @@
 
 三个 YAML 开关 city_actors、scan_burst、scan_dynamic 默认 false。SQL 增量改造不需要开关。关闭后旧扫描和派发可用，数据库仍为 schema 13。未引入新数据库、未改战斗规则或事件优先级。
 
-S1～S5、S7～S9 已验收（8/12）。S6 动态快路仅部分实现，当前读取锁内原始字段并比较，未省略非空权威关系校验。S9 的唤醒调度和真实恢复验证已通过，独立战果通知 outbox 另行跟踪。S10～S11 的数据库版本协议、归属围栏和跨节点接管还有后续改造。S12 的单轮容量目标已经达到，最终完整回退验收尚未关闭。
+S1～S5、S7～S9 已验收（8/12）。S6 动态快路仅部分实现，当前读取锁内原始字段并比较，未省略非空权威关系校验。S9 的唤醒调度和真实恢复验证已通过，独立战果通知 outbox 另行跟踪。S10～S11 的数据库版本协议、归属围栏和跨节点接管还有后续改造。该轮仅为无围栏候选筛选，不能据此勾选 S12。
 
 ## 原始结果（只在本机）
 
@@ -40,7 +42,7 @@ S1～S5、S7～S9 已验收（8/12）。S6 动态快路仅部分实现，当前�
 
 每次运行的目录下保存独立数据库日志、原始指标 JSON、verified.txt、claims.txt（如有）。s-long.log、s-actor.log、s-accepted.log、s-dynamic.log、s-pulsar.log、s-broker-recovery.log 对应脚本日志；这些均不纳入 Git。迁移到另一台电脑时只传已脱敏证据，避免复制整个 .local 或数据库。
 
-## 接下来的实现顺序
+## 当时的实现顺序（进度以下方续接记录为准）
 
 1. 延续 S6 的实际版本协议。先实现可持久化的资料、资产、事件变更序号和事务内更新覆盖，设计中的表名暂定。明确配置变化与关联城事件变化的版本，验证旧写者不绕过。继续完整读取和对账，直到权威写覆盖及约束通过；不要仅以 read_rev 或同秒判断缓存有效。
 2. 按 S10 建立 MySQL 分区所有权和单调 epoch。在隔离迁移环境验证旧持有者失租后的提交被拒绝。版本变更不能混入仍活跃的世界功能分支。待明确升级兼容并完成迁移脚本后才切换部署。生产迁移需停写排空；保留 v13 演练记录。
@@ -55,22 +57,22 @@ S1～S5、S7～S9 已验收（8/12）。S6 动态快路仅部分实现，当前�
 
 ## 2026-12-28 续接
 
-2026-12-28 · S6 建筑资料版本协议（v14）。双城锁读取时同时锁定持久化代次；暖 Actor 命中跳过 ReadSites。MySQL 8.4.7 定向验证 CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 共 5 项通过。复用 HO05Short 50×2 两轮：100/100、100/100 窗内完成，零重复、零积压。平均单战 14.869/14.847 ms（前版 15.917/15.859）；verify 3.247/3.239 ms（前版 3.650/3.604）；Questions/战 28.80/28.80（前版 29.83/29.82，含监控），P95 789.8/781.9 ms（前版 840.4/853.0）。减少约一次建筑权威查询/战，提交时延差异不全部归因于本次改动。保留前版长窗，无需重复全矩阵。原始证据 .local/ho05short-fb7c146f89424dd78599987706f0c0e6。go test -count=1 ./...、go vet ./...、go build ./... 通过（全仓未配置外部依赖的专项按原条件跳过）。S6 资产/事件版本仍未完成，S10～S12 不勾选。
+2026-12-28 · S6 建筑资料版本协议（v14）。双城锁读取时同时锁定持久化代次；暖 Actor 命中跳过 ReadSites。MySQL 8.4.7 定向验证 CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 共 5 项通过。复用 HO05Short 50×2 两轮：100/100、100/100 窗内完成，零重复、零积压。平均单战 14.869/14.847 ms（前版 15.917/15.859）；verify 3.247/3.239 ms（前版 3.650/3.604）；Questions/战 28.80/28.80（前版 29.83/29.82，含监控），P95 789.8/781.9 ms（前版 840.4/853.0）。减少约一次建筑权威查询/战，提交时延差异不全部归因于本次改动。保留前版长窗，无需重复全矩阵。原始证据 .local/ho05short-fb7c146f89424dd78599987706f0c0e6。go test -count=1 ./...、go vet ./...、go build ./... 通过（全仓未配置外部依赖的专项按原条件跳过）。当时仅完成建筑代次。
 当前工作目录在本次执行期间被切换至 wip/actor-handoff-20261227（9f4d208 保存了未完成的迁移草稿），main 原为 0053c0d；本次在交接工作区完成并经验证后将 main 快进至 c5b0045（正文同步提交紧随其后），没有再次切换工作目录或覆盖其他 worktree，未变更 3308 或启动其他任务的测试实例。v14 已验证但未部署，实际升级按停写迁移步骤进行。下一步优先动态资产版本和提交后更新，避免额外全量明细查询；性能已有显著提升，暂不进行重复长窗。
 
 ## 2026-12-28 S6 完成（9/12）
 
 2026-12-28 · S6 动态资产 v15。新增 city_actor_asset_revision，驻军、订单（包括训练事件关系）、本城在途存在性分别有代次，兵种配置增量由全局代次保护。DML 触发器与业务同事务推进；双城锁同时锁定版本，不增加独立读取。命中后驻军、建造/训练订单、无活动行军状态直接复用；有活动行军仍核验关联及条款，队头依然实时 SQL 核验，不缓存事件先后。战后按实际战损和本次源城行军更新递增已知代次，提交成功才公开候选，旧代次/未知提交回到权威读。版本机制允许多个进程 DML 写者自动触发失效；DB 围栏与路由另由 S10/S11 完成。
 隔离 MySQL 定向：CityActor、WarmAuthority、MaterialVersion、ArrivalSameSecond、MarchMigration 通过。HO05Short 50×2 两轮 100/100 均窗内结算、无重复，单战 14.344/14.619 ms，verify 2.873/2.860 ms，Questions/战 27.79/27.79（v14 28.80），P95 769.0/792.2 ms。对照原始目录 .local/ho05short-8a4169f1065f410f986a38b6ebc529b3。保留原 50×60 记录，不重复长窗。S6 核心完成；不以缓存活跃行军跨城关系及队头为验收必要条件。
-下一步直接做 S10，默认关闭分布式围栏开关，隔离验证。
+随后已完成 S10 的隔离验证，围栏默认关闭。
 
 ## 2026-12-28 S10 完成（10/12）
 
-2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。S11 继续实现调度归属与跨 Worker 接管，容量另计。
+2026-12-28 · S10 v16。city_actor_fence 每城持久化 owner、epoch、lease_until；新城事务初始化。actor_fencing 默认 false，启用需 city_actors；进程启动生成随机 owner，不依赖 Redis 序列。双城邮箱入队后按城市 ID 原子领取两张票，热票复用；业务锁查询同时锁定归属行，校验 owner/epoch/DB 时间，提交前复查两票期限。未开启 Actor 的 v16 API、Worker 也检查活跃归属，不能旁路旧票。持事务不等待其他 Actor/RPC，领取冲突快速退回，接管重载 MySQL。旧版必须停写升级；运行账号禁止绕过正式写入口、DDL、直接改版本/归属表。真库 TestMySQLCityActorFence 验证双城领取、活跃拒绝、到期接管、旧票及 DB_ONLY 拒绝与唯一战报，ArrivalSameSecond、MarchMigration 同轮通过。证据 .local/ho05short-62ceaa6c6ea142bc8916f5b184c2b46f。后续接管见 S11，容量另计。
 
 ## 2026-12-28 S11 核心完成（11/12）
 
 2026-12-28 · S11 城市归属调度与接管。扫描查询同页读取有效归属，外属城市跳过并安排近租期回查，双城领取冲突只让出当前队列，不阻塞无关城市或错误置为扫描故障。领取合并为一次按城市 ID 排序的锁查询和一次批量更新；API 指令结束释放精确代次，失败/退出由 DB TTL 恢复；互攻领取冲突让出本地票，禁止持锁互等。Pulsar Key_Shared 按城投递，其他节点持票时沿用 NACK，ACK 后补偿不强占他城。现有 Redis 扫描租约和游标继续只收敛调度，丢失后本地补扫仍走 DB 围栏。Fenced Worker 补扫最长 1 秒；所有业务仍执行原双城事务，不增加跨 Actor RPC。API 遇外属短租约返回原 queue_backlog，客户端沿用请求号重试；未实施 API RPC 转发。
 
 真实隔离 MySQL + Redis、两个独立 Worker 进程，HO05Short 50×2 一轮 100/100 窗内提交，100 次成功尝试，P95 769.3 ms、最晚 843.1 ms，平均单战 14.462 ms（含领取等待，connection 2.480、verify 2.832、derive 1.711、commit 1.815 ms）、Questions/战 33.85。首次未合并双城领取的短窗 15.152 ms、35.86 Questions/战；合并后减少约 2 次。对照 S6 无分布式围栏 27.79 Questions/战，围栏引入额外 SQL，短窗单战仍低于 20 ms；不能声称围栏版长时容量已验收。HO02Crash/mid：W1 提交 1 战后进程退出，Redis 余租期约 1964 ms，W2 接管剩余 19 战，2.902s 完成，原有回执、账本和游标断言通过；TestMySQLCityActorFence 同轮通过。证据 .local/ho05short-0adffd7f689f421093b9c91bde85ce70；首次候选 .local/ho05short-8723740c60e6461ca1525adaab548f38。仅同机多进程，真实跨主机部署与网络分区、最终容量及撤回留 S12/上线前；不重复大规模故障矩阵。
-当前本地 main 与交接分支同步；S6、S10、S11 分别提交。其他 worktree 不动，旧试玩库不迁移，原测试资料不清理。下一步只做 S12 必要容量与撤回，不重复 HC/HO 全套。
+S6、S10、S11 分项提交，旧试玩库和其他工作树未改动。换机请从[最新交接](2026-12-28-office.md)核对 GitHub 提交与本机原始提交。

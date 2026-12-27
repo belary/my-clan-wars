@@ -1,8 +1,8 @@
 # 数据库表与字段说明
 
-本字典对应迁移 1～13。实际共有 27 张业务表，另有 `schema_migration`，合计 28 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
+本字典对应迁移 1～16。现有 30 张业务与协调表，另有 `schema_migration`，合计 31 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。程序版本门槛为 v13。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v16](#actor-schema)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -10,7 +10,7 @@
 - 1 资源单位等于 1,000,000 微单位。旧规则 city_resource 的产率单位为微单位每秒。四资源产率和仓容根据已生效建筑计算，库存小数余数另存 carry 字段，分母为 3600。
 - BIGINT 编号及资源数在 HTTP JSON 中使用字符串。账号 player.id、成员 world_player.id 和城市 city.id 各自独立。
 - 已发布规则配置存 MySQL。首次发布 mist-economy-v1 才校验 CSV 并入库，日常重启不重灌数值。dev-economy-v1 保留原五资源。
-- 下表关联由服务校验。唯一键和 CHECK 约束保留，迁移 3 已移除数据库外键。训练预览、受理与回执已接通隔离验证，训练完工及持续军粮已通过隔离验证，行军、战斗和联盟按后续阶段推进。
+- 下表关联由服务校验。唯一键和 CHECK 约束保留，迁移 3 已移除数据库外键。训练预览、受理与回执已接通隔离验证，训练完工及持续军粮已通过隔离验证，行军、战斗与归队已完成隔离验收，联盟仍预留。
 
 ## 业务链路与排查
 
@@ -42,6 +42,9 @@
 | [cfg_ruleset](#cfg_ruleset) | 规则集 | 当前使用 |
 | [cfg_troop](#cfg_troop) | 兵种配置 | 新规则发布两个首兵供训练受理使用 |
 | [city](#city) | 城市 | 当前使用 |
+| [city_actor_material_revision](#actor-schema) | 建筑与配置代次 | v14，控制建筑资料复用 |
+| [city_actor_asset_revision](#actor-schema) | 驻军、订单和行军代次 | v15，控制动态资产复用 |
+| [city_actor_fence](#actor-schema) | 城市归属 | v16，校验持有者、代次与租期 |
 | [city_building](#city_building) | 建筑实例 | 当前使用 |
 | [city_mist_stock](#city_mist_stock) | 四资源库存 | 当前使用 |
 | [city_resource](#city_resource) | 旧版五资源库存 | 当前使用 |
@@ -595,3 +598,17 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 - **双城事件。** 沿用主城索引，新增 (world_id,peer_city_id,status,due_at,priority,id)。查询分别取主城及全局一路、参与城一路的最早状态 0 或 2 候选，再比较，peer 查询仅对正数城市生效，不能把 peer=0 当成全局。世界 0 单独比较。到达必须同时为两城最早可处理事件。扫描和投递只发现主城一次。实际访问路径待独立库 EXPLAIN 复核。
 - **一致性与重建。** 出发和战斗按世界共享锁、城市 ID 升序锁定两座城及库存，返程只锁来源城。明细和流水落定后计算两城队头及各自 read_rev。B 阶段接单限 DB_ONLY。C 阶段接入 GUARDED 时须提交前失效全部受影响城市和重建票，任一失败即回滚。Redis 快照格式已由 2 升为 3，M11 已在专用实例通过，行军接单仍默认关闭，也不混用旧格式进程。对账用同一主库快照，按[四条守恒式](plans/2026-12-23-march-combat.md)复查驻军、在途、双方伤亡、实收与溢出，分别比较城市行和独立重建。历史训练样本中的驻军等于完工总数只在无战损、无派兵时成立。
 - **迁移边界。** 只在新隔离实例演练空库和模拟 v12。先排查预留三表和行军事件，发现未知历史行即停止，不能猜填请求关联或重写兵货。保留历史 DDL 与校验和，不新增外键。逐步校验各 ALTER 的列、默认值、索引、生成表达式与 CHECK，演练中断重入。旧城外出为空，原库存、水位、训练、金币和既有事件不能变化。升级程序和缓存代际统一后再考虑开放。关停只停新单，禁止降级旧程序处理在途事件。
+
+<a id="actor-schema"></a>
+
+## 城市 Actor · 迁移 14～16
+
+三表以 `city_id BIGINT UNSIGNED` 为主键。前两表的城市 0 是共用配置记录。代次为无符号 BIGINT，变更触发器与原写入同事务生效。资产仍以库存、订单、驻军及行军明细为准。
+
+| 迁移与表 | 字段 | 生效范围 |
+|---|---|---|
+| [14](../migrations/000014_actor_material_revision.up.sql) · city_actor_material_revision | revision | 城市建筑变化推进本城代次，建筑目录或等级配置变化推进 0 行。双城锁内验证后可复用建筑、效果和毛产率 |
+| [15](../migrations/000015_actor_asset_revision.up.sql) · city_actor_asset_revision | garrison_rev、order_rev、march_rev | 分别跟踪驻军、订单及训练事件关系、来源城行军。兵种配置使用 0 行 garrison_rev。暖命中可复用驻军、订单及无活动行军的结论 |
+| [16](../migrations/000016_actor_fence.up.sql) · city_actor_fence | world_id、owner VARCHAR(96)、epoch、lease_until DATETIME(6) | 既有城市回填，新城自动初始化。按数据库时间和持有代次校验，两城按 ID 顺序一起领取。旧持有者不能继续通过服务写入 |
+
+库存、水位、余数、队头和活跃行军关联仍由事务核实。单凭同秒或相同 `read_rev` 不能复用明细。候选在双城事务成功后才发布。提交不明、接管或代次不匹配时丢弃或重读。围栏由服务执行，禁止旧程序混写、手工改代次或通过 DDL 绕过触发器。见[停写升级](STARTUP_AND_UPGRADE.md#升级已有数据库)及[开关撤回](STARTUP_AND_UPGRADE.md#actor-switches)。

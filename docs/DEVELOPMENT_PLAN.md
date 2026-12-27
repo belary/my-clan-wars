@@ -1,10 +1,12 @@
 # MVP 研发计划与接手检查
 
-## 2026-12-27 当前开发顺序
+## 2026-12-28 当前开发顺序
+
+先按[办公室接手](handoffs/2026-12-28-office.md)核对 `main` 和 v16 环境，再做 [S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)。只补当前版本缺少的核心证据。有实际瓶颈再改代码，每完成一项同步清单、实测和提交。
 
 **行军 M01～M16 已完成并合入本地 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
-[最新接手 · 行军完成](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
+[行军完成交接](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
 
 | 阶段 | 进度与交付 |
 |---|---|
@@ -14,10 +16,10 @@
 | [训练与驻军](#training) | A～D 阶段 T01～T16 已通过。实施 16/16，兵营、集结点、首局对账及关闭接单演练完成 |
 | [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
-| [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S11 核心实现与必要验证通过（11/12）。协调 50×60 单轮 13.41 ms/战、3000/3000 窗内提交，129 路页间隔约 21 ms。S6 v15 动态资产版本与复用完成，50×2 两轮 14.34～14.62 ms/战、27.79 Questions/战；S10～S11 v16 双进程围栏与接管通过，50×2 单轮 14.46 ms/战、33.85 Questions/战，崩溃接管 2.90s；S12 最终容量及真实两机待验收。独立战果通知另跟踪。容量单列。 |
-| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | 主线计划 0/8，W02 独立历法已取消。按现实时间运行。W07 集成前核对主线行军入口，业务测试与正式性能采样分开 |
+| [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S11 核心完成，11/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。围栏版同机双进程 50×2 秒，100/100 窗内完成，均值 14.462 ms/战。[此前 50×60 秒](VALIDATION.md#actor-results)为无围栏版本。S12 未验收 |
+| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/world-features-20261227` 完成 W01、W03～W06（5/8），主线未集成。W02 取消，使用现实时间。W07 对齐 v16 和 M16 页面，W08～W09 后续验收，和 S12 分开运行 |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
-| 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留 D6 生产前验证及消息确认专项。E1 保持截止 |
+| 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 
 <a id="gold"></a>
 
@@ -61,7 +63,7 @@
 
 [2026-12-23 方案与五项选择](plans/2026-12-23-march-combat.md) · [唯一验收清单](plans/2026-12-23-march-combat.md#checks) · [数据库 v13](DATABASE_SCHEMA.md#march-proposal)
 
-首轮一城一支外出队伍，按出发城核算在家、去程、返程和阵亡。外出活兵仍由出发城供粮，战斗在原定到达秒同时改变双方兵力和粮速。战利品由幸存者携回，实际入库和溢出分别记账。程序版本门槛升级为 v13，世界接单默认关闭。B 阶段在独立 DB_ONLY 实例验证出征；C 阶段已验证到达、返程及纯库、专用 Redis 和真实 Pulsar 故障恢复。
+首轮一城一支外出队伍，按出发城核算在家、去程、返程和阵亡。外出活兵仍由出发城供粮，战斗在原定到达秒同时改变双方兵力和粮速。战利品由幸存者携回，实际入库和溢出分别记账。行军在 v13 引入，当前服务要求 [v16](DATABASE_SCHEMA.md#actor-schema)，世界接单默认关闭。B 阶段在独立 DB_ONLY 实例验证出征；C 阶段已验证到达、返程及纯库、专用 Redis 和真实 Pulsar 故障恢复。
 
 | 阶段 | 进度 | 交付与判定 |
 |---|---:|---|
