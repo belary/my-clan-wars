@@ -119,10 +119,15 @@ func TestMySQLMarchQueue(t *testing.T) {
 		}
 	}
 	exec(t, db, "DELETE FROM world_event WHERE world_id=? AND subject_id=100005", f.world)
+	stale := readHead(b.City)
 	for _, status := range []int{0, 2} {
 		exec(t, db, "UPDATE world_event SET status=?,retry_after=? WHERE id=?", status, at.Add(time.Hour), first)
 		if _, err := f.s.processHead(t.Context(), f.world, a, 0, "test"); !errors.Is(err, ErrBlocked) {
 			t.Fatalf("arrival dependency status %d: %v", status, err)
+		}
+		visit := &scanVisit{next: stale}
+		if _, err := f.s.processHead(context.WithValue(t.Context(), scanVisitKey{}, visit), f.world, b.City, 0, "scan"); !errors.Is(err, ErrBlocked) || visit.next.ID != 0 {
+			t.Fatal("stale scan hint crossed barrier", err)
 		}
 	}
 	if _, err := f.order(SiteCommand{2, "crop", 1}, "barrier-new-build"); !errors.Is(err, ErrBlocked) {

@@ -74,7 +74,7 @@ func TestHC03Node(t *testing.T) {
 	r := &services.HCRecord{Role: c.Role}
 	defer func() { must(r.Save(filepath.Join(c.Dir, c.Role+".json"), db)) }()
 	clock := &health.Clock{}
-	g := &services.GameService{Now: time.Now, DB: db, CheckUTC: clock.Check, MaxCatchup: 64, Observer: r}
+	g := &services.GameService{CityActors: os.Getenv("HC_CITY_ACTORS") == "1", Now: time.Now, DB: db, CheckUTC: clock.Check, MaxCatchup: 64, Observer: r}
 	if c.Trial == "bare" || c.Trial == "idlebare" {
 		g.Observer = nil
 	}
