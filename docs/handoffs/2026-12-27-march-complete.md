@@ -2,11 +2,16 @@
 
 **行军 16/16，D 阶段 4/4。** [唯一清单](../plans/2026-12-23-march-combat.md#checks) · [M16 实测](../plans/2026-12-27-m16-results.md) · [上轮接手](2026-12-27-march-m16.md)
 
-## 工作树与成果
+## 合并后从哪里继续
 
-- D:/projects/my-clan-wars/backend-m13，resume-m13 / 89077f3，跟踪 origin/wip/m13-20261226。M13～M16 包含未跟踪文件，未暂存、未提交、未推送。仅拉远端草稿无法还原。先读 AGENTS.md 并核对 git worktree list、git status -sb 和全部新增文件。
-- 本轮另见原 backend 的 main 已到 bc8b2c8，另有 backend-world-features 工作树。本轮未操作这两个目录的版本或内容。main 中 S1～S12 热点结算方案和 W 系列世界功能计划另行跟踪，不计入行军 16 项。本轮没有合并分支。
+- 当前集成目录为 D:/projects/my-clan-wars/backend，分支 main。2026-12-27 本地合并提交 `bfc73a3` 的第一父提交是主线 `bc8b2c8`，第二父提交是行军交付 `6bc0f37`。M13 草稿 `89077f3` 及后续 M13～M16 代码、脚本、测试和文档均已纳入历史。此前交接提到的未提交状态仅适用于当时。此次合并未推送，其他机器不能仅凭远端草稿恢复本地成果。
+- backend-m13 保留 resume-m13 与 .local 下的隔离验收证据，目录和日志未迁移到主线。另一个 backend-world-features 工作树保持独立。接手先核对 git worktree list、git status -sb 和 git log，再读 AGENTS.md。主线[复核记录](../VALIDATION.md#march-merge)列明本次检查和复用的实测范围。
 - [M13](../VALIDATION.md#m13) 提供选城、出征与原号确认，[M14](../plans/2026-12-27-m14-results.md) 提供按角色裁剪的行军与战报，[M15](../plans/2026-12-27-m15-results.md) 验证双阵营首战和经营，[M16](../VALIDATION.md#m16) 验证停单后的履约。继续沿用迁移 13，不新增管理接口，不向已有世界开放。
+
+## 后续独立计划
+
+- [S1～S12 结算性能](../plans/2026-12-27-march-settlement-implementation.md#checks)沿用 HO05 的负载口径，先记录合并后的实际提交、配置和基线。复用 M15 守恒和 M16 履约检查时，对新候选重新注入故障。
+- [世界通知与游戏百科](../plans/2026-12-27-world-features-implementation.md)保留独立分支，W02 已取消。W07 集成前对照 `bfc73a3` 及之后的主线，核对路由、查询白名单、静态资源、共享页面和浏览器回归。两条计划的进度不计入行军 16/16。
 
 ## 运行边界和恢复顺序
 

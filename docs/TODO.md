@@ -24,7 +24,7 @@
 
 ## 已完成 · 行军 D 阶段（4/4）
 
-[M16](VALIDATION.md#m16) 在隔离世界完成停新单、重启、原号重放、延迟归还和重新开放后结清。[行军清单](plans/2026-12-23-march-combat.md#checks) 16/16。接单默认关闭。后续风险与运行边界见[交接](handoffs/2026-12-27-march-complete.md)。
+[M16](VALIDATION.md#m16) 在隔离世界完成停新单、重启、原号重放、延迟归还和重新开放后结清。[行军清单](plans/2026-12-23-march-combat.md#checks) 16/16。已合入本地 main（`bfc73a3`）。接单默认关闭。后续风险与运行边界见[交接](handoffs/2026-12-27-march-complete.md)。
 
 ## 已完成 · 训练与驻军 A～D 阶段
 
@@ -39,6 +39,7 @@
 
 ## 后续与上线前
 
+- [性能计划](plans/2026-12-27-march-settlement-implementation.md#checks)与[世界通知和百科计划](plans/2026-12-27-world-features-implementation.md)独立计数。性能方向先固定 S1 基线，关注 HO05 的持续积压。W07 接入主线时复验出征确认、原号恢复、战报分页和归队。
 - 八种候选兵、分设施队列、侦察、袭掠、同盟集结与援军另评估。普通玩家对战前确定新手保护、反复攻击冷却及同盟边界。正式行军容量在上线前按目标环境和预算另验。
 - [金币 F1](plans/2026-12-13-gold-instant-completion.md) 余同负载对照，当前 25/26。[方案 C 第 10 步](plans/2026-12-21-redis-city-consistency-c.md#checks) 余成本及容量验证。均留到上线前单独确认，目标环境复验另记。
 - [D6 放行门槛](plans/2026-12-20-d6-gates.md)与消息确认专项继续保留。[E1 截止记录](E1_BASELINE.md)不自动续跑。

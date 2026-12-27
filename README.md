@@ -8,7 +8,7 @@
 
 **当前进度** · [多城攻防热点优化方案](docs/plans/2026-12-26-march-hotspot.md)和[实施清单](docs/plans/2026-12-26-march-hotspot-implementation.md#checks)（5/5）。[HO02 扫描协调](docs/plans/2026-12-26-ho02-results.md)通过单机候选筛选，[HO03 有限让行](docs/plans/2026-12-26-ho03-results.md)因无关城建造回退被否决。[HO04 扫描协调复验](docs/plans/2026-12-26-ho04-results.md)通过，默认配置不变。[HO05 单机复测](docs/plans/2026-12-26-ho05-results.md)通过，50 路/秒长窗仍积压。
 
-[最新交接 · 行军完成](docs/handoffs/2026-12-27-march-complete.md) · [行军方案与唯一清单](docs/plans/2026-12-23-march-combat.md#checks) · [M13 验收](docs/VALIDATION.md#m13)。行军已完成 16/16。可在世界地图选城或从集结点输入坐标，预览并确认出征，断线后按原号核对。新世界接单默认关闭。集结点可查[私有行军与战报](docs/VALIDATION.md#m14)。[双人首战与战后经营](docs/VALIDATION.md#m15)及[停新单与在途履约](docs/VALIDATION.md#m16)已通过，仅在隔离环境验收，见 [D 阶段计划](docs/plans/2026-12-24-march-d.md)。
+[最新交接 · 行军完成](docs/handoffs/2026-12-27-march-complete.md) · [行军方案与唯一清单](docs/plans/2026-12-23-march-combat.md#checks) · [M13 验收](docs/VALIDATION.md#m13)。行军 16/16 已[合入主线](docs/VALIDATION.md#march-merge)。可在世界地图选城或从集结点输入坐标，预览并确认出征，断线后按原号核对。新世界接单默认关闭。集结点可查[私有行军与战报](docs/VALIDATION.md#m14)。[双人首战与战后经营](docs/VALIDATION.md#m15)及[停新单与在途履约](docs/VALIDATION.md#m16)已通过，仅在隔离环境验收，见 [D 阶段计划](docs/plans/2026-12-24-march-d.md)。
 
 [训练与驻军 D 阶段](docs/handoffs/2026-12-23-training-d.md) · [整体开发计划](docs/DEVELOPMENT_PLAN.md) · [待办](docs/TODO.md)。[2026-12-22 训练与驻军计划](docs/plans/2026-12-22-training-garrison.md)已完成 A～D 阶段（16/16）。兵营训练、集结点驻军、双阵营首局对账与关闭接单演练通过，训练发兵、持续军粮、跨节点及缓存和消息恢复已有隔离证据。接单默认关闭。
 

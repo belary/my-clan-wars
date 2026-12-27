@@ -2,7 +2,7 @@
 
 ## 2026-12-27 当前开发顺序
 
-**[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks)完成 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks)完成 5/5，[M13 地图出征](VALIDATION.md#m13)、[M14 私有行军与战报](VALIDATION.md#m14)、[M15 双人首战](VALIDATION.md#m15)及 [M16 关停与履约](VALIDATION.md#m16)已通过，行军 16/16。** 保留本地扫描，单机结果不代表正式容量。
+**行军 M01～M16 已完成并合入本地 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
 [最新接手 · 行军完成](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
 
@@ -12,8 +12,10 @@
 | 城市缓存 | 方案 C 第 1～9 步已通过隔离验证。该轮实测使用 MySQL v11，默认 DB_ONLY。Go 回归 219 通过、0 失败、46 跳过。吞吐收益未测 |
 | [金币与立即完工](#gold) | 已完成 A～E 及 F2～F4，共 25/26 项。隔离试放、回退和首局对照已验证，F1 同负载对照留到上线前 |
 | [训练与驻军](#training) | A～D 阶段 T01～T16 已通过。实施 16/16，兵营、集结点、首局对账及关闭接单演练完成 |
-| [出征、行军、战斗与返程](#march) | A、B、C 阶段通过，实施 16/16。D 阶段 4/4，M13～M16 已通过 |
+| [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
+| [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | 主线计划 S1～S7 为 0/7，S8～S12 为 0/5。优先用 S1 固定合并后基线，按实测决定是否改动结算路径 |
+| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | 主线计划 0/8，W02 独立历法已取消。按现实时间运行。W07 集成前核对主线行军入口，业务测试与正式性能采样分开 |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留 D6 生产前验证及消息确认专项。E1 保持截止 |
 
@@ -55,7 +57,7 @@
 
 <a id="march"></a>
 
-### 出征、行军、战斗与返程 · A～D 阶段完成，实施 16/16
+### 出征、行军、战斗与返程 · A～D 阶段完成，实施 16/16（已合入 main）
 
 [2026-12-23 方案与五项选择](plans/2026-12-23-march-combat.md) · [唯一验收清单](plans/2026-12-23-march-combat.md#checks) · [数据库 v13](DATABASE_SCHEMA.md#march-proposal)
 
