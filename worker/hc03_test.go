@@ -108,7 +108,7 @@ func TestHC03Node(t *testing.T) {
 	switch c.Role {
 	case "w1", "w2":
 		if c.ScanMode != "" {
-			cfg := config.Config{DSN: dsn, Redis: hcScanConfig(t, c)}
+			cfg := config.Config{DSN: dsn, Redis: hcScanConfig(t, c), CityActors: g.CityActors, ScanBurst: os.Getenv("HC_SCAN_BURST") == "1", ScanDynamic: os.Getenv("HC_SCAN_DYNAMIC") == "1"}
 			must(cfg.ValidateWorker())
 			if c.DependencyTime != 0 {
 				// Same fixed business instant as the HC01 serial reference.
@@ -143,6 +143,7 @@ func TestHC03Node(t *testing.T) {
 		must(conf.ValidateWorker())
 		r.Point("queue_depth", int64(conf.QueueDepth))
 		if c.ScanMode != "" {
+			conf.CityActors = g.CityActors
 			conf.Redis = hcScanConfig(t, c)
 			conf.DSN = dsn
 			must(conf.ValidateWorker())

@@ -148,3 +148,60 @@ func TestWorkerBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestActorDispatchCollision(t *testing.T) {
+	b := newInbox(5)
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	gate, started, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	var hot atomic.Int32
+	go func() {
+		defer close(done)
+		dispatch(ctx, config.Config{CityActors: true, Consumers: 2, Shards: 2, QueueDepth: 1}, b, nil, func(work context.Context, m pulsar.Message) {
+			if m.Key() == "1:1" && hot.Add(1) == 1 {
+				close(started)
+				select {
+				case <-gate:
+				case <-work.Done():
+					return
+				}
+			}
+			b.Ack(m)
+		})
+	}()
+	b.input <- sampleMsg{key: "1:1"}
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	for _, k := range []string{"1:1", "1:1", "1:3"} {
+		b.input <- sampleMsg{key: k}
+	}
+	select {
+	case msg := <-b.ack:
+		if msg.Key() != "1:3" || hot.Load() != 1 {
+			t.Fatal("hot key reentered")
+		}
+	case <-ctx.Done():
+		t.Fatal("shard blocked")
+	}
+	select {
+	case msg := <-b.nack:
+		if msg.Key() != "1:1" {
+			t.Fatal(msg.Key())
+		}
+	case <-ctx.Done():
+		t.Fatal("missing NACK")
+	}
+	cancel()
+	close(gate)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("failed to drain")
+	}
+	if len(b.ack) != 2 || hot.Load() != 2 {
+		t.Fatal("pending work lost")
+	}
+}

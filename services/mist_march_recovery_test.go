@@ -9,6 +9,7 @@ import (
 
 func TestMySQLMarchArrivalRollback(t *testing.T) {
 	f, from, to, _, r, wake := marchBattleFixture(t)
+	f.s.CityActors = true
 	db, ctx := f.s.DB, t.Context()
 	exec(t, db, "UPDATE city_mist_stock SET clay=warehouse_capacity,iron=warehouse_capacity,crop=granary_capacity WHERE city_id=?", from.City)
 	f.clock.Store(r.Preview.Arrival.Unix())

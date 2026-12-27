@@ -251,6 +251,7 @@ func seedMarchAttacker(t *testing.T, f *fixture, city, quantity int64) {
 
 func TestMySQLMarchArrivalSameSecond(t *testing.T) {
 	f, _, to, _, r, wake := marchBattleFixture(t)
+	f.s.CityActors = true
 	db, ctx := f.s.DB, t.Context()
 	third := addMarchAttacker(t, f, to.City, 4)
 	sel := marchSelectionFor(t, f, to.City, 4)

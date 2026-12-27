@@ -73,6 +73,7 @@ func rebuildMarchHeads(t *testing.T, f *fixture, cities ...int64) {
 
 func TestMySQLMarchQueue(t *testing.T) {
 	f := mistFixture(t)
+	f.s.CityActors = true
 	db, a := f.s.DB, f.joined.CityID
 	b := addMarchCity(t, f, "queue-b")
 	c := addMarchCity(t, f, "queue-c")

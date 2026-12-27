@@ -1,5 +1,8 @@
 auth_mode: deployment
 role: worker
+city_actors: false
+scan_burst: false
+scan_dynamic: false
 max_procs: 2
 memory_mib: 384
 publishers: 1
