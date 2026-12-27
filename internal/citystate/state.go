@@ -257,7 +257,7 @@ func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arr
 
 func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, training bool, m *Memory, empty bool) (State, error) {
 	m.bind(s)
-	sites, err := readSites(ctx, tx, city, s.Rule, m)
+	sites, err := m.readBattleSites(ctx, tx, city, s.Rule)
 	if err != nil {
 		return s, err
 	}

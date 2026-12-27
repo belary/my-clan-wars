@@ -2,6 +2,8 @@ package citystate
 
 import (
 	"bytes"
+	"context"
+	"database/sql"
 	"encoding/json"
 	"slices"
 	"time"
@@ -17,11 +19,43 @@ type Memory struct {
 	siteBytes  int
 	production *siteProduction
 	projection *projectionMemory
+	material   *materialSnapshot
+	generation materialGeneration
 }
 type materialKey struct {
 	world, member, player, faction, rule int64
 	published                            time.Time
 }
+type materialGeneration struct{ city, catalog uint64 }
+type materialSnapshot struct{ sites []models.Site }
+
+// PrepareMaterial is called only after the SQL transaction has locked both
+// generation rows FOR SHARE. No result is published until the pair commits.
+func (m *Memory) PrepareMaterial(city, catalog uint64) {
+	if m == nil {
+		return
+	}
+	g := materialGeneration{city, catalog}
+	if m.generation != g {
+		m.material = nil
+		m.slots = [41]*siteEffect{}
+		m.siteBytes = 0
+		m.production = nil
+		m.generation = g
+	}
+}
+
+func (m *Memory) readBattleSites(ctx context.Context, tx *sql.Tx, city, rule int64) ([]models.Site, error) {
+	if m != nil && m.generation.city != 0 && m.generation.catalog != 0 && m.material != nil {
+		return m.material.sites, nil
+	}
+	sites, err := readSites(ctx, tx, city, rule, m)
+	if err == nil && m != nil && m.generation.city != 0 && m.generation.catalog != 0 && len(sites) <= 40 {
+		m.material = &materialSnapshot{sites: slices.Clone(sites)}
+	}
+	return sites, err
+}
+
 type siteEffect struct {
 	building Building
 	raw      []byte

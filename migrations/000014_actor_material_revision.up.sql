@@ -1,7 +1,7 @@
 -- Durable version of building material. 0 is the global catalog generation.
 -- Run with all writers stopped, including maintenance and older binaries.
 CREATE TABLE IF NOT EXISTS city_actor_material_revision (
- city_id BIGINT UNSIGNED NOT NULL COMMENT '0=global building catalog; otherwise city.id',
+ city_id BIGINT UNSIGNED NOT NULL COMMENT '0=global building catalog, otherwise city.id',
  revision BIGINT UNSIGNED NOT NULL COMMENT 'Monotonic transactional generation',
  PRIMARY KEY (city_id)
 ) ENGINE=InnoDB COMMENT='Actor building material authority generation';

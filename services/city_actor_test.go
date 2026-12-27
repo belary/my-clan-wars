@@ -2,6 +2,7 @@ package services
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -133,4 +134,47 @@ func TestMySQLCityActorWarmAuthority(t *testing.T) {
 	if scalar(t, db, "SELECT COUNT(*) FROM battle_report WHERE march_id=?", second.MarchID) != 1 {
 		t.Fatal("missing repaired battle")
 	}
+}
+
+func TestMySQLCityActorMaterialVersion(t *testing.T) {
+	f, _, to, _, r, _ := marchBattleFixture(t)
+	ctx, db := t.Context(), f.s.DB
+	var m citystate.Memory
+	check := func(expectMismatch bool) {
+		t.Helper()
+		tx, err := db.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		w, err := lockWorld(ctx, tx, f.world, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		state, err := lockMistRecord(ctx, tx, w, f.world, to.City, true, &m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		err = verifyBattleCity(ctx, tx, to.City, state, r.Preview.Arrival, &m)
+		if (err != nil) != expectMismatch {
+			t.Fatalf("material mismatch=%v: %v", expectMismatch, err)
+		}
+		if err == nil {
+			if err = tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check(false)
+	check(false)
+	rev := scalar(t, db, "SELECT read_rev FROM city_mist_stock WHERE city_id=?", to.City)
+	version := scalar(t, db, "SELECT revision FROM city_actor_material_revision WHERE city_id=?", to.City)
+	exec(t, db, "UPDATE city_building SET level=level+1 WHERE city_id=? AND slot_no=1", to.City)
+	if scalar(t, db, "SELECT revision FROM city_actor_material_revision WHERE city_id=?", to.City) <= version ||
+		scalar(t, db, "SELECT read_rev FROM city_mist_stock WHERE city_id=?", to.City) != rev {
+		t.Fatal("independent material version missing")
+	}
+	check(true)
+	exec(t, db, "UPDATE city_building SET level=level-1 WHERE city_id=? AND slot_no=1", to.City)
+	check(false)
 }

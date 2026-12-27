@@ -109,7 +109,7 @@ func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 		"000011_city_cache.up.sql",
 		"000012_mist_training.up.sql",
 		"000013_mist_march.up.sql",
-        "000014_actor_material_revision.up.sql",
+		"000014_actor_material_revision.up.sql",
 	} {
 		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
 			return err
