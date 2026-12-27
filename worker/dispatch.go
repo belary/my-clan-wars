@@ -66,6 +66,9 @@ func dispatch(parent context.Context, cfg config.Config, consumer pulsar.Consume
 			return intake.Err()
 		}
 	}
+	if cfg.CityActors {
+		return dispatchCities(intake, work, &group, cfg, consumer, obs, handle)
+	}
 	// One reader preserves receive order even when two cities hash to the same shard.
 	slots := make(chan struct{}, cfg.Consumers)
 	queues := make([]chan queued, cfg.Shards)
