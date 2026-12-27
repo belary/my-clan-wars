@@ -30,6 +30,10 @@ func (d *dataset) startWorker(t *testing.T, c config.Config, r *recorder, scan b
 	must(t, err)
 	g, err := services.New(pool)
 	must(t, err)
+	if os.Getenv("HC_CITY_ACTORS") == "1" {
+		c.CityActors = true
+		g.CityActors = true
+	}
 	g.Observer = r
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan error, 1)
@@ -105,6 +109,10 @@ func TestBrokerCrash(t *testing.T) {
 		must(t, err)
 		g, err := services.New(pool)
 		must(t, err)
+		if os.Getenv("HC_CITY_ACTORS") == "1" {
+			cfg.CityActors = true
+			g.CityActors = true
+		}
 		g.Observer = crashObserver{newRecorder(), point}
 		if strings.HasPrefix(point, "publish_") {
 			g.Now = func() time.Time { return time.Now().Add(-time.Hour) }

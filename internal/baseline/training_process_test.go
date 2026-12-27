@@ -62,6 +62,9 @@ func startMarchNode(t *testing.T, d *dataset, bin, role string, broker config.Co
 	cfg := filepath.Join(dir, "node.yaml")
 	content := readReleaseFile(t, "../../deploy", role+".yaml")
 	content = strings.ReplaceAll(strings.ReplaceAll(content, "127.0.0.1:18081", addr), "127.0.0.1:18082", addr)
+	if os.Getenv("HC_CITY_ACTORS") == "1" {
+		content = strings.Replace(content, "city_actors: false", "city_actors: true", 1)
+	}
 	if role == "worker" && broker.Redis.ScanEnabled {
 		r := broker.Redis
 		if !strings.HasPrefix(r.Addr, "127.0.0.1:") || r.Addr == "127.0.0.1:6379" || !strings.HasPrefix(r.Environment, "ho04-") {
