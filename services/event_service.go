@@ -26,7 +26,7 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
 	// Consume a hint once. It selects the lock pair only. The normal arrival
 	// transaction still checks the event, both ordered heads and business time.
-	if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && source == "scan" && target == 0 {
+	if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && (source == "scan" || source == "consumer") && target == 0 {
 		h := visit.next
 		visit.next = event{}
 		if h.Type == 3 && h.City == scope && h.Peer > 0 {

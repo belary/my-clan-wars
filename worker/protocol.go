@@ -72,7 +72,7 @@ func decodeWake(key string, body []byte) (services.Wake, error) {
 	return w, nil
 }
 
-func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Consumer, msg pulsar.Message) error {
+func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Consumer, msg pulsar.Message, afterAck func(services.Wake)) error {
 	if game.Observer != nil {
 		game.Observer.Count("received")
 		if msg.RedeliveryCount() > 0 {
@@ -112,12 +112,16 @@ func deliver(ctx context.Context, game *services.GameService, consumer pulsar.Co
 		consumer.Nack(msg)
 		return err
 	}
+	valid := err == nil
 	err = consumer.Ack(msg)
 	if err == nil && fault.TraceEnabled() {
 		fault.TraceDelivery("acked", msg.ID().String(), msg.Key(), w.Event, msg.RedeliveryCount())
 	}
 	if err == nil && game.Observer != nil {
 		game.Observer.Count("ack")
+	}
+	if valid && err == nil && afterAck != nil {
+		afterAck(w)
 	}
 	return err
 }

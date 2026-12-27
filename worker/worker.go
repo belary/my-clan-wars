@@ -170,7 +170,15 @@ func runDelivery(ctx context.Context, game *services.GameService, producer pulsa
 		return err
 	}
 	wg.Go(func() { RunPublishers(ctx, game, send, cfg.Publishers) })
-	return dispatch(ctx, cfg, consumer, game.Observer, func(ctx context.Context, msg pulsar.Message) { report(deliver(ctx, game, consumer, msg)) })
+	var afterAck func(services.Wake)
+	if cfg.CityActors && !cfg.Direct {
+		afterAck = func(w services.Wake) {
+			if ctx.Err() == nil {
+				report(game.AdvanceWakeQueue(ctx, w))
+			}
+		}
+	}
+	return dispatch(ctx, cfg, consumer, game.Observer, func(work context.Context, msg pulsar.Message) { report(deliver(work, game, consumer, msg, afterAck)) })
 }
 
 // RunPublishers leases an event only when a sender is free. Each slot waits

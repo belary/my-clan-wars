@@ -30,6 +30,30 @@ func (s *GameService) HandleWake(ctx context.Context, w Wake) error {
 	return ErrBacklog
 }
 
+// AdvanceWakeQueue is bounded compensation after a valid wake has already
+// been acknowledged. The message is no longer responsible for this work.
+// Each event still runs its own locked, ordered transaction.
+func (s *GameService) AdvanceWakeQueue(ctx context.Context, w Wake) error {
+	if w.World <= 0 || w.City <= 0 {
+		return ErrInvalid
+	}
+	visit := new(scanVisit)
+	ctx = context.WithValue(ctx, scanVisitKey{}, visit)
+	for range min(8, s.MaxCatchup) {
+		if IntakeStopped(ctx) {
+			return ctx.Err()
+		}
+		more, err := s.processHead(ctx, w.World, w.City, 0, "consumer")
+		if errors.Is(err, ErrBlocked) {
+			return nil
+		}
+		if err != nil || !more {
+			return err
+		}
+	}
+	return nil
+}
+
 type Publish func(context.Context, Wake, time.Time) error
 
 // world_event doubles as a transactional outbox. SKIP LOCKED is safe only
