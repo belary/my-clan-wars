@@ -118,12 +118,12 @@ func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, ba
 	}
 	fields, lock := citystate.Columns, " FOR UPDATE OF c,s"
 	dest := record.Dest()
-	var material, catalog uint64
+	var material, catalog, garrison, orders, march, troops uint64
 	if battle && m != nil {
-		fields += ",vm.revision,vc.revision"
-		identity += " JOIN city_actor_material_revision vm ON vm.city_id=c.id JOIN city_actor_material_revision vc ON vc.city_id=0 "
-		lock += " FOR SHARE OF vm,vc"
-		dest = append(dest, &material, &catalog)
+		fields += ",vm.revision,vc.revision,va.garrison_rev,va.order_rev,va.march_rev,vg.garrison_rev"
+		identity += " JOIN city_actor_material_revision vm ON vm.city_id=c.id JOIN city_actor_material_revision vc ON vc.city_id=0 JOIN city_actor_asset_revision va ON va.city_id=c.id JOIN city_actor_asset_revision vg ON vg.city_id=0 "
+		lock += " FOR UPDATE OF va FOR SHARE OF vm,vc,vg"
+		dest = append(dest, &material, &catalog, &garrison, &orders, &march, &troops)
 	}
 	err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_lock"), `SELECT `+fields+` FROM city c JOIN city_mist_stock s ON s.city_id=c.id AND s.world_id=c.world_id AND s.world_player_id=c.world_player_id
  JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id AND wp.player_id=s.player_id AND wp.faction_id=s.faction_id AND wp.ruleset_id=s.ruleset_id
@@ -139,10 +139,11 @@ func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, ba
 		return record.State, err
 	}
 	if battle && m != nil {
-		if material == 0 || catalog == 0 {
+		if material == 0 || catalog == 0 || garrison == 0 || orders == 0 || march == 0 || troops == 0 {
 			return record.State, ErrInvalid
 		}
 		m.PrepareMaterial(material, catalog)
+		m.PrepareAssets(garrison, orders, march, troops)
 	}
 	if record.Rule != w.Ruleset {
 		return record.State, ErrInvalid

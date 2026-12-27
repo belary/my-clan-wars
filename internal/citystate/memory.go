@@ -21,6 +21,8 @@ type Memory struct {
 	projection *projectionMemory
 	material   *materialSnapshot
 	generation materialGeneration
+	assets     *assetSnapshot
+	assetGen   assetGeneration
 }
 type materialKey struct {
 	world, member, player, faction, rule int64
@@ -38,6 +40,7 @@ func (m *Memory) PrepareMaterial(city, catalog uint64) {
 	g := materialGeneration{city, catalog}
 	if m.generation != g {
 		m.material = nil
+		m.assets = nil
 		m.slots = [41]*siteEffect{}
 		m.siteBytes = 0
 		m.production = nil

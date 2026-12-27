@@ -295,5 +295,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	}
 	turn.memory(e.Peer).RememberBattle(sourceAfter)
 	turn.memory(e.City).RememberBattle(defenderAfter)
+	turn.memory(e.Peer).RememberBattleAssets(sourceAfter, false, true)
+	turn.memory(e.City).RememberBattleAssets(defenderAfter, result.DefenderLoss > 0, false)
 	return nil
 }

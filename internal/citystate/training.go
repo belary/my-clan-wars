@@ -54,6 +54,13 @@ func (s State) validateTraining() error {
 }
 
 func (s *State) deriveTraining(ctx context.Context, tx *sql.Tx, city int64) error {
+	if err := s.deriveGarrison(ctx, tx, city); err != nil {
+		return err
+	}
+	return s.deriveTrainingOrder(ctx, tx, city)
+}
+
+func (s *State) deriveGarrison(ctx context.Context, tx *sql.Tx, city int64) error {
 	rows, err := tx.QueryContext(ctx, `SELECT ct.troop_type_id,t.code,ct.quantity,t.upkeep_crop_per_hour
  FROM city_troop ct LEFT JOIN cfg_troop t ON t.id=ct.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
  WHERE ct.city_id=? ORDER BY ct.troop_type_id LIMIT 3`, s.Rule, s.Faction, city)
@@ -72,7 +79,11 @@ func (s *State) deriveTraining(ctx context.Context, tx *sql.Tx, city int64) erro
 	if err = rows.Err(); err != nil {
 		return err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT o.id,o.troop_type_id,t.code,o.quantity,o.start_at,o.finish_at,o.training_snapshot,t.upkeep_crop_per_hour,
+	return nil
+}
+
+func (s *State) deriveTrainingOrder(ctx context.Context, tx *sql.Tx, city int64) error {
+	rows, err := tx.QueryContext(ctx, `SELECT o.id,o.troop_type_id,t.code,o.quantity,o.start_at,o.finish_at,o.training_snapshot,t.upkeep_crop_per_hour,
  t.training_building_type_id,e.id
  FROM game_order o LEFT JOIN cfg_troop t ON t.id=o.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
  LEFT JOIN world_event e ON e.subject_id=o.id AND e.subject_type=1 AND e.event_type=2 AND e.priority=20

@@ -239,7 +239,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 // Reconstruct all mutable details independently of the stock projection.
 func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
 	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Due: sql.NullTime{Time: arrival, Valid: true}}
-	empty := m != nil && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
+	empty := m != nil && !m.warmAssets() && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
 	if empty {
 		// A single indexed authority read proves the absence of all dynamic
 		// relations. No inference from the cached revision or event second.
@@ -262,17 +262,14 @@ func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, traini
 		return s, err
 	}
 	if training && !empty {
-		if err = s.deriveTraining(ctx, tx, city); err != nil {
-			return s, err
-		}
-		if err = s.deriveMarch(ctx, tx, city); err != nil {
+		if err = m.deriveBattleAssets(ctx, tx, city, &s); err != nil {
 			return s, err
 		}
 	}
 	if err = s.setSites(sites, m); err != nil {
 		return s, err
 	}
-	if !empty {
+	if !training && !empty {
 		if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
 			return s, err
 		}
@@ -282,7 +279,13 @@ func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, traini
 			return s, err
 		}
 	}
-	return s, s.Validate()
+	if err = s.Validate(); err != nil {
+		return s, err
+	}
+	if training {
+		m.rememberAssets(s)
+	}
+	return s, nil
 }
 
 func (s State) values(includeBuildings bool) (string, any, error) {
