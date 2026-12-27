@@ -93,3 +93,44 @@ func TestCityActorDrainAndLease(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestMySQLCityActorWarmAuthority(t *testing.T) {
+	f, _, to, _, r, wake := marchBattleFixture(t)
+	f.s.CityActors = true
+	third := addMarchAttacker(t, f, to.City, 4)
+	sel := marchSelectionFor(t, f, to.City, 4)
+	p, err := f.s.MarchPreview(t.Context(), MarchTarget(third), sel)
+	if err != nil || !p.Arrival.Equal(r.Preview.Arrival) {
+		t.Fatal(p, err)
+	}
+	second, err := f.s.March(t.Context(), MarchTarget(third), MarchCommand{MarchSelection: sel, Target: to.City, Request: "actor-authority", Version: p.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Store(r.Preview.Arrival.Unix())
+	if err = f.s.HandleWake(t.Context(), wake); err != nil {
+		t.Fatal(err)
+	}
+	db := f.s.DB
+	rev := scalar(t, db, "SELECT read_rev FROM city_mist_stock WHERE city_id=?", to.City)
+	if scalar(t, db, "SELECT COUNT(*) FROM city_troop WHERE city_id=?", to.City) != 0 {
+		t.Fatal("expected empty defender")
+	}
+	// Corrupt an underlying asset WITHOUT changing projection or version.
+	exec(t, db, `INSERT INTO city_troop(city_id,troop_type_id,quantity) SELECT ?,t.id,1 FROM cfg_troop t JOIN game_world w ON w.ruleset_id=t.ruleset_id WHERE w.id=? AND t.code='for_spear'`, to.City, f.world)
+	secondWake := Wake{World: f.world, City: to.City, Event: scalar(t, db, "SELECT id FROM world_event WHERE event_type=3 AND subject_id=?", second.MarchID)}
+	if err = f.s.HandleWake(t.Context(), secondWake); err == nil {
+		t.Fatal("warm Actor accepted corrupt authority")
+	}
+	if scalar(t, db, "SELECT COUNT(*) FROM battle_report WHERE march_id=?", second.MarchID) != 0 || scalar(t, db, "SELECT read_rev FROM city_mist_stock WHERE city_id=?", to.City) != rev {
+		t.Fatal("partial commit")
+	}
+	exec(t, db, "DELETE FROM city_troop WHERE city_id=?", to.City)
+	f.clock.Add(1)
+	if err = f.s.HandleWake(t.Context(), secondWake); err != nil {
+		t.Fatal("repair and re-read", err)
+	}
+	if scalar(t, db, "SELECT COUNT(*) FROM battle_report WHERE march_id=?", second.MarchID) != 1 {
+		t.Fatal("missing repaired battle")
+	}
+}
