@@ -140,6 +140,11 @@ func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand
 
 func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd MarchCommand, key buildKey) (MarchReceipt, event, error) {
 	var out MarchReceipt
+	turn, err := s.enterCities(ctx, t.World, t.City, cmd.Target)
+	if err != nil {
+		return out, event{}, err
+	}
+	defer turn.finish(false)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return out, event{}, err

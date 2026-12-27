@@ -178,76 +178,84 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
 	for n := 0; n <= s.MaxCatchup; n++ {
-		tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
-		if err != nil {
+		e, now, err := s.mutateAttempt(ctx, id, city, replay, apply)
+		if err != nil || e.ID == 0 {
 			return err
 		}
-		started := time.Now()
-		w, err := s.timedLock(ctx, tx, id, city)
-		if err != nil {
-			tx.Rollback()
-			return err
+		if e.Global {
+			return ErrBlocked
 		}
-		if replay != nil {
-			done, e := replay(tx)
-			if done || e != nil {
-				tx.Rollback()
-				if done {
-					s.count("replay")
-				} else if errors.Is(e, ErrConflict) {
-					s.count("request_conflict")
-				}
-				return e
-			}
+		if n == s.MaxCatchup {
+			return ErrBacklog
 		}
-		ref, err := s.businessTime(ctx, tx)
-		if err != nil {
-			tx.Rollback()
-			return err
-		}
-		now := ref.Truncate(time.Second)
-		if err = w.commandAt(now); err != nil {
-			tx.Rollback()
-			return err
-		}
-		e, err := head(ctx, tx, id, city, w.Code)
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
-			tx.Rollback()
-			return err
-		}
-		if err == nil && !e.Due.After(now) {
-			tx.Rollback()
-			if e.Global {
-				return ErrBlocked
-			}
-			if n == s.MaxCatchup {
-				return ErrBacklog
-			}
-			if completed, readErr := s.yieldCompleted(ctx, id, city, e, now); readErr != nil {
-				return readErr
-			} else if completed {
-				continue // Recheck receipt and current head under the command lock.
-			}
-			if _, err = s.processHead(ctx, id, city, 0, "catchup"); err != nil {
-				return err
-			}
+		if completed, readErr := s.yieldCompleted(ctx, id, city, e, now); readErr != nil {
+			return readErr
+		} else if completed {
 			continue
 		}
-		err = apply(tx, w, now)
-		if err == nil && city == 0 {
-			err = watermark(ctx, tx, id, now)
-		}
-		if err != nil {
-			tx.Rollback()
+		if _, err = s.processHead(ctx, id, city, 0, "catchup"); err != nil {
 			return err
 		}
-		err = s.commitCity(ctx, tx, ref, w, id, city)
-		if s.Observer != nil && err == nil {
-			s.Observer.Duration("command_tx", time.Since(started))
-		}
-		return err
 	}
 	return ErrBacklog
+}
+
+// One actor turn per transaction. The caller resolves earlier work only
+// after the turn and its DB locks have been released.
+func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), apply func(*sql.Tx, world, time.Time) error) (event, time.Time, error) {
+	turn, err := s.enterCities(ctx, id, city, 0)
+	if err != nil {
+		return event{}, time.Time{}, err
+	}
+	defer turn.finish(false)
+	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
+	if err != nil {
+		return event{}, time.Time{}, err
+	}
+	defer tx.Rollback()
+	started := time.Now()
+	w, err := s.timedLock(ctx, tx, id, city)
+	if err != nil {
+		return event{}, time.Time{}, err
+	}
+	if replay != nil {
+		done, e := replay(tx)
+		if done || e != nil {
+			if done {
+				s.count("replay")
+			} else if errors.Is(e, ErrConflict) {
+				s.count("request_conflict")
+			}
+			return event{}, time.Time{}, e
+		}
+	}
+	ref, err := s.businessTime(ctx, tx)
+	if err != nil {
+		return event{}, time.Time{}, err
+	}
+	now := ref.Truncate(time.Second)
+	if err = w.commandAt(now); err != nil {
+		return event{}, time.Time{}, err
+	}
+	e, err := head(ctx, tx, id, city, w.Code)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return event{}, time.Time{}, err
+	}
+	if err == nil && !e.Due.After(now) {
+		return e, now, nil
+	}
+	err = apply(tx, w, now)
+	if err == nil && city == 0 {
+		err = watermark(ctx, tx, id, now)
+	}
+	if err != nil {
+		return event{}, time.Time{}, err
+	}
+	err = s.commitCity(ctx, tx, ref, w, id, city)
+	if s.Observer != nil && err == nil {
+		s.Observer.Duration("command_tx", time.Since(started))
+	}
+	return event{}, time.Time{}, err
 }
 
 func (s *GameService) Join(ctx context.Context, worldID, playerID, factionID int64, name string) (models.JoinResult, error) {

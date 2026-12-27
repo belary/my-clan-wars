@@ -12,6 +12,11 @@ import (
 // One locked decision per transaction. A nonzero event ID requests a
 // separate natural settlement, followed by a fresh authorization and quote.
 func (s *GameService) finishAttempt(ctx context.Context, t FinishTarget, c FinishCommand, k buildKey) (out FinishResult, due int64, err error) {
+	turn, err := s.enterCities(ctx, t.World, t.City, 0)
+	if err != nil {
+		return out, 0, err
+	}
+	defer turn.finish(false)
 	tx, err := s.DB.BeginTx(ctx, &sql.TxOptions{Isolation: sql.LevelReadCommitted})
 	if err != nil {
 		return out, 0, err
