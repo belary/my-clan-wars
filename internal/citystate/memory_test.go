@@ -1,8 +1,11 @@
 package citystate
 
 import (
+	"bytes"
+	"encoding/json"
 	"my-clan-wars/models"
 	"testing"
+	"time"
 )
 
 func TestActorMemory(t *testing.T) {
@@ -46,5 +49,50 @@ func TestActorMemory(t *testing.T) {
 	sites[0].Value++
 	if updated, err := m.withSites(r, sites); err != nil || updated.Rate.Crop == got.Rate.Crop {
 		t.Fatal("rate", err)
+	}
+}
+
+func TestProjectionMemoryExactInputs(t *testing.T) {
+	var m Memory
+	at := time.Unix(3000, 0).UTC()
+	base := State{World: 1, Member: 2, Player: 3, Faction: 4, Rule: 5, Published: at, Revision: 6}
+	base.Economy.Rate.Crop = 100 * models.Unit
+	var buildings []Building
+	for i, code := range starterFields {
+		buildings = append(buildings, Building{Building: models.Building{ID: int64(i + 1), Slot: i + 1, Code: code, Level: 0}, TypeID: 1})
+	}
+	sites, err := json.Marshal(buildings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := Record{State: base, sites: sites}
+	// Marshal the model to use the actual field tags.
+	troop := models.GarrisonTroop{Troop: 1, Code: "obs_shield", Quantity: 4, Upkeep: models.Unit}
+	first.garrison, err = json.Marshal([]models.GarrisonTroop{troop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = first.DecodeWithMemory(&m); err != nil {
+		t.Fatal(err)
+	}
+	second := m
+	// Mutations of returned data cannot change the snapshot that other
+	// turns will receive after a successful commit.
+	first.Buildings[0].Level = 5
+	first.Garrison[0].Quantity = 2
+	first.Revision++
+	second.RememberBattle(first.State)
+	next := Record{State: base, sites: sites, garrison: bytes.Clone(m.projection.raw[3])}
+	if err = next.DecodeWithMemory(&second); err != nil || next.Garrison[0].Quantity != 4 || next.Buildings[0].Level != 0 {
+		t.Fatal("uncommitted candidate leaked", err)
+	}
+	troop.Quantity = 7
+	next = Record{State: base, sites: sites}
+	next.garrison, err = json.Marshal([]models.GarrisonTroop{troop})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = next.DecodeWithMemory(&m); err != nil || next.Garrison[0].Quantity != 7 {
+		t.Fatal("same revision stale", err)
 	}
 }

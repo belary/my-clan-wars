@@ -16,6 +16,7 @@ import (
 func mistFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := setupBaseline(t)
+	f.s.CityActors = os.Getenv("SLG_TEST_ACTOR_COMMANDS") == "1"
 	// Read the pre-migration fixture directly: v1 has no city event queue yet.
 	oldStone := scalar(t, f.s.DB, "SELECT stone FROM city_resource WHERE city_id=?", f.joined.CityID)
 	other, err := f.s.CreateDevPlayer(testContext, "mist-neighbour")
