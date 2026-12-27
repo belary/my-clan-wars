@@ -1,0 +1,40 @@
+# 世界通知与游戏百科接手 · 2026-12-27
+
+**进度 5/8，W01、W03～W06 已验收。** [唯一清单](../plans/2026-12-27-world-features-implementation.md#checks)按项验收，每通过一项立即勾选并同步总数。W02 取消。W07 等待集成，W08、W09 未开始。此交接不计作 W09。
+
+## 工作现场
+
+在 D:/projects/my-clan-wars/backend-world-features 操作。分支 feat/world-features-20261227，基线 bc8b2c8。本次以独立功能分支本地提交保存 5/8 进度，未推送。只拉 main 或设计分支拿不到新增文件。接手先核对 git worktree list、git status -sb -uall、git log -1，避免丢弃未跟踪文件。
+
+用户告知 M16 在另一任务执行。工作树隔离文件，Git 引用和机器资源仍共享。不得切换其他工作树分支、接入或清理其服务、数据库和日志。先确认长测和正式性能采样窗口已结束，再安排编译、浏览器或独立真库。未改 main、行军工作树、配置、迁移、生产路由、试玩入口、世界时间或业务数据。禁止复用 3308、6379 和既有测试实例。
+
+## 已有成果与证据
+
+| 项目 | 位置与实测 | 未完成部分 |
+|---|---|---|
+| W01 | [接口契约](../plans/2026-12-27-world-contract.md)、[固定样本](../../web/play/world-features/contract.test.json)。核对服务字段，Node 断言跨世界过滤、同秒顺序、跨年和闰日通过 | W07 接入开关，当前无线上入口 |
+| W03 | [只读查询](../../services/world_brief.go)、[HTTP 适配](../../controllers/world_features.go)。双实例轮换、倍率前后、分页、在途对账及执行计划通过 | 已新增[双 HTTP 实例](../../controllers/world_features_integration_test.go)与[分页和在途对账](../../services/world_brief_test.go)，后续补部署身份文件联验 |
+| W04 | [动态组件](../../web/play/world-features/notices.mjs)。固定响应 Node 测试 7/7，含 10 秒超时后重试、三页让出、坏页保位、重连、403、重置上限、退避、销毁后迟到响应 | [双 API 浏览器测试](../../scripts/check-notice-api.js)通过。W07 在原页面传入真实 blocked 和 openMap 回调。切换身份必须 dispose |
+| W05 | [百科抽屉](../../web/play/world-features/encyclopedia.mjs)。Node 测试 2/2。按配置 CSV 比对 25 个代码、375 个等级、7500 个工期及费用、人口。另测微单位、搜索、缺项和重复码 | [两阵营真库夹具](../../services/world_features_browser_test.go)已对接[浏览器脚本](../../scripts/check-world-features.js)，已核验两阵营已发布 guide、前置链和键盘操作。原页面回归留 W07 |
+| W06 | [只读补充](../../services/mist_encyclopedia.go)和[真库测试](../../services/mist_encyclopedia_test.go)通过，Node 补充测试 3/3。实际效果与两种兵种投影通过浏览器核对 | W07 挂载时按身份与城市创建实例，退出或换版销毁，传入 readSupplement。无资料仍可读基本条目 |
+
+[独立预览页](../../web/play/world-features/preview.html)只使用内置模拟响应和刻意缺项的目录，需在隔离静态测试环境加载 ES 模块。不要将预览页、测试文件或 JSON 夹具加入生产静态白名单。浏览器通过测试进程拦截加载。未保留截图，未做正式性能采样。
+
+## 恢复顺序
+
+1. 在本工作树运行以下轻量前端检查。空闲窗口再执行 Go 单测，确保环境未继承其他任务的服务地址。
+
+```powershell
+node --test web/play/world-features/notices.test.mjs web/play/world-features/encyclopedia.test.mjs
+go test -count=1 ./services ./controllers -run '^TestNotice(Contract|HTTP)$'
+```
+
+2. 新建专用回环 MySQL，核对版本、UUID、独立数据目录、端口和绑定地址。只在子测试进程设置 SLG_TEST_DSN，无库名。internal/testdb 为每个用例随机建库。浏览器另需 SLG_TEST_BROWSER=1、本机 Chrome、Node 和可解析 playwright 的 NODE_PATH。遇 SKIP 不算通过。
+
+```powershell
+go test -p 1 -count=1 -timeout 120s -v ./controllers ./services -run '^Test(Notice.*|MySQL(WorldBrief.*|NoticeAPIs|WorldFeaturesBrowser|Encyclopedia.*))$'
+```
+
+3. [本轮验证记录](../plans/2026-12-27-world-verification.md)保留环境、失败原因、复测和限制。默认 Go 缓存曾拒绝访问，本轮在当前工作树设置 GOCACHE 为 .local/go-cache。浏览器测试只使用静态文件白名单和回环测试入口。
+4. 本地 main 已通过 bfc73a3 合入 M16 的 6bc0f37，交接提交为 89401df。当前按用户安排优先在 main 进行 S 专项，W07 另开集成窗口。差异涉及 controllers/play.go、web/play/island.html、web/play/online.js。不能拿未提交行军代码覆盖本分支。恢复 W07 时先复核最新共享改动，按计划在独立集成分支接入。保留身份解析和严格参数白名单，两种模式都检查 after，通知与百科开关分别默认关闭。原静态页需显式允许 .mjs 模块和正确 MIME，禁止提供预览页和测试夹具。
+5. 先测开关四组合、鉴权、出征确认及原回执恢复，再按 W08 独立做性能对照。W09 最后演练回退并补截图。当前功能未挂载，不需要改库、重启或操作其他工作树。
