@@ -323,7 +323,8 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #trainingDialog::backdrop{background:#0c2d3b88}
 </style>
 <section id="trainingBar" aria-label="训练与驻军" hidden>
- <nav><button id="trainingOpen" type="button">兵营训练</button><button id="garrisonOpen" type="button">驻军总览</button></nav>
+ <nav><button id="trainingOpen" type="button">兵营训练</button><button id="garrisonOpen" type="button">驻军总览</button><button id="marchOpen" type="button" hidden>集结点出征</button><button id="dispatchOpen" type="button">行军与战报</button><span id="marchActive"></span></nav>
+ <div id="marchNotice" role="status"></div>
  <div id="trainingPanel" hidden>
   <h2 id="trainingTitle">兵营训练</h2>
   <div id="trainingRecruit">
@@ -362,6 +363,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <div id="ownerBox"><small>归属</small><strong id="landOwner"></strong></div>
   <div id="profileBox"><small id="profileTitle">资源田分布</small><div id="composition" class="prices"></div></div>
   <div id="distanceBox"><small>距我的村庄</small><strong id="landDistance"></strong></div>
+  <button id="marchMap" hidden>选择出征目标</button>
   <button id="landAction">地块详情</button>
 </footer>
 <dialog id="inspect" aria-labelledby="inspectTitle">
@@ -388,6 +390,67 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <p id="finishReason" role="status"></p>
  <div class="actions"><button id="finishCancel" type="button">取消</button><button id="finishConfirm" type="button" disabled>确认付款</button></div>
 </dialog>
+<style>
+#marchDialog{box-sizing:border-box;width:min(460px,94vw);max-height:90dvh;border:3px solid #795d26;border-radius:8px;background:#fff1ce;color:#493220;padding:20px}
+#marchDialog::backdrop{background:#0c2d3b99}
+#marchDialog h2{margin:0 0 12px;font-size:21px}
+#marchFields{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0;border:0;min-width:0}
+#marchFields input,#marchFields select{display:block;box-sizing:border-box;width:100%;min-width:0;padding:7px;margin-top:4px;font:inherit}
+#marchDialog button,#marchMap{padding:8px 12px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
+#marchDialog button:disabled{opacity:.55}
+#marchDialog [hidden],#marchMap[hidden]{display:none}
+#marchDialog footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+#marchTerms,#marchMessage{white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}
+#marchTerms{border-top:1px solid #bda87c;padding-top:10px}
+@media(max-width:650px){#marchMap{grid-column:1/-1;width:100%}#marchDialog{padding:14px}}
+#marchDialog #marchConfirm{background:#87371f;color:#fff6dc}
+</style>
+<style>
+#dispatch{box-sizing:border-box;width:min(560px,95vw);padding:18px;max-height:88dvh;color:#422d1d;background:#fff5db;border:3px solid #806333;border-radius:10px}
+#dispatch::backdrop{background:#10283999}
+#dispatch h2{margin:0 0 12px;font-size:21px}
+#dispatch nav{display:flex;gap:6px;flex-wrap:wrap}
+#dispatch button{font:inherit;font-weight:bold;border:1px solid #977341;color:#513416;border-radius:5px;background:#fae5ab;padding:7px 11px}
+#dispatch button[aria-pressed=true]{background:#235c53;color:white}
+#dispatch button:disabled{opacity:.6}
+#dispatchClose{float:right}
+#dispatchStatus{font-size:14px;color:#664922}
+#dispatchRows article{border-top:1px solid #c4a172;padding:12px 0;line-height:1.6;overflow-wrap:anywhere}
+#dispatchRows p{margin:3px 0}
+#dispatchRows strong{color:#155048}
+#dispatchRows .incoming strong{color:#983d25}
+#dispatch button[hidden]{display:none}
+</style>
+<dialog id="dispatch" aria-labelledby="dispatchTitle">
+ <button id="dispatchClose">关闭</button>
+ <h2 id="dispatchTitle">集结点</h2>
+ <nav aria-label="行军记录">
+  <button id="dispatchMoves">出征与来袭</button>
+  <button id="dispatchReports">战报</button>
+  <button id="dispatchReload">刷新</button>
+ </nav>
+ <p id="dispatchStatus" role="status"></p>
+ <div id="dispatchRows"></div>
+ <button id="dispatchNext" hidden>下一页</button>
+</dialog>
+<dialog id="marchDialog" aria-labelledby="marchTitle">
+ <h2 id="marchTitle">集结点 · 出征</h2>
+ <fieldset id="marchFields">
+  <label>目标 X<input id="marchX" type="number" min="0" max="127" step="1"></label>
+  <label>目标 Y<input id="marchY" type="number" min="0" max="127" step="1"></label>
+  <label>驻军<select id="marchTroop"></select></label>
+  <label>出征人数<input id="marchQuantity" maxlength="19" inputmode="numeric" value="1"></label>
+ </fieldset>
+ <p id="marchTerms" hidden></p>
+ <p id="marchMessage" role="status"></p>
+ <footer>
+  <button id="marchCancel">取消</button>
+  <button id="marchCheck" hidden>查原号回执</button>
+  <button id="marchRetry" hidden>按原号重试</button>
+  <button id="marchPreview">预览行军</button>
+  <button id="marchConfirm" hidden>确认出征</button>
+ </footer>
+</dialog>
 <dialog id="trainingDialog" aria-labelledby="trainingConfirmTitle">
  <h2 id="trainingConfirmTitle">确认训练</h2>
  <p id="trainingConfirmTerms"></p>
@@ -408,6 +471,8 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 <script src="online.js"></script>
 <script src="gold.js"></script>
 <script src="training.js"></script>
+<script src="march.js"></script>
+<script src="dispatch.js"></script>
 <script src="world.js"></script>
 <script src="village.js"></script>
 <script src="island.js"></script>

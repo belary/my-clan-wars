@@ -1,10 +1,10 @@
 # MVP 研发计划与接手检查
 
-## 2026-12-26 当前开发顺序
+## 2026-12-27 当前开发顺序
 
-**[多城攻守高并发专项](plans/2026-12-25-march-concurrency.md#checks)已完成 6/6。当前按[多城攻防热点优化方案](plans/2026-12-26-march-hotspot.md)和[实施清单](plans/2026-12-26-march-hotspot-implementation.md#checks)推进，M13 暂停。** [故障恢复](VALIDATION.md#hc05)和[复验](VALIDATION.md#hc06)只覆盖已测单机负载，尚未验证正式容量。
+**[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks)完成 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks)完成 5/5，[M13 地图出征](VALIDATION.md#m13)、[M14 私有行军与战报](VALIDATION.md#m14)、[M15 双人首战](VALIDATION.md#m15)及 [M16 关停与履约](VALIDATION.md#m16)已通过，行军 16/16。** 保留本地扫描，单机结果不代表正式容量。
 
-[最新接手 · 热点优化与 M13](handoffs/2026-12-26-march-d.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
+[最新接手 · 行军完成](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
 
 | 阶段 | 进度与交付 |
 |---|---|
@@ -12,7 +12,7 @@
 | 城市缓存 | 方案 C 第 1～9 步已通过隔离验证。该轮实测使用 MySQL v11，默认 DB_ONLY。Go 回归 219 通过、0 失败、46 跳过。吞吐收益未测 |
 | [金币与立即完工](#gold) | 已完成 A～E 及 F2～F4，共 25/26 项。隔离试放、回退和首局对照已验证，F1 同负载对照留到上线前 |
 | [训练与驻军](#training) | A～D 阶段 T01～T16 已通过。实施 16/16，兵营、集结点、首局对账及关闭接单演练完成 |
-| [出征、行军、战斗与返程](#march) | A、B、C 阶段通过，实施 12/16。D 阶段 0/4，M13 草稿未验收 |
+| [出征、行军、战斗与返程](#march) | A、B、C 阶段通过，实施 16/16。D 阶段 4/4，M13～M16 已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留 D6 生产前验证及消息确认专项。E1 保持截止 |
@@ -55,7 +55,7 @@
 
 <a id="march"></a>
 
-### 出征、行军、战斗与返程 · A、B、C 阶段完成，实施 12/16
+### 出征、行军、战斗与返程 · A～D 阶段完成，实施 16/16
 
 [2026-12-23 方案与五项选择](plans/2026-12-23-march-combat.md) · [唯一验收清单](plans/2026-12-23-march-combat.md#checks) · [数据库 v13](DATABASE_SCHEMA.md#march-proposal)
 
@@ -66,7 +66,7 @@
 | A · M01～M03 规则与样例 | 3/3 | 已固定行程、攻防、墙与山洞、负重和供粮。69 个离线测试节点通过，首战兵粮对账一致 |
 | B · M04～M07 数据、时序与出征 | 4/4 | 隔离迁移、双城共用到达事件、授权预览、原号重放与并发派兵。整仓 404 通过、0 失败、65 跳过 |
 | C · M08～M12 战斗、返程与一致性 | 5/5 | 一次战斗一份战报、唯一归还、双城水位、跨节点写后读及故障对账 |
-| D · M13～M16 玩家操作与隔离试放 | 0/4 | 地图、集结点、私人战报、双人首战、关停后旧队回城和交接 |
+| D · M13～M16 玩家操作与隔离试放 | 4/4 | 地图出征、私有行军与战报、双人首战、关停后旧队回城和交接均已通过 |
 
 [M01～M12 已通过](VALIDATION.md#march-c-validation)。C 与 D 之间的专项已完成，沿用 v13、一队一战、双方供粮与返程单城结算。仅在[专项清单](plans/2026-12-25-march-concurrency.md#checks)勾选 HC 项，证据写入[专项记录](VALIDATION.md#march-hc)。
 
@@ -79,7 +79,7 @@
 | [HC05 已通过](plans/2026-12-26-hc05-results.md) | 独立 MySQL、Redis、Pulsar 分列，最终专项 43 通过。停机后扫描约 60 秒内完成交战和归队 |
 | [HC06 已通过](plans/2026-12-26-hc06-results.md) | 72 轮复验。100 路围攻双 API 仍有积压，未更改默认深度 8，不作容量放行 |
 | [热点优化 HO01～HO05](plans/2026-12-26-march-hotspot-implementation.md#checks) | 5/5。[HO01 基线](plans/2026-12-26-ho01-results.md)及 [HO02 扫描协调](plans/2026-12-26-ho02-results.md)通过，[HO03 有限让行](plans/2026-12-26-ho03-results.md)被否决。[HO04 单机复验](plans/2026-12-26-ho04-results.md)通过，[HO05 单机复测](plans/2026-12-26-ho05-results.md)通过，保留本地扫描，50 路/秒仍积压 |
-| [行军 D 阶段](plans/2026-12-24-march-d.md) | 恢复时先核对 M13 地图与回执草稿，M14 新增私有接口后补混合读，接续 M15 双人首战和 M16 关停演练 |
+| [行军 D 阶段](plans/2026-12-24-march-d.md) | M13 回执与断线找回通过，M14 私有接口与同总量混合读通过，M15 双人首战及 [M16 关停演练](VALIDATION.md#m16)通过，现有世界不自动开放 |
 
 隔离实验用于选择实现方案。上线前仍需在目标环境验证正式容量和延迟预算，单独跟踪金币 F1、缓存方案 C 第 10 步与 D6。E1 保持截止。
 

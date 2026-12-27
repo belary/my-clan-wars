@@ -16,10 +16,12 @@ import (
 )
 
 type marchHTTPReply struct {
-	Code    int
-	Elapsed time.Duration
-	Data    services.MarchReceipt
-	Err     error
+	Code      int
+	ErrorCode string `json:"error_code"`
+	Retryable bool
+	Elapsed   time.Duration
+	Data      services.MarchReceipt
+	Err       error
 }
 
 func postMarch(a api, path, body string) marchHTTPReply {
@@ -38,8 +40,9 @@ func postMarch(a api, path, body string) marchHTTPReply {
 	}
 	defer res.Body.Close()
 	out.Code = res.StatusCode
-	if out.Code == 200 {
-		out.Err = json.NewDecoder(res.Body).Decode(&out)
+	out.Err = json.NewDecoder(res.Body).Decode(&out)
+	if out.Err == nil && res.StatusCode != out.Code {
+		out.Err = fmt.Errorf("HTTP %d body %d", res.StatusCode, out.Code)
 	}
 	return out
 }

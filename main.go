@@ -109,6 +109,11 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if key := os.Getenv("SLG_MARCH_CURSOR_KEY"); key != "" && (*action == "api" || *action == "serve") {
+		if err := game.ConfigureFeedKey(key); err != nil {
+			return err
+		}
+	}
 	game.DatabaseTimeout = cfg.Database.Defaults().Timeout
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()

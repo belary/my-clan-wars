@@ -2,7 +2,7 @@
 
 本字典对应迁移 1～13。实际共有 27 张业务表，另有 `schema_migration`，合计 28 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。程序版本门槛为 v13。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。私有列表与战报查询见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。程序版本门槛为 v13。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -35,7 +35,7 @@
 | [alliance](#alliance) | 联盟 | 预留，业务未开放 |
 | [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
 | [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
-| [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，玩家查询待 M14 |
+| [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，[参与方查询已通过](VALIDATION.md#m14) |
 | [cfg_building](#cfg_building) | 建筑类型 | 当前使用 |
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
@@ -567,7 +567,7 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 
 ## 2026-12-23 · 行军 v13 与后续结算
 
-[实施计划 M01～M16](plans/2026-12-23-march-combat.md#checks) 当前 12/16。[迁移 13](../migrations/000013_mist_march.up.sql)增加行军开关、唯一活动队、行军条款、四资源货物、参与城与在途投影，复用三张预留军事表。当前已接通预览、受理、原回执与两城队头。M08 已在独立 DB_ONLY 实例验证到达、战报及返程事件；M09 已验证原秒归队、实收、溢出与报表不变；M10 已验证纯库跨进程恢复；M12 已验证独立重建、守恒式、双阵营及篡改检测；M11 已验证双城失效回滚、Redis 重启退役及真实消息恢复。
+[实施计划 M01～M16](plans/2026-12-23-march-combat.md#checks) 当前 16/16。[M13 浏览器验收](VALIDATION.md#m13)复用 v13 唯一活动队、原号回执和城市版本，无新增表、索引或迁移。[M14 只读查询](plans/2026-12-27-m14-results.md)同一快照核对城主、read_rev 与记录，来袭走 idx_march_target_city，战报按 idx_report_attacker 和 idx_report_defender 分支过滤本城再合并。沿用 v13。[M15](plans/2026-12-27-m15-results.md) 在同一只读快照核对双方库存、生产余数、订单、行军、战报及流水，无结构变更。[M16](plans/2026-12-27-m16-results.md) 按 uk_command_request 的成员与请求号匹配原回执，沿用 v13。[迁移 13](../migrations/000013_mist_march.up.sql)增加行军开关、唯一活动队、行军条款、四资源货物、参与城与在途投影，复用三张预留军事表。当前已接通预览、受理、原回执与两城队头。M08 已在独立 DB_ONLY 实例验证到达、战报及返程事件；M09 已验证原秒归队、实收、溢出与报表不变；M10 已验证纯库跨进程恢复；M12 已验证独立重建、守恒式、双阵营及篡改检测；M11 已验证双城失效回滚、Redis 重启退役及真实消息恢复。
 
 两类军事配置的发布、结构和约束已用真实 MySQL 验证。新库首次发布四资源规则时写入 20 级墙、10 级山洞效果和战斗版本。已有规则按发布记录继续使用，缺任一战斗效果拒绝行军预览和接单。见[验证记录](VALIDATION.md#march-b-validation)。
 
@@ -575,7 +575,7 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 
 | 表 | 已有能力 | v13 差异和后续结算 |
 |---|---|---|
-| game_world | 世界维护锁、规则、状态和缓存绑定 | march_enabled 默认 0，限制 0/1，与 training_enabled 独立。B 阶段仅独立 DB_ONLY 测试夹具开放，实际管理和恢复留到后续验收。原号回执优先于开关复核 |
+| game_world | 世界维护锁、规则、状态和缓存绑定 | march_enabled 默认 0，限制 0/1，与 training_enabled 独立。M16 仅由隔离测试夹具切换。授权、开关与回执在同条查询内读取。原号优先，关闭时无回执的新号在锁城前拒绝，开启时仍在世界共享锁下复核 |
 | cfg_ruleset、cfg_troop、cfg_building_level | 已有 combat_formula_version、攻防、速度、负重、军粮和建筑 effects | [规则发布器](../services/mist_rules.go)在 v13 新库首次发布时写入 mist-battle-v1，effects 增加 wall_defense_permille、wall_flat_defense、hide_per_resource_micro，逐级校验 20 级墙和 10 级山洞。运行时只读已发布配置。旧配置不重灌、缺项禁止开放 |
 | command_request | 成员和 request_id 唯一，保存原成功结果 | 使用 command_type=4。请求摘要绑定动作、世界、账号、来源城、目标坐标和城、兵种数量及确认版本，幂等唯一键按世界成员隔离。确认版本另绑定来源成员、目标地块和生效规则条款。结果含 march_id 和受理条款，战后不改。授权后先查重放再看开关与当前战况 |
 | army_march | 现有来源、目标地块和城、3 个状态、4 个业务时间 | 首轮 march_type=1。新增 command_request_id 唯一关联受理记录、terms_snapshot 固化版本与行程、return_result 预留归队及实收和溢出。复用 loot_wood、loot_iron，新增 loot_clay、loot_crop 两列非负整数微单位。现有 loot_stone、loot_food、loot_crystal 在四资源行始终 0。禁止将石料解释成黏土 |

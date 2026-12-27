@@ -70,6 +70,14 @@ func TestMySQLMarchReturn(t *testing.T) {
 			if tc.full {
 				received, overflow = models.Goods{}, models.Goods{Wood: 40 * u, Clay: 20 * u, Iron: 10 * u, Crop: 2 * u}
 			}
+			private, readErr := service.Marches(ctx, from, FeedQuery{ID: r.MarchID})
+			if readErr != nil || len(private.Items) != 1 {
+				t.Fatal(private, readErr)
+			}
+			detail := private.Items[0]
+			if detail.Kind != "returned" || detail.Quantity != "3" || detail.Received == nil || *detail.Received != received || detail.Overflow == nil || *detail.Overflow != overflow {
+				t.Fatal(detail)
+			}
 			if got.Quantity != 3 || !got.At.Equal(r.Preview.ExpectedReturn) || got.Received != received || got.Overflow != overflow {
 				t.Fatal(got)
 			}

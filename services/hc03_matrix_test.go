@@ -76,6 +76,7 @@ func (a *arena) runWithFault(t *testing.T, mode, dir string, inject func()) {
 	if a.cold.City != 0 {
 		c.Actors = append(c.Actors, a.cold)
 	}
+	c.PrivateReads = strings.Contains(mode, "private")
 	c.Legal = a.legal
 	c.Actors = append(c.Actors, a.extra...)
 	for _, actor := range c.Actors {

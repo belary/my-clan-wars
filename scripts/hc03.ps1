@@ -1,6 +1,6 @@
 # Run in pwsh from backend. All state is disposable and isolated from play.
 param(
-    [ValidateSet('Base','Preflight','Multi','Broker','Mix','Sustained','All','HC05DB','HC05Cache','HC05Broker','HC06','HO01','HO01Legal','HO02','HO02Fault','HO03','HO03Guard','HO03Repeat','HO04DB','HO04Mix','HO04Broker','HO04Stop','HO05Short','HO05Matrix','HO05Guard','HO05Long20','HO05Long50','HO05Broker')]
+    [ValidateSet('Base','Preflight','Multi','Broker','Mix','Sustained','All','HC05DB','HC05Cache','HC05Broker','HC06','HO01','HO01Legal','HO02','HO02Fault','HO03','HO03Guard','HO03Repeat','HO04DB','HO04Mix','HO04Broker','HO04Stop','HO05Short','HO05Matrix','HO05Guard','HO05Long20','HO05Long50','HO05Broker','M14Mix')]
     [string]$Phase='Base',
     [ValidateSet('low-100-false-api','low-100-true-api','spread-100-false-api','high-100-false-api','legal-100-legal2','legal-100-retry2')]
     [string[]]$RepeatCases=@('low-100-false-api'),
@@ -17,14 +17,14 @@ if ($CandidateDepth) {
 }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 Set-Location -LiteralPath $repo
-$prefix = if ($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO')) { $Phase.ToLowerInvariant() } else { 'hc03' }
+$prefix = if ($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO') -or $Phase -eq 'M14Mix') { $Phase.ToLowerInvariant() } else { 'hc03' }
 $run = Join-Path $repo ('.local/' + $prefix + '-' + [guid]::NewGuid().ToString('N'))
 $bin = (Resolve-Path '.local/mysql/mysql-8.4.7-winx64/bin').Path
 $data = Join-Path $run 'mysql-data'
 New-Item -ItemType Directory $run | Out-Null
 Write-Output "Evidence directory $run"
 $env:HC03_REDIS_RUN_ID = $null
-if ($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO')) {
+if ($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO') -or $Phase -eq 'M14Mix') {
     if ($DedicatedRedisRunId) { throw 'This phase requires disposable instances' }
     $env:SLG_TEST_PULSAR_URL = $null
     $env:SLG_MARCH_BROKER_GATE = $null
@@ -32,7 +32,7 @@ if ($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO')) {
 if ($DedicatedRedisRunId) {
     if ($DedicatedRedisRunId -notmatch '^[0-9a-f]{40}$') {throw 'Invalid Redis run ID'}
     $env:HC03_REDIS_RUN_ID = $DedicatedRedisRunId
-} elseif ($Phase -in 'All','Mix','Preflight','HC05Cache','HC06','HO01','HO02','HO02Fault','HO03','HO03Guard','HO03Repeat','HO04DB','HO04Mix','HO04Broker','HO04Stop','HO05Short','HO05Matrix','HO05Guard','HO05Long20','HO05Long50','HO05Broker') {
+} elseif ($Phase -in 'All','Mix','Preflight','HC05Cache','HC06','HO01','HO02','HO02Fault','HO03','HO03Guard','HO03Repeat','HO04DB','HO04Mix','HO04Broker','HO04Stop','HO05Short','HO05Matrix','HO05Guard','HO05Long20','HO05Long50','HO05Broker','M14Mix') {
     if (!$RedisServer -or !(Test-Path -LiteralPath $RedisServer -PathType Leaf)) {
         throw 'Specify -RedisServer with a Redis executable supporting ACLs'
     }
@@ -49,7 +49,7 @@ function Invoke-HC03Test([string]$Name, [string]$Pattern, [string]$Package='./se
     go test -tags hc03 -count=1 -failfast -timeout 60m -v $Package -run $Pattern 2>&1 |
         Tee-Object -FilePath "$run/$Name.log"
     if ($LASTEXITCODE -ne 0) { throw "HC03 failed in $Name" }
-    if (($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO')) -and ((Select-String "$run/$Name.log" -Pattern '--- SKIP:|no tests to run') -or
+    if (($Phase.StartsWith('HC0') -or $Phase.StartsWith('HO') -or $Phase -eq 'M14Mix') -and ((Select-String "$run/$Name.log" -Pattern '--- SKIP:|no tests to run') -or
         !(Select-String "$run/$Name.log" -Pattern '^--- PASS:'))) { throw "Incomplete phase $Name" }
 }
 function Invoke-HC03Broker([string]$Name,[string]$Pattern,[scriptblock]$Action) {
@@ -203,6 +203,7 @@ try {
         Invoke-HC03Test crash '^TestHO02Crash$'
         Invoke-HC03Test coordinated '^TestHO04(InnoDB|Dependencies)$'
     }
+    if ($Phase -eq 'M14Mix') { Invoke-HC03Test mix '^TestM14Mix$' }
     if ($Phase -eq 'HO05Short') { Invoke-HC03Test short '^TestHO05Short$' }
     if ($Phase -eq 'HO05Guard') { Invoke-HC03Test guard '^TestHO05Guard$' }
     if ($Phase -eq 'HO05Matrix') { Invoke-HC03Test matrix '^TestHO05Matrix$' }

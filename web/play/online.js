@@ -69,6 +69,8 @@ async function connect(){
         online.request=readPending()
         if(typeof goldConnect==="function")await goldConnect(city)
         if(typeof trainingConnect==="function")await trainingConnect(city)
+        if(typeof marchConnect==="function")marchConnect(city)
+        if(typeof dispatchConnect==="function")dispatchConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
@@ -147,6 +149,10 @@ async function changeSpeed(speed){
 }
 
 function applyCity(city){
+  // A request from another panel may finish after a newer march snapshot.
+  const prev=online.city
+  if(prev?.read_rev&&city.read_rev&&prev.id===city.id&&prev.world_player_id===city.world_player_id&&
+     BigInt(city.read_rev)<BigInt(prev.read_rev))return
   online.city=city
   const speed=city.play_speed||1
   renderSpeed()
@@ -182,6 +188,8 @@ function applyCity(city){
   $('liveStatus').textContent='人口 '+e.population+' · '+(city.pending_events?'结算中':'实时')
   if(typeof goldCityChanged==='function')goldCityChanged()
   if(typeof trainingCityChanged==='function')trainingCityChanged()
+  if(typeof marchCityChanged==="function")marchCityChanged()
+  if(typeof dispatchChanged==="function")dispatchChanged()
 }
 
 function liveProject(){
@@ -360,6 +368,8 @@ async function syncCity(){
       online.needsSync=true
       online.base=null
       online.token=''
+      if(typeof marchCityChanged==='function')marchCityChanged()
+      if(typeof dispatchChanged==='function')dispatchChanged()
       liveNotice('身份已失效，请刷新后重新进入。')
       refresh()
     }else if(!online.request){

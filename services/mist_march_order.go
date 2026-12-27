@@ -28,23 +28,33 @@ type MarchReceipt struct {
 }
 
 func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out *MarchReceipt) (bool, error) {
-	member, _, err := authorize(ctx, tx, t.World, t.Player, t.City)
+	// Read authority, intake and the original receipt in one consistent
+	// statement. Closed new requests need neither city lock. An open result
+	// is only a hint: marchAttempt still rechecks under the shared world lock.
+	var member int64
+	var enabled bool
+	var request sql.NullInt64
+	var kind sql.NullInt64
+	var hash sql.NullString
+	var raw []byte
+	err := tx.QueryRowContext(ctx, `SELECT wp.id,w.march_enabled,q.id,q.command_type,q.payload_hash,q.result
+ FROM city c `+cityRelations+`
+ LEFT JOIN command_request q ON q.world_id=w.id AND q.world_player_id=wp.id AND q.request_id=?`+cityOwnerFilter,
+		key.id, t.City, t.World, t.Player).Scan(&member, &enabled, &request, &kind, &hash, &raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrForbidden
+	}
 	if err != nil {
 		return false, err
 	}
-	var id int64
-	var kind int
-	var hash string
-	var raw []byte
-	err = tx.QueryRowContext(ctx, `SELECT id,command_type,payload_hash,result FROM command_request
- WHERE world_id=? AND world_player_id=? AND request_id=?`, t.World, member, key.id).Scan(&id, &kind, &hash, &raw)
-	if errors.Is(err, sql.ErrNoRows) {
+	if !request.Valid {
+		// A result lookup has no payload hash and must still return "not found".
+		if key.hash != "" && !enabled {
+			return false, ErrMarchDisabled
+		}
 		return false, nil
 	}
-	if err != nil {
-		return false, err
-	}
-	if kind != 4 || key.hash != "" && key.hash != hash {
+	if kind.Int64 != 4 || key.hash != "" && key.hash != hash.String {
 		return false, ErrConflict
 	}
 	var saved MarchReceipt
@@ -60,7 +70,7 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
  WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
  AND m.target_city_id=? AND m.march_type=1 AND m.departure_at=? AND m.arrival_at=?
  AND m.terms_snapshot->>'$.troop_code'=?)`,
-		saved.Preview.Quantity, saved.MarchID, id, t.World, member, t.City, saved.Preview.Target, saved.Departure,
+		saved.Preview.Quantity, saved.MarchID, request.Int64, t.World, member, t.City, saved.Preview.Target, saved.Departure,
 		saved.Preview.Arrival, saved.Code).Scan(&matches)
 	if err != nil {
 		return false, err
