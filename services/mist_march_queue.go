@@ -31,12 +31,12 @@ func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second i
 		return w, a, b, err
 	}
 	timer.step("city_lock_1")
-	a, err = lockMistCity(ctx, tx, w, worldID, min(first, second))
+	a, err = lockMistRecord(ctx, tx, w, worldID, min(first, second), true)
 	if err != nil {
 		return w, a, b, err
 	}
 	timer.step("city_lock_2")
-	b, err = lockMistCity(ctx, tx, w, worldID, max(first, second))
+	b, err = lockMistRecord(ctx, tx, w, worldID, max(first, second), true)
 	if first > second {
 		a, b = b, a
 	}

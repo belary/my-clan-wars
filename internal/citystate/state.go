@@ -221,12 +221,6 @@ func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (
 }
 
 func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool) (State, error) {
-	return deriveWithMemory(ctx, tx, city, r, training, nil)
-}
-func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, m *Memory) (State, error) {
-	return deriveWithMemory(ctx, tx, city, r, true, m)
-}
-func deriveWithMemory(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool, m *Memory) (State, error) {
 	s := State{Revision: 1, Economy: r}
 	err := tx.QueryRowContext(ctx, `SELECT c.world_id,wp.id,p.id,f.id,r.id,r.published_at
  FROM city c JOIN game_world w ON w.id=c.world_id
@@ -237,6 +231,18 @@ func deriveWithMemory(ctx context.Context, tx *sql.Tx, city int64, r models.Mist
 	if err != nil {
 		return s, err
 	}
+	return s.deriveDetails(ctx, tx, city, training, nil)
+}
+
+// DeriveBattle requires the identity joins of the ordered city locks and
+// proof that this arrival is the first event for both queues in this tx.
+// Reconstruct all mutable details independently of the stock projection.
+func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
+	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Due: sql.NullTime{Time: arrival, Valid: true}}
+	return s.deriveDetails(ctx, tx, city, true, m)
+}
+
+func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, training bool, m *Memory) (State, error) {
 	m.bind(s)
 	sites, err := readSites(ctx, tx, city, s.Rule, m)
 	if err != nil {
@@ -256,8 +262,10 @@ func deriveWithMemory(ctx context.Context, tx *sql.Tx, city int64, r models.Mist
 	if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
 		return s, err
 	}
-	if err = s.readDue(ctx, tx, city, training); err != nil {
-		return s, err
+	if !s.Due.Valid {
+		if err = s.readDue(ctx, tx, city, training); err != nil {
+			return s, err
+		}
 	}
 	return s, s.Validate()
 }

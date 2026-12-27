@@ -101,13 +101,24 @@ func lockWorld(ctx context.Context, tx *sql.Tx, id int64, shared bool) (world, e
 }
 
 func lockMistCity(ctx context.Context, tx *sql.Tx, w world, id, city int64) (citystate.State, error) {
+	return lockMistRecord(ctx, tx, w, id, city, false)
+}
+
+func lockMistRecord(ctx context.Context, tx *sql.Tx, w world, id, city int64, battle bool) (citystate.State, error) {
 	if w.Code != MistRuleset {
 		return citystate.State{}, ErrInvalid
 	}
 	var record citystate.Record
+	// The pair lock supplies the same identity proof as citystate.Derive.
+	// LockWorld checks the world's ruleset, checked against record.Rule below.
+	var identity string
+	if battle {
+		identity = ` JOIN player p ON p.id=wp.player_id JOIN cfg_faction f ON f.id=wp.faction_id AND f.ruleset_id=r.id
+ JOIN map_tile t ON t.id=c.tile_id AND t.world_id=c.world_id `
+	}
 	err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_lock"), `SELECT `+citystate.Columns+` FROM city c JOIN city_mist_stock s ON s.city_id=c.id AND s.world_id=c.world_id AND s.world_player_id=c.world_player_id
  JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id AND wp.player_id=s.player_id AND wp.faction_id=s.faction_id AND wp.ruleset_id=s.ruleset_id
- JOIN cfg_ruleset r ON r.id=s.ruleset_id AND r.status=1 AND r.published_at=s.ruleset_published_at
+ JOIN cfg_ruleset r ON r.id=s.ruleset_id AND r.status=1 AND r.published_at=s.ruleset_published_at`+identity+`
  WHERE c.id=? AND c.world_id=? FOR UPDATE OF c,s`, city, id).Scan(record.Dest()...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return record.State, ErrForbidden

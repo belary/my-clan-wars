@@ -26,8 +26,9 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 	var m marchAuthority
 	var raw []byte
 	var target, oldLoot, detailCount int64
+	var from, to mistMarchCity
 	var expected marchSnapshot
-	err := tx.QueryRowContext(ctx, `SELECT m.target_city_id,m.departure_at,m.arrival_at,m.return_at,m.terms_snapshot,
+	err := tx.QueryRowContext(ctx, `SELECT fs.x,fs.y,ts.x,ts.y,fp.player_id,tp.player_id,fp.ruleset_id,tp.ruleset_id,m.target_city_id,m.departure_at,m.arrival_at,m.return_at,m.terms_snapshot,
  mt.initial_quantity,mt.quantity,m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,
  m.loot_stone+m.loot_food+m.loot_crystal,(SELECT COUNT(*) FROM march_troop WHERE march_id=m.id),
  r.combat_formula_version,r.published_at,t.id,t.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),t.carry_capacity,t.upkeep_crop_per_hour
@@ -36,8 +37,15 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
  JOIN cfg_ruleset r ON r.id=t.ruleset_id AND r.status=1
  JOIN command_request req ON req.id=m.command_request_id AND req.world_id=m.world_id AND req.world_player_id=m.world_player_id AND req.command_type=4 AND req.effective_at=m.departure_at
  JOIN city dest ON dest.id=m.target_city_id AND dest.world_id=m.world_id AND dest.tile_id=m.target_tile_id AND dest.world_player_id<>m.world_player_id
+ JOIN city origin ON origin.id=m.source_city_id AND origin.world_id=m.world_id
+ JOIN map_tile fs ON fs.id=origin.tile_id AND fs.world_id=m.world_id
+ JOIN map_tile ts ON ts.id=dest.tile_id AND ts.world_id=m.world_id
+ JOIN world_player fp ON fp.id=origin.world_player_id AND fp.world_id=m.world_id
+ JOIN world_player tp ON tp.id=dest.world_player_id AND tp.world_id=m.world_id
+ JOIN player source_player ON source_player.id=fp.player_id
+ JOIN player target_player ON target_player.id=tp.player_id
  WHERE m.id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=? AND m.march_type=1 AND m.status=? AND m.completed_at IS NULL AND m.return_result IS NULL FOR UPDATE OF m,mt`,
-		src.Rule, src.Faction, e.Subject, src.World, src.Member, source, status).Scan(&target, &m.Departure, &m.Arrival, &m.Returning, &raw, &m.Initial, &m.Quantity, &m.Loot.Wood, &m.Loot.Clay, &m.Loot.Iron, &m.Loot.Crop, &oldLoot, &detailCount,
+		src.Rule, src.Faction, e.Subject, src.World, src.Member, source, status).Scan(&from.X, &from.Y, &to.X, &to.Y, &from.Player, &to.Player, &from.Rule, &to.Rule, &target, &m.Departure, &m.Arrival, &m.Returning, &raw, &m.Initial, &m.Quantity, &m.Loot.Wood, &m.Loot.Clay, &m.Loot.Iron, &m.Loot.Crop, &oldLoot, &detailCount,
 		&expected.Formula, &expected.Published, &expected.Troop, &expected.Code, &expected.Attack, &expected.Defense, &expected.Speed, &expected.Carry, &expected.Upkeep)
 	if err != nil {
 		return m, err
@@ -51,14 +59,6 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 		expected != m.Terms || expected.Formula != mistBattleVersion || expected.Seconds <= 0 || expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || oldLoot != 0 || detailCount != 1 || m.Quantity <= 0 || m.Quantity > m.Initial {
 		return m, fmt.Errorf("invalid march terms or projection")
 	}
-	from, _, err := loadMarchCity(ctx, tx, src.World, source, 0, 0)
-	if err != nil {
-		return m, err
-	}
-	to, _, err := loadMarchCity(ctx, tx, src.World, target, 0, 0)
-	if err != nil {
-		return m, err
-	}
 	seconds, err := mistMarchSeconds(from.X, from.Y, to.X, to.Y, expected.Speed)
 	if err != nil || seconds != expected.Seconds || from.Player != src.Player || to.Player == src.Player || from.Rule != src.Rule || to.Rule != src.Rule {
 		return m, fmt.Errorf("invalid march route")
@@ -71,10 +71,14 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 }
 
 func verifiedMarchCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State) error {
-	return verifyBattleCity(ctx, tx, id, state, nil)
+	rebuilt, err := citystate.Derive(ctx, tx, id, state.Economy)
+	return checkMarchProjection(id, state, rebuilt, err)
 }
-func verifyBattleCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State, m *citystate.Memory) error {
-	rebuilt, err := citystate.DeriveBattle(ctx, tx, id, state.Economy, m)
+func verifyBattleCity(ctx context.Context, tx *sql.Tx, id int64, state citystate.State, due time.Time, m *citystate.Memory) error {
+	rebuilt, err := citystate.DeriveBattle(ctx, tx, id, state, due, m)
+	return checkMarchProjection(id, state, rebuilt, err)
+}
+func checkMarchProjection(id int64, state, rebuilt citystate.State, err error) error {
 	if err != nil {
 		return err
 	}
@@ -152,10 +156,10 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	if e.Type != 3 || e.SubjectType != 2 || e.Priority != 40 || now.Before(e.Due) || src.Player == dst.Player || !src.Published.Equal(dst.Published) {
 		return fmt.Errorf("invalid arrival")
 	}
-	if err := verifyBattleCity(ctx, tx, e.Peer, src, turn.memory(e.Peer)); err != nil {
+	if err := verifyBattleCity(ctx, tx, e.Peer, src, e.Due, turn.memory(e.Peer)); err != nil {
 		return err
 	}
-	if err := verifyBattleCity(ctx, tx, e.City, dst, turn.memory(e.City)); err != nil {
+	if err := verifyBattleCity(ctx, tx, e.City, dst, e.Due, turn.memory(e.City)); err != nil {
 		return err
 	}
 	m, err := loadActiveMarch(ctx, tx, src, e.Peer, e, 0)
