@@ -205,3 +205,40 @@ func TestActorDispatchCollision(t *testing.T) {
 		t.Fatal("pending work lost")
 	}
 }
+
+func TestActorDispatchDeadlineWithQueuedKey(t *testing.T) {
+	b := newInbox(4)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	done := make(chan struct{})
+	entered := make(chan struct{})
+	go func() {
+		defer close(done)
+		dispatch(ctx, config.Config{CityActors: true, Consumers: 4, Shards: 2, QueueDepth: 1, ShutdownTimeout: 20 * time.Millisecond}, b, nil, func(work context.Context, m pulsar.Message) {
+			close(entered)
+			<-work.Done()
+		})
+	}()
+	for range 3 {
+		b.input <- sampleMsg{key: "2:9"}
+	}
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("no dispatch")
+	}
+	select {
+	case <-b.nack:
+	case <-time.After(time.Second):
+		t.Fatal("queue not full")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("idle slots blocked on drain")
+	}
+	if len(b.ack) > 0 {
+		t.Fatal("uncommitted ACK")
+	}
+}

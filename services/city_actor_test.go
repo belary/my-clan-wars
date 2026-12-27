@@ -71,3 +71,25 @@ func TestMySQLCityActor(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestCityActorDrainAndLease(t *testing.T) {
+	s := GameService{CityActors: true}
+	ctx := t.Context()
+	active, err := s.enterCities(ctx, 1, 1, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer active.finish(false)
+	parent, stop := context.WithCancel(ctx)
+	drain, cleanup := DrainContext(parent, time.Second)
+	defer cleanup()
+	stop()
+	if _, err = s.enterCities(WorkContext(drain), 1, 1, 2); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	lost := errors.New("lost lease")
+	visit := &scanVisit{admit: func() error { return lost }}
+	if _, err = s.enterCities(context.WithValue(ctx, scanVisitKey{}, visit), 1, 2, 3); err != lost {
+		t.Fatal(err)
+	}
+}
