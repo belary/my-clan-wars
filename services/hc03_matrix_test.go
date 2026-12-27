@@ -168,6 +168,9 @@ func (a *arena) runWithFault(t *testing.T, mode, dir string, inject func()) {
 	// The controls were prepared before the marches. Publish all wakeups
 	// in a stable order, with unrelated work at the back of this burst.
 	if mode == "pulsar" {
+		if os.Getenv("HC_CITY_ACTORS") == "1" {
+			c.ExpectedAcks = a.count + 2
+		}
 		exec(t, db, "UPDATE world_event SET publish_after=TIMESTAMPADD(MICROSECOND,IF(event_type=3,0,1000),UTC_TIMESTAMP(3)-INTERVAL 1 SECOND) WHERE status=0")
 	}
 	var processes []*proc.Cmd
@@ -239,6 +242,21 @@ func (a *arena) runWithFault(t *testing.T, mode, dir string, inject func()) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	// Allow pending HTTP probes and message acknowledgements to drain.
+	// Actor catch-up may finish the business work ahead of a NACK replay.
+	// Keep the same ACK assertion, while measuring game and ACK timing separately.
+	if c.ExpectedAcks > 0 {
+		until := time.Now().Add(15 * time.Second)
+		for {
+			if _, err := os.Stat(filepath.Join(dir, "broker.acks")); err == nil {
+				break
+			}
+			if time.Now().After(until) {
+				t.Error("broker acknowledgements not drained")
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
 	if strings.HasPrefix(mode, "db") || strings.HasPrefix(mode, "guard") {
 		time.Sleep(time.Until(c.Start.Add(3200 * time.Millisecond)))
 	}

@@ -93,7 +93,13 @@ func TestHC03Node(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), timeout)
 	defer cancel()
 	go func() {
+		signaled := false
 		for ctx.Err() == nil {
+			if !signaled && c.Role == "broker" && c.ExpectedAcks > 0 && r.CountValue("ack") >= c.ExpectedAcks {
+				if err := os.WriteFile(filepath.Join(c.Dir, "broker.acks"), nil, 0600); err == nil {
+					signaled = true
+				}
+			}
 			if _, err := os.Stat(filepath.Join(c.Dir, "stop")); err == nil {
 				cancel()
 				return

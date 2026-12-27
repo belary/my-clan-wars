@@ -35,6 +35,7 @@ type HCConfig struct {
 	Binding                     citycache.Binding
 	Redis                       string
 	Reads                       int
+	ExpectedAcks                int
 }
 
 type HCPoint struct {
@@ -57,6 +58,17 @@ func (r *HCRecord) Point(k string, n int64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.Points = append(r.Points, HCPoint{at, k, n})
+}
+func (r *HCRecord) CountValue(k string) int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	n := 0
+	for _, p := range r.Points {
+		if p.Name == k {
+			n++
+		}
+	}
+	return n
 }
 func (r *HCRecord) Count(k string)                     { r.Point(k, 1) }
 func (r *HCRecord) Duration(k string, d time.Duration) { r.Point(k, int64(d)) }
