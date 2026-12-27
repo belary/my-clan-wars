@@ -37,6 +37,12 @@ func (s *GameService) enterCities(ctx context.Context, world, city, peer int64) 
 	if !s.CityActors || city == 0 {
 		return nil, nil
 	}
+	// A queued scan is not an in-flight transaction. Do not use drain
+	// grace to start a turn that was still waiting for another city.
+	var stop <-chan struct{}
+	if parent, ok := ctx.Value(intakeKey{}).(context.Context); ok {
+		stop = parent.Done()
+	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -85,13 +91,23 @@ func (s *GameService) enterCities(ctx context.Context, world, city, peer int64) 
 	a.mu.Unlock()
 	select {
 	case <-turn.ready:
-		if ctx.Err() == nil {
+		if ctx.Err() == nil && !IntakeStopped(ctx) {
+			if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && visit.admit != nil {
+				if err := visit.admit(); err != nil {
+					turn.finish(false)
+					return nil, err
+				}
+			}
 			return turn, nil
 		}
+	case <-stop:
 	case <-ctx.Done():
 	}
 	turn.finish(false)
-	return nil, ctx.Err()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
+	return nil, context.Canceled
 }
 
 // Caller holds owner.mu. The active turn stays at the front until every

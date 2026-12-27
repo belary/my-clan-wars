@@ -31,7 +31,17 @@ func dispatchCities(intake, work context.Context, group *sync.WaitGroup, cfg con
 	}()
 	for range cfg.Consumers {
 		group.Go(func() {
-			for key := range ready {
+			for {
+				var key string
+				select {
+				case <-work.Done():
+					return
+				case k, ok := <-ready:
+					if !ok {
+						return
+					}
+					key = k
+				}
 				if work.Err() != nil {
 					return
 				}

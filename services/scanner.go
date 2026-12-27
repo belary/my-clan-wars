@@ -123,7 +123,7 @@ func (s *Scanner) scanPage(ctx context.Context, c *scanCursor, scope string, slo
 					return
 				}
 				id := ids[index]
-				visit := new(scanVisit)
+				visit := &scanVisit{admit: admit}
 				visitCtx := context.WithValue(ctx, scanVisitKey{}, visit)
 				for range min(s.events, s.game.MaxCatchup) {
 					if IntakeStopped(ctx) {

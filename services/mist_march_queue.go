@@ -11,8 +11,9 @@ import (
 
 type scanVisitKey struct{}
 type scanVisit struct {
-	next event
-	wake time.Time
+	admit func() error
+	next  event
+	wake  time.Time
 }
 
 type pairedHead struct{ event }
