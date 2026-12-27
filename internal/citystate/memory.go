@@ -14,6 +14,7 @@ import (
 type Memory struct {
 	identity   materialKey
 	slots      [41]*siteEffect
+	siteBytes  int
 	production *siteProduction
 	projection *projectionMemory
 }
@@ -63,8 +64,12 @@ func (m *Memory) decode(p models.Site, raw []byte) (Effect, error) {
 		return e, err
 	}
 	if m != nil && p.Slot > 0 && p.Slot < len(m.slots) {
+		if old := m.slots[p.Slot]; old != nil {
+			m.siteBytes -= len(old.raw)
+		}
 		m.slots[p.Slot] = nil
-		if len(raw) <= 4096 {
+		// Limit the retained raw material per city even with custom rules.
+		if len(raw) <= 4096 && m.siteBytes+len(raw) <= 16*1024 {
 			// SQL JSON paths for defenses are case sensitive. Preserve that
 			// behavior even though encoding/json matches struct tags loosely.
 			if p.Code == "wall" || p.Code == "hide" {
@@ -92,6 +97,7 @@ func (m *Memory) decode(p models.Site, raw []byte) (Effect, error) {
 				}
 			}
 			m.slots[p.Slot] = &siteEffect{b, bytes.Clone(raw), e}
+			m.siteBytes += len(raw)
 		}
 	}
 	return e, nil
