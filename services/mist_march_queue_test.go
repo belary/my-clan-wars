@@ -174,3 +174,53 @@ func TestMySQLMarchFutureHeadPayment(t *testing.T) {
 		t.Fatal(cityState, err)
 	}
 }
+
+// Compare both status branches against an independent full ordering in
+// the same snapshot. A global blocker must not replace a city boundary.
+func TestMySQLMarchDeepHead(t *testing.T) {
+	f := mistFixture(t)
+	ctx, db := t.Context(), f.s.DB
+	c, w := f.joined.CityID, f.world
+	p := addMarchCity(t, f, "deep-peer").City
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	insert := func(q string, args ...any) {
+		t.Helper()
+		if _, e := tx.Exec(q, args...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	verify := func(city int64) {
+		t.Helper()
+		h, gotErr := head(ctx, tx, w, city, MistRuleset)
+		var want event
+		err := tx.QueryRow(`SELECT city_id,peer_city_id,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after FROM world_event WHERE world_id=? AND status IN (0,2) AND (city_id IN (0,?) OR peer_city_id=? AND peer_city_id>0) ORDER BY due_at,priority,id LIMIT 1`, w, city, city).Scan(&want.City, &want.Peer, &want.ID, &want.Subject, &want.Type, &want.SubjectType, &want.Priority, &want.Status, &want.Retries, &want.Due, &want.Retry)
+		want.Global = err == nil && want.City == 0 && city != 0
+		if err != gotErr || h != want {
+			t.Fatal("head mismatch", h, want, gotErr, err)
+		}
+		var s citystate.State
+		s.World = w
+		if err = s.RefreshBoundary(ctx, tx, city); err != nil {
+			t.Fatal(err)
+		}
+		var due sql.NullTime
+		if err = tx.QueryRow("SELECT MIN(due_at) FROM world_event WHERE world_id=? AND status IN (0,2) AND (city_id=? OR peer_city_id=? AND peer_city_id>0)", w, city, city).Scan(&due); err != nil || due != s.Due {
+			t.Fatal("boundary mismatch", err)
+		}
+	}
+	verify(c)
+	insert(`INSERT INTO world_event(world_id,city_id,peer_city_id,event_type,subject_type,subject_id,due_at,priority)
+ SELECT ?,?,?,3,2,900000+id,'2027-01-01',40 FROM map_tile WHERE world_id=? ORDER BY id LIMIT 3000`, w, c, p, w)
+	verify(c)
+	verify(p)
+	insert("UPDATE world_event SET status=2,retry_after='2028-01-01' WHERE world_id=? ORDER BY id LIMIT 1", w)
+	verify(c)
+	verify(p)
+	insert("INSERT INTO world_event(world_id,city_id,event_type,subject_type,subject_id,due_at,priority) VALUES(?,0,1,1,888888,'2026-12-30',10)", w)
+	verify(c)
+	verify(0)
+}
