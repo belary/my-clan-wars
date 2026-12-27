@@ -77,6 +77,8 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 		group.Go(func() {
 			for index := i; index < len(ids) && !IntakeStopped(ctx); index += slots {
 				id := ids[index]
+				visit := new(scanVisit)
+				visitCtx := context.WithValue(ctx, scanVisitKey{}, visit)
 				for range min(s.events, s.game.MaxCatchup) {
 					if IntakeStopped(ctx) {
 						return
@@ -87,7 +89,7 @@ func (s *Scanner) scan(ctx context.Context, c *scanCursor, scope string, slots i
 							return
 						}
 					}
-					done, e := s.game.processHead(ctx, id.World, id.City, 0, "scan")
+					done, e := s.game.processHead(visitCtx, id.World, id.City, 0, "scan")
 					if admit != nil && errors.Is(e, ErrBlocked) {
 						s.game.count("scan_blocked")
 						break

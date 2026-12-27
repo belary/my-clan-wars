@@ -142,12 +142,14 @@ type event struct {
 func head(ctx context.Context, tx *sql.Tx, worldID, city int64, rule string) (event, error) {
 	var e event
 	const columns = "city_id,peer_city_id,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after"
-	const from = "SELECT " + columns + " FROM world_event WHERE world_id=? AND status IN (0,2)"
+	const firstKey = "SELECT id,due_at,priority FROM world_event WHERE world_id=? AND city_id=?"
 	const first = " ORDER BY due_at,priority,id LIMIT 1"
 	query, args := "SELECT 0,0,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after FROM world_event WHERE world_id=? AND status IN (0,2)"+first, []any{worldID}
 	if rule == MistRuleset {
-		query = "SELECT " + columns + " FROM ((" + from + " AND city_id IN (0,?)" + first + ") UNION ALL (" + from + " AND peer_city_id=? AND peer_city_id>0" + first + ")) AS candidate" + first
-		args = []any{worldID, city, worldID, city}
+		// Keep status an equality so each branch can stop on its first index entry.
+		const global = "(" + firstKey + " AND status=0" + first + ") UNION ALL (" + firstKey + " AND status=2" + first + ")"
+		query = "SELECT " + columns + " FROM world_event WHERE id=(SELECT id FROM (" + global + " UNION ALL " + citystate.CityCandidates + ") AS candidates" + first + ") AND world_id=?"
+		args = []any{worldID, 0, worldID, 0, worldID, city, worldID, city, worldID, city, worldID, city, worldID}
 	}
 	err := tx.QueryRowContext(ctx, query, args...).Scan(&e.City, &e.Peer, &e.ID, &e.Subject, &e.Type, &e.SubjectType, &e.Priority, &e.Status, &e.Retries, &e.Due, &e.Retry)
 	e.Global = err == nil && rule == MistRuleset && e.City == 0 && city != 0

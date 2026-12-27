@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
+	"slices"
 
 	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/models"
@@ -233,6 +235,74 @@ func backfillCity(ctx context.Context, tx *sql.Tx, id int64) error {
 	s.Revision = got.Revision
 	if !reflect.DeepEqual(got.State, s) {
 		return errors.New("backfill differs from authoritative details")
+	}
+	return nil
+}
+
+// RefreshBoundary must run after all authoritative event changes.
+func (s *State) RefreshBoundary(ctx context.Context, tx *sql.Tx, city int64) error {
+	return s.readDue(ctx, tx, city, true)
+}
+
+// SaveBattle persists a loss-only transition after both projections have
+// matched their authoritative rows in this transaction. Construction, active
+// training and buildings are unchanged. Refresh the boundary after inserting
+// the return event and retiring the arrival, not before.
+func (s State) SaveBattle(ctx context.Context, tx *sql.Tx, city int64, before State) error {
+	oldCost, err := before.Upkeep()
+	if err != nil {
+		return err
+	}
+	newCost, err := s.Upkeep()
+	if err != nil || newCost > oldCost {
+		return errors.New("invalid battle upkeep")
+	}
+	freed := oldCost - newCost
+	if before.Economy.Rate.Crop > math.MaxInt64-freed {
+		return errors.New("battle crop rate overflow")
+	}
+	s.Economy.Rate.Crop = before.Economy.Rate.Crop + freed
+	if err = s.Validate(); err != nil {
+		return err
+	}
+	r := s.Economy
+	query := `UPDATE city_mist_stock SET wood=?,clay=?,iron=?,crop=?,wood_carry=?,clay_carry=?,iron_carry=?,crop_carry=?,
+ settled_at=?,crop_rate=?,next_event_at=?,read_rev=read_rev+1`
+	args := []any{r.Balance.Wood, r.Balance.Clay, r.Balance.Iron, r.Balance.Crop, r.Carry[0], r.Carry[1], r.Carry[2], r.Carry[3], r.SettledAt, r.Rate.Crop, s.Due}
+	if before.March != s.March {
+		var active any
+		if s.March != nil {
+			raw, e := json.Marshal(s.March)
+			if e != nil {
+				return e
+			}
+			active = string(raw)
+		}
+		query += ",active_march=?"
+		args = append(args, active)
+	}
+	if !slices.Equal(s.Garrison, before.Garrison) {
+		troops := s.Garrison
+		if troops == nil {
+			troops = []models.GarrisonTroop{}
+		}
+		raw, e := json.Marshal(troops)
+		if e != nil {
+			return e
+		}
+		query += ",garrison=?"
+		args = append(args, string(raw))
+	}
+	res, err := tx.ExecContext(sqlstats.Stage(ctx, "city_save"), query+" WHERE city_id=? AND world_id=? AND read_rev=? AND settled_at<=?", append(args, city, before.World, before.Revision, r.SettledAt)...)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 1 {
+		return errors.New("battle state version or watermark mismatch")
 	}
 	return nil
 }

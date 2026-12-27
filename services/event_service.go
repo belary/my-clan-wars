@@ -24,6 +24,21 @@ func (s *GameService) ProcessOne(ctx context.Context, worldID int64) (bool, erro
 // A delivery may wake a queue. Only the due database head can commit.
 // target=0 is used by the scanner and synchronous catch-up.
 func (s *GameService) processHead(ctx context.Context, worldID, scope, target int64, source string) (bool, error) {
+	// Consume a hint once. It selects the lock pair only. The normal arrival
+	// transaction still checks the event, both ordered heads and business time.
+	if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && source == "scan" && target == 0 {
+		h := visit.next
+		visit.next = event{}
+		if h.Type == 3 && h.City == scope && h.Peer > 0 {
+			if s.Ready != nil {
+				if err := s.Ready(ctx); err != nil {
+					return false, err
+				}
+			}
+			s.count("march_scan_hint")
+			return s.processMarchPrerequisite(ctx, worldID, h, 0, source, 0)
+		}
+	}
 	var probe time.Time
 	if s.Observer != nil {
 		probe = time.Now()

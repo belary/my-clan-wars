@@ -141,7 +141,7 @@ type battleDefenderSnapshot struct {
 	Stock      models.Goods         `json:"stock"`
 }
 
-func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time, timer *marchTimer) error {
+func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w world, e event, src, dst citystate.State, now time.Time, timer *marchTimer, hint *event) error {
 	if e.Type != 3 || e.SubjectType != 2 || e.Priority != 40 || now.Before(e.Due) || src.Player == dst.Player || !src.Published.Equal(dst.Published) {
 		return fmt.Errorf("invalid arrival")
 	}
@@ -212,13 +212,14 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 		return err
 	}
 	var status int
-	var ret, done any
+	var ret sql.NullTime
+	var done any
 	if survivors == 0 {
 		status = 2
 		done = e.Due
 	} else {
 		status = 1
-		ret = e.Due.Add(time.Duration(m.Terms.Seconds) * time.Second)
+		ret = sql.NullTime{Time: e.Due.Add(time.Duration(m.Terms.Seconds) * time.Second), Valid: true}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE army_march SET status=?,return_at=?,completed_at=?,loot_wood=?,loot_clay=?,loot_iron=?,loot_crop=? WHERE id=?`, status, ret, done, loot.Wood, loot.Clay, loot.Iron, loot.Crop, e.Subject); err != nil {
 		return err
@@ -243,20 +244,40 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 		return err
 	}
 	timer.step("derive")
-	// Derive after all authoritative changes, including the new return boundary.
-	for _, v := range []struct {
-		id    int64
-		old   citystate.State
-		stock models.MistEconomy
-	}{{e.Peer, src, a}, {e.City, dst, d}} {
-		state, err := citystate.Derive(ctx, tx, v.id, v.stock)
-		if err != nil {
-			return err
-		}
-		state.Revision = v.old.Revision
-		if err = state.Save(ctx, tx, v.id, false); err != nil {
-			return err
+	// Both states were verified under both city locks. No building, training
+	// or construction row changed. Do not mutate the snapshots' shared slices.
+	sourceAfter, defenderAfter := src, dst
+	sourceAfter.Economy, defenderAfter.Economy = a, d
+	sourceAfter.March = nil
+	if survivors > 0 {
+		returning := *src.March
+		returning.Status, returning.Quantity, returning.Due = 1, survivors, ret.Time
+		sourceAfter.March = &returning
+	}
+	if result.DefenderLoss > 0 {
+		troop.Quantity -= result.DefenderLoss
+		defenderAfter.Garrison = nil
+		if troop.Quantity > 0 {
+			defenderAfter.Garrison = []models.GarrisonTroop{troop}
 		}
 	}
-	return nil
+	if err = sourceAfter.RefreshBoundary(ctx, tx, e.Peer); err != nil {
+		return err
+	}
+	if err = sourceAfter.SaveBattle(ctx, tx, e.Peer, src); err != nil {
+		return err
+	}
+	if _, ok := ctx.Value(scanVisitKey{}).(*scanVisit); ok {
+		// Reuse the boundary read. Global events are checked by head(), never
+		// included in the city's derived next_event_at.
+		const q = "SELECT city_id,peer_city_id,id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after FROM world_event WHERE world_id=? AND id=(SELECT id FROM (" + citystate.CityCandidates + ") AS candidate ORDER BY due_at,priority,id LIMIT 1)"
+		err = tx.QueryRowContext(ctx, q, src.World, src.World, e.City, src.World, e.City, src.World, e.City, src.World, e.City).Scan(&hint.City, &hint.Peer, &hint.ID, &hint.Subject, &hint.Type, &hint.SubjectType, &hint.Priority, &hint.Status, &hint.Retries, &hint.Due, &hint.Retry)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		defenderAfter.Due = sql.NullTime{Time: hint.Due, Valid: err == nil}
+	} else if err = defenderAfter.RefreshBoundary(ctx, tx, e.City); err != nil {
+		return err
+	}
+	return defenderAfter.SaveBattle(ctx, tx, e.City, dst)
 }

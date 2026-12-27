@@ -190,14 +190,18 @@ func (s *State) SetSites(sites []models.Site) error {
 
 const directNextEvent = `SELECT due_at FROM world_event WHERE world_id=? AND city_id=? AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1`
 
-const NextEvent = `SELECT due_at FROM ((` + directNextEvent + `) UNION ALL
- (SELECT due_at FROM world_event WHERE world_id=? AND peer_city_id=? AND peer_city_id>0 AND status IN (0,2) ORDER BY due_at,priority,id LIMIT 1)) AS candidate
- ORDER BY due_at LIMIT 1`
+// CityCandidates excludes global events. The peer sentinel 0 is not a city.
+const CityCandidates = `
+ (SELECT id,due_at,priority FROM world_event WHERE world_id=? AND city_id=? AND status=0 ORDER BY due_at,priority,id LIMIT 1) UNION ALL
+ (SELECT id,due_at,priority FROM world_event WHERE world_id=? AND city_id=? AND status=2 ORDER BY due_at,priority,id LIMIT 1) UNION ALL
+ (SELECT id,due_at,priority FROM world_event WHERE world_id=? AND peer_city_id=? AND peer_city_id>0 AND status=0 ORDER BY due_at,priority,id LIMIT 1) UNION ALL
+ (SELECT id,due_at,priority FROM world_event WHERE world_id=? AND peer_city_id=? AND peer_city_id>0 AND status=2 ORDER BY due_at,priority,id LIMIT 1)`
+const NextEvent = "SELECT due_at FROM (" + CityCandidates + ") AS candidate ORDER BY due_at LIMIT 1"
 
 func (s *State) readDue(ctx context.Context, tx *sql.Tx, city int64, paired bool) error {
 	q, args := directNextEvent, []any{s.World, city}
 	if paired {
-		q, args = NextEvent, []any{s.World, city, s.World, city}
+		q, args = NextEvent, []any{s.World, city, s.World, city, s.World, city, s.World, city}
 	}
 	err := tx.QueryRowContext(sqlstats.Stage(ctx, "city_head"), q, args...).Scan(&s.Due)
 	if errors.Is(err, sql.ErrNoRows) {

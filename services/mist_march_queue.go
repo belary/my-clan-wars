@@ -9,6 +9,9 @@ import (
 	"my-clan-wars/internal/citystate"
 )
 
+type scanVisitKey struct{}
+type scanVisit struct{ next event }
+
 type pairedHead struct{ event }
 
 func (*pairedHead) Error() string { return "arrival requires both city locks" }
@@ -158,7 +161,8 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			timer.sample.Retrying = current.Retries > 0
 		}
 		timer.step("verify")
-		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer); err != nil {
+		var hint event
+		if err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer, &hint); err != nil {
 			if timer != nil {
 				timer.stop(marchError(err))
 			}
@@ -179,6 +183,9 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		s.count("event_precommit")
 		if err = s.commitCitiesTimed(ctx, tx, now, w, worldID, timer, e.City, e.Peer); err != nil {
 			return event{}, err
+		}
+		if visit, _ := ctx.Value(scanVisitKey{}).(*scanVisit); visit != nil && hint.City == e.City && hint.Type == 3 && hint.Status == 0 && !hint.Due.After(now) && (!hint.Retry.Valid || !hint.Retry.Time.After(now)) {
+			visit.next = hint
 		}
 		s.count("event_committed")
 		return event{}, nil
