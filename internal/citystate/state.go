@@ -231,7 +231,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 	if err != nil {
 		return s, err
 	}
-	return s.deriveDetails(ctx, tx, city, training, nil)
+	return s.deriveDetails(ctx, tx, city, training, nil, false)
 }
 
 // DeriveBattle requires the identity joins of the ordered city locks and
@@ -239,16 +239,29 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 // Reconstruct all mutable details independently of the stock projection.
 func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
 	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Due: sql.NullTime{Time: arrival, Valid: true}}
-	return s.deriveDetails(ctx, tx, city, true, m)
+	empty := m != nil && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
+	if empty {
+		// A single indexed authority read proves the absence of all dynamic
+		// relations. No inference from the cached revision or event second.
+		var present bool
+		err := tx.QueryRowContext(sqlstats.Stage(ctx, "battle_empty_details"), `SELECT EXISTS(SELECT 1 FROM city_troop WHERE city_id=?) OR EXISTS(SELECT 1 FROM game_order WHERE city_id=? AND world_id=? AND queue_type=1 AND status=0) OR EXISTS(SELECT 1 FROM game_order WHERE city_id=? AND queue_type=2 AND status=0) OR EXISTS(SELECT 1 FROM army_march WHERE world_id=? AND active_source_city_id=?)`, city, city, s.World, city, s.World, city).Scan(&present)
+		if err != nil {
+			return s, err
+		}
+		if present {
+			return s, errors.New("empty city projection differs from authority")
+		}
+	}
+	return s.deriveDetails(ctx, tx, city, true, m, empty)
 }
 
-func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, training bool, m *Memory) (State, error) {
+func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, training bool, m *Memory, empty bool) (State, error) {
 	m.bind(s)
 	sites, err := readSites(ctx, tx, city, s.Rule, m)
 	if err != nil {
 		return s, err
 	}
-	if training {
+	if training && !empty {
 		if err = s.deriveTraining(ctx, tx, city); err != nil {
 			return s, err
 		}
@@ -259,8 +272,10 @@ func (s State) deriveDetails(ctx context.Context, tx *sql.Tx, city int64, traini
 	if err = s.setSites(sites, m); err != nil {
 		return s, err
 	}
-	if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
-		return s, err
+	if !empty {
+		if s.Active, err = ActiveOrder(ctx, tx, s.World, city); err != nil {
+			return s, err
+		}
 	}
 	if !s.Due.Valid {
 		if err = s.readDue(ctx, tx, city, training); err != nil {
