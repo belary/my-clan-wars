@@ -1,6 +1,6 @@
 # 世界通知与游戏百科接手 · 2026-12-27
 
-**进度 7/8，W08 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07) · [W08 验收](../VALIDATION.md#w08)。
+**进度 8/8，W09 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07) · [W08 验收](../VALIDATION.md#w08) · [W09 验收](../VALIDATION.md#w09)。
 
 <a id="w07-play"></a>
 
@@ -56,7 +56,32 @@ $env:SLG_TEST_BROWSER = '1'
 go test -count=1 -timeout 4m -v ./controllers -run '^TestMySQLWorldFeaturesPlay$'
 ```
 
-原版比较用 `git archive c5fd184` 的副本与集成分支交替运行 `TestCityReadCost`。W09 从本分支开始分项关闭、全关、恢复与原构建回退演练。以下保留 v13 独立模块验收的历史现场。
+原版比较用 `git archive c5fd184` 的副本与集成分支交替运行 `TestCityReadCost`。
+
+<a id="w09-rollback"></a>
+
+## W09 开关操作与回退
+
+W09 已验证单项关闭、全关、重新开启与退回原 v16 构建，见[验收记录](../VALIDATION.md#w09)。两项开关继续默认关闭。使用同一份独立 v16 数据库和已有玩家。
+
+1. 要关闭一项，在当前本地 YAML 将对应开关设为 `false`。全关时两项都设为 `false`。正常停服务，从同一集成构建启动 HTTP 进程，再刷新试玩页面。关闭项的入口、静态模块和接口都停止使用。
+2. 要回退构建，停止当前 HTTP 与 Worker 进程，使用原 v16 构建 `c5fd184` 及同版本试玩静态文件启动。原版 YAML 使用原有参数，不包含 `world_notices_enabled` 与 `encyclopedia_enabled`。MySQL 保持 v16，保留待处理事件、旧订单与玩家存档，原版 Worker 继续履约。
+3. 要恢复功能，停原版进程，启动集成构建并按需重新打开开关。通知开启需要原有独立密钥。切换构建后在浏览器硬刷新静态页面和脚本，原有会话存储和本地存储可保留。重新开启通知后首次静默加载历史。百科补充资料在打开词条时加载。
+
+复跑时从 Git 对象导出 `c5fd184` 到 `.local/` 下的独立源码目录，把同版试玩素材放入该目录的 `.local/field-draft/`，在其中运行 `go build "-ldflags=-X main.version=c5fd184" -o <原版可执行文件绝对路径> .`。然后返回集成仓库根目录，沿用 W07 浏览器环境，并配置以下测试变量。测试会新建并清理独立 `slg_test_*` 库。
+
+```powershell
+$env:SLG_TEST_DSN = 'root@tcp(127.0.0.1:33409)/'
+$env:SLG_TEST_BROWSER = '1'
+$env:SLG_W09 = '1'
+$env:SLG_W09_ORIGINAL_ROOT = (Resolve-Path .local/w09-original).Path
+$env:SLG_W09_ORIGINAL_BIN = (Resolve-Path .local/w09-original.exe).Path
+$env:SLG_W09_EVIDENCE = (New-Item -ItemType Directory -Force .local/w09-evidence).FullName
+go test -count=1 -timeout 4m -v ./internal/baseline -run '^TestWorldFeaturesRollback$'
+```
+
+`SLG_TEST_DSN` 示例端口指向预先启动的独立实例，连接串不带库名。旧构建与新构建只在这个测试库切换。以下保留 v13 独立模块验收的历史现场。
+
 
 
 **进度 5/8，W01、W03～W06 已验收。** [唯一清单](../plans/2026-12-27-world-features-implementation.md#checks)按项验收，每通过一项立即勾选并同步总数。W02 取消。W07 等待集成，W08、W09 未开始。此交接不计作 W09。

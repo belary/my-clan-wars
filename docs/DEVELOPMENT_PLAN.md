@@ -2,7 +2,7 @@
 
 ## 2026-12-28 当前开发顺序
 
-[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心通过，12/12；关闭本轮性能专项，不再扩大压测矩阵。世界通知与百科已在 v16、M16 基线上完成 W08 隔离验收；真实两机、网络分区、长稳列入上线前。接手按[办公室记录](handoffs/2026-12-28-office.md)核对交接分支。
+[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心通过，12/12；关闭本轮性能专项，不再扩大压测矩阵。世界通知与百科已在 v16、M16 基线上完成 W09 回退验收；真实两机、网络分区、长稳列入上线前。接手按[办公室记录](handoffs/2026-12-28-office.md)核对交接分支。
 
 **行军 M01～M16 已完成并合入本地 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
@@ -17,7 +17,7 @@
 | [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
-| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 完成 W01、W03～W08（7/8）。两项功能通过独立 v16 真库、Chrome 和读取开销对照，两个开关默认关闭。[W08 验收](VALIDATION.md#w08)与[试玩步骤](handoffs/2026-12-27-world-features.md#w07-play)。W02 取消，W09 待办 |
+| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 完成 W01、W03～W09（8/8）。独立 v16 真库与 Chrome 验证两项隔离、读取开销、逐项关闭、重开及原版回退，两个开关默认关闭。[W09 验收](VALIDATION.md#w09)与[试玩步骤](handoffs/2026-12-27-world-features.md#w07-play)。W02 已取消 |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 

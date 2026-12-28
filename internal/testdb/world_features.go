@@ -9,10 +9,11 @@ import (
 
 // Capture complete rows, including carry, watermarks and order deadlines.
 // Call only on the small, isolated, quiescent database owned by this test.
-func WorldFeatureState(t *testing.T, db *sql.DB) string {
+func WorldFeatureState(t *testing.T, db *sql.DB, extraTables ...string) string {
 	t.Helper()
 	var out bytes.Buffer
-	for _, table := range []string{"game_world", "world_player", "city", "city_mist_stock", "game_order", "army_march", "world_event", "command_request"} {
+	tables := []string{"game_world", "world_player", "city", "city_mist_stock", "game_order", "army_march", "world_event", "command_request"}
+	for _, table := range append(tables, extraTables...) {
 		rows, err := db.Query("SELECT * FROM " + table + " ORDER BY 1")
 		if err != nil {
 			t.Fatal(err)

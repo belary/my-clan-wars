@@ -30,7 +30,11 @@ func mountPlay(r *gin.Engine, notices, encyclopedia bool) {
 			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(flags.Replace(string(html))))
 		})
 	} else {
-		r.StaticFile("/play/", page)
+		r.Match([]string{http.MethodGet, http.MethodHead}, "/play/", func(c *gin.Context) {
+			// The disabled page also carries feature flags. Don't reuse it after a restart.
+			c.Header("Cache-Control", "no-store")
+			c.File(page)
+		})
 	}
 	if notices {
 		mountPlayModule(r, "notices.mjs")
