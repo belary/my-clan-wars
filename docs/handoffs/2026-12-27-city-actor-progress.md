@@ -2,7 +2,7 @@
 
 2026-12-27 · [设计](../plans/2026-12-27-march-settlement.md) · [逐项清单](../plans/2026-12-27-march-settlement-implementation.md#checks) · [启动开关](../STARTUP_AND_UPGRADE.md#actor-switches)
 
-> 2026-12-28 · [最新办公室交接](2026-12-28-office.md)列出了远端分支和提交号。以下保留家中各阶段现场。当前为 v16，S1～S11 核心完成 11/12，办公室最终围栏长窗 3000/3000 已通过，继续 [S12](../plans/2026-12-27-march-settlement-implementation.md#s12)。
+> 2026-12-28 · [最新办公室交接](2026-12-28-office.md)列出了远端分支和提交号。以下保留家中各阶段现场。当前为 v16，S1～S12 核心完成 12/12，办公室最终围栏长窗 3000/3000、分攻、消息和撤回均通过，见 [S12](../plans/2026-12-27-march-settlement-implementation.md#s12)。
 
 ## 12 月 27 日分支与保护范围
 

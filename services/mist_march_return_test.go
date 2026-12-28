@@ -13,7 +13,7 @@ func TestMySQLMarchReturn(t *testing.T) {
 	for _, tc := range []struct {
 		name                string
 		late, full, offline bool
-	}{{"on-time", false, false, false}, {"late", true, false, false}, {"full", false, true, false}, {"both-overdue", true, false, true}} {
+	}{{"on-time", false, false, false}, {"late", true, false, false}, {"full", false, true, false}, {"both-overdue", true, false, true}, {"actor-rollback", false, false, false}} {
 		t.Run(tc.name, func(t *testing.T) {
 			f, from, to, cmd, r, wake := marchBattleFixture(t)
 			db, ctx := f.s.DB, t.Context()
@@ -22,6 +22,11 @@ func TestMySQLMarchReturn(t *testing.T) {
 				exec(t, db, "UPDATE city_mist_stock SET wood=warehouse_capacity,clay=warehouse_capacity,iron=warehouse_capacity,crop=granary_capacity,wood_carry=0,clay_carry=0,iron_carry=0,crop_carry=0 WHERE city_id=?", from.City)
 			}
 			service := &GameService{DB: db, Now: f.s.Now, MaxCatchup: 64}
+			if tc.name == "actor-rollback" {
+				f.s.CityActors, f.s.FenceChecks, f.s.ActorOwner = true, true, "return-before-rollback"
+				// Production v16 keeps checking the fence even with Actor disabled.
+				service.FenceChecks = true
+			}
 			var oldReport []byte
 			if !tc.offline {
 				f.clock.Store(r.Preview.Arrival.Unix())
@@ -30,6 +35,22 @@ func TestMySQLMarchReturn(t *testing.T) {
 				}
 				if err := db.QueryRow("SELECT JSON_ARRAY(attacker_snapshot,defender_snapshot,casualties,loot,combat_log) FROM battle_report WHERE march_id=?", r.MarchID).Scan(&oldReport); err != nil {
 					t.Fatal(err)
+				}
+				if tc.name == "actor-rollback" {
+					// The fenced arrival has committed; stop intake and do not call
+					// the old Actor again. Wait for DB time, never force-expire tickets.
+					exec(t, db, "UPDATE game_world SET march_enabled=0 WHERE id=?", f.world)
+					if scalar(t, db, "SELECT COUNT(*) FROM city_actor_fence WHERE world_id=? AND owner=? AND epoch>0", f.world, f.s.ActorOwner) != 2 {
+						t.Fatal("arrival did not acquire both fences")
+					}
+					start := time.Now()
+					for scalar(t, db, "SELECT COUNT(*) FROM city_actor_fence WHERE world_id=? AND lease_until>UTC_TIMESTAMP(6)", f.world) != 0 {
+						if time.Since(start) > 2*time.Second {
+							t.Fatal("old tickets did not expire after drain")
+						}
+						time.Sleep(25 * time.Millisecond)
+					}
+					t.Logf("fenced arrival committed; intake closed, old tickets expired after %s; DB-only return", time.Since(start))
 				}
 				returnWake := Wake{World: f.world, City: from.City, Event: scalar(t, db, "SELECT id FROM world_event WHERE event_type=4 AND subject_id=?", r.MarchID)}
 				f.clock.Store(r.Preview.ExpectedReturn.Unix() - 1)
@@ -108,6 +129,12 @@ func TestMySQLMarchReturn(t *testing.T) {
 			}
 			if old, err := service.March(ctx, from, cmd); err != nil || old != r {
 				t.Fatal(old, err)
+			}
+			if tc.name == "actor-rollback" {
+				if scalar(t, db, "SELECT COUNT(*) FROM battle_report WHERE march_id=?", r.MarchID) != 1 ||
+					scalar(t, db, "SELECT COUNT(*) FROM world_event WHERE subject_id=? AND event_type IN (3,4) AND status=1", r.MarchID) != 2 {
+					t.Fatal("rollback lost or duplicated battle/return")
+				}
 			}
 		})
 	}

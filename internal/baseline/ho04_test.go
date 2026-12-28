@@ -94,6 +94,19 @@ func TestHO04Rollback(t *testing.T) {
 	checkClaim(0)
 	_, err = db.Exec("UPDATE game_world SET march_enabled=0 WHERE id=?", d.world)
 	must(t, err)
+	if os.Getenv("HC_ACTOR_FENCING") == "1" {
+		api.kill()
+		eventually(t, 2*time.Second, func() bool {
+			var live int
+			must(t, db.QueryRow("SELECT COUNT(*) FROM city_actor_fence WHERE world_id=? AND lease_until>UTC_TIMESTAMP(6)", d.world).Scan(&live))
+			return live == 0
+		})
+		for _, key := range []string{"HC_ACTOR_FENCING", "HC_CITY_ACTORS", "HC_SCAN_BURST", "HC_SCAN_DYNAMIC"} {
+			t.Setenv(key, "0")
+		}
+		api = trainingNode(t, d, bin, "api")
+		t.Log("old processes stopped, no live DB tickets; all four Actor/scan switches disabled")
+	}
 	cfg.Redis = config.RedisConfig{}
 	for i := range owners {
 		owners[i] = startMarchNode(t, d, bin, "worker", cfg)

@@ -155,6 +155,9 @@ func TestHC03Node(t *testing.T) {
 		r.Point("queue_depth", int64(conf.QueueDepth))
 		if c.ScanMode != "" {
 			conf.CityActors = g.CityActors
+			conf.ActorFencing = g.ActorOwner != ""
+			conf.ScanBurst = os.Getenv("HC_SCAN_BURST") == "1"
+			conf.ScanDynamic = os.Getenv("HC_SCAN_DYNAMIC") == "1"
 			conf.Redis = hcScanConfig(t, c)
 			conf.DSN = dsn
 			must(conf.ValidateWorker())

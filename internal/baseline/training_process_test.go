@@ -65,6 +65,17 @@ func startMarchNode(t *testing.T, d *dataset, bin, role string, broker config.Co
 	if os.Getenv("HC_CITY_ACTORS") == "1" {
 		content = strings.Replace(content, "city_actors: false", "city_actors: true", 1)
 	}
+	if os.Getenv("HC_ACTOR_FENCING") == "1" {
+		content = strings.Replace(content, "actor_fencing: false", "actor_fencing: true", 1)
+	}
+	if role == "worker" {
+		if os.Getenv("HC_SCAN_BURST") == "1" {
+			content = strings.Replace(content, "scan_burst: false", "scan_burst: true", 1)
+		}
+		if os.Getenv("HC_SCAN_DYNAMIC") == "1" {
+			content = strings.Replace(content, "scan_dynamic: false", "scan_dynamic: true", 1)
+		}
+	}
 	if role == "worker" && broker.Redis.ScanEnabled {
 		r := broker.Redis
 		if !strings.HasPrefix(r.Addr, "127.0.0.1:") || r.Addr == "127.0.0.1:6379" || !strings.HasPrefix(r.Environment, "ho04-") {

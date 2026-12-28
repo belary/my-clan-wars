@@ -1,6 +1,6 @@
 # 四资源经营后端 · 扩容与可靠性任务清单
 
-**2026-12-28 · [城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks)单独计数 11/12。** v16 围栏下同机双进程短窗、退出接管及 50×60 秒容量已验证（3000/3000，零积压，P95 503.5 ms）。[S12](plans/2026-12-27-march-settlement-implementation.md#s12)剩余分攻、同片消息和撤回证据。真实两机及网络分区留到上线前，原 37 项、D6 和 E1 口径不变。
+**2026-12-28 · [城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks)单独计数核心 12/12。** v16 围栏下同机双进程短窗、退出接管及 50×60 秒容量已验证（3000/3000，零积压，P95 503.5 ms）。[S12](plans/2026-12-27-march-settlement-implementation.md#s12)分攻、同片消息和撤回通过。真实两机、网络分区及长稳留到上线前，原 37 项、D6 和 E1 口径不变。
 
 **2026-12-26 · [多城攻守高并发专项](plans/2026-12-25-march-concurrency.md#checks)已完成。** 独立计数 6/6，不加入本清单的 37 项。[HC01](VALIDATION.md#hc01) 已验证逐波守恒、依赖隔离与并发重放。[HC02](VALIDATION.md#hc02) 已按来源区分双城尝试、确认提交与结果不明。[HC03](VALIDATION.md#hc03) 已取得单机基线，观察到同分片无关城延迟。[HC04](VALIDATION.md#hc04) 已完成深度对照。[HC05](VALIDATION.md#hc05) 与 [HC06](VALIDATION.md#hc06) 已验证故障恢复及关键档位，仍需跟踪跨进程重复争锁和持续积压。单机多进程与多机结果分列，专项不续跑 E1，不替代 D6 游标、缓存成本或正式服容量验收。
 

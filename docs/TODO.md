@@ -2,11 +2,15 @@
 
 [整体开发计划](DEVELOPMENT_PLAN.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
-## 当前 · 城市 Actor 11/12
+## 已完成 · 城市 Actor 核心 12/12
 
-[唯一勾选清单](plans/2026-12-27-march-settlement-implementation.md#checks)已记录 S1～S11。S6 完成建筑及动态资产复用，S10 和 S11 完成 v16 数据库围栏、同机双 Worker 调度与接管。[实测记录](VALIDATION.md#actor-results)区分了不同版本。
+[唯一勾选清单](plans/2026-12-27-march-settlement-implementation.md#checks)已记录 S1～S12。S6 完成建筑及动态资产复用，S10 和 S11 完成 v16 数据库围栏、同机双 Worker 调度与接管。[实测记录](VALIDATION.md#actor-results)区分了不同版本。
 
-**下一项为 [S12](plans/2026-12-27-march-settlement-implementation.md#s12)。** 围栏版协调扫描 50×60 秒已达标（3000/3000、P95 503.5 ms），不再重跑；只补 129 路和同片等待，保留在途队伍做撤回。只跟进实际失败或性能缺口，不重跑 HC、HO 全套。
+**[S12](plans/2026-12-27-march-settlement-implementation.md#s12) 核心完成。** 围栏版协调扫描 50×60 秒（3000/3000、P95 503.5 ms）、129 路页界、真实 Pulsar 同片等待、旧票自然到期及 DB-only / 本地扫描撤回通过。不重跑 HC、HO 全套或扩大容量。
+
+- [ ] 上线前：真两台物理主机、网络分区与长稳，生产停写排空后升级 v14～v16。
+- [ ] 独立战果通知 outbox（不计 S12）。
+- 下一条研发线：独立世界通知与百科 W07，合并前对齐 v16 和 M16；本轮不动该分支。
 
 ## 已完成 · 多城攻防热点优化（5/5）
 
