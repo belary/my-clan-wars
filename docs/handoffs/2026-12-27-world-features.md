@@ -1,6 +1,6 @@
 # 世界通知与游戏百科接手 · 2026-12-27
 
-**进度 8/8，W09 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07) · [W08 验收](../VALIDATION.md#w08) · [W09 验收](../VALIDATION.md#w09)。
+**进度 8/8，W09 已验收。** `feat/w07-world-features-integration` 是唯一活跃的游戏功能分支，游戏开发使用已有 `w07-integration` 工作树。Actor 基线 `c5fd184` 已快进合入 `main`。旧世界功能源提交 `3c0ba40` 由 `archive/world-features-20261227` 保留。 [分支状态](2026-12-28-office.md#branch-status) · [实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07) · [W08 验收](../VALIDATION.md#w08) · [W09 验收](../VALIDATION.md#w09)。
 
 <a id="w07-play"></a>
 

@@ -2,7 +2,7 @@
 
 2026-12-27 · [设计](../plans/2026-12-27-march-settlement.md) · [逐项清单](../plans/2026-12-27-march-settlement-implementation.md#checks) · [启动开关](../STARTUP_AND_UPGRADE.md#actor-switches)
 
-> 2026-12-28 · [最新办公室交接](2026-12-28-office.md)列出了远端分支和提交号。以下保留家中各阶段现场。当前为 v16，S1～S12 核心完成 12/12，办公室最终围栏长窗 3000/3000、分攻、消息和撤回均通过，见 [S12](../plans/2026-12-27-march-settlement-implementation.md#s12)。
+> 2026-12-28 · S1～S12 核心验收 12/12，最终 `c5fd184` 已快进合入 `main`，Actor 专项结束。最终围栏长窗 3000/3000、分攻、真实消息和撤回证据见 [S12](../plans/2026-12-27-march-settlement-implementation.md#s12)。归档及后续的游戏功能分支见[办公室交接](2026-12-28-office.md#branch-status)。以下保留各阶段原记录。
 
 ## 12 月 27 日分支与保护范围
 

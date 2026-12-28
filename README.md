@@ -1,6 +1,8 @@
 # 雾海诸邦：SLG 经营闭环原型
 
-**2026-12-28 · [办公室接手](docs/handoffs/2026-12-28-office.md)**　主线已合入行军 M16。[城市 Actor 实施清单](docs/plans/2026-12-27-march-settlement-implementation.md#checks)核心完成 12/12，S12 最终围栏版 50×60 秒 3000/3000 窗内完成、P95 503.5 ms，零积压；129 路分攻、真实消息及撤回通过。真实两机、网络分区及长稳留上线前。世界通知与百科进度 5/8，保存在独立分支 `feat/world-features-20261227`，尚未合入。
+**主线基线**　`main` 已含行军 M16、MySQL 迁移 1–16，以及[城市 Actor S1～S12](docs/plans/2026-12-27-march-settlement-implementation.md#checks)核心验收 12/12。Actor 专项已结束，原[验收记录](docs/VALIDATION.md#actor-results)保留。真实两机、网络分区和长稳列入上线前核对。
+
+**当前游戏功能开发**　唯一活跃分支为 `feat/w07-world-features-integration`。世界通知与百科 W07～W09 已验收，整体 8/8。从该分支接续开发。见[试玩与接手](docs/handoffs/2026-12-27-world-features.md#w07-play)及[分支归档](docs/handoffs/2026-12-28-office.md#branch-status)。
 
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前服务要求 MySQL 迁移 1–16，快捷脚本会自动迁移目标库。
 
