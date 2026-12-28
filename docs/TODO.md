@@ -49,7 +49,7 @@
 
 ## 后续与上线前
 
-- [世界通知和百科](plans/2026-12-27-world-features-implementation.md)在独立分支完成 5/8，W07 接入时复核出征确认、原号恢复、战报分页和归队。独立战果通知另列。真实两机和网络分区恢复留到上线前。
+- [世界通知和百科](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/plans/2026-12-27-world-features-implementation.md)已在 `feat/w07-world-features-integration` 通过 W07～W09，整体 8/8。游戏功能从该分支继续，独立战果通知另列。真实两机和网络分区恢复留到上线前。
 - 八种候选兵、分设施队列、侦察、袭掠、同盟集结与援军另评估。普通玩家对战前确定新手保护、反复攻击冷却及同盟边界。正式行军容量在上线前按目标环境和预算另验。
 - [金币 F1](plans/2026-12-13-gold-instant-completion.md) 余同负载对照，当前 25/26。[方案 C 第 10 步](plans/2026-12-21-redis-city-consistency-c.md#checks) 余成本及容量验证。均留到上线前单独确认，目标环境复验另记。
 - [D6 放行门槛](plans/2026-12-20-d6-gates.md)与消息确认专项继续保留。[E1 截止记录](E1_BASELINE.md)不自动续跑。

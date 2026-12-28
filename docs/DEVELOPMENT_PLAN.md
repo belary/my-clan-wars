@@ -2,9 +2,9 @@
 
 ## 2026-12-28 当前开发顺序
 
-[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心通过，12/12；关闭本轮性能专项，不再扩大压测矩阵。下一条研发线为独立世界通知与百科 W07，对齐 v16 和 M16；真实两机、网络分区、长稳列入上线前。接手按[办公室记录](handoffs/2026-12-28-office.md)核对交接分支。
+[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心验收 12/12，最终验收提交 `c5fd184` 已快进合入 `main`。Actor 专项已结束，真实两机、网络分区和长稳列入上线前核对。后续游戏功能在 `feat/w07-world-features-integration` 接续，世界通知与百科 W07～W09 已验收。见[分支与工作树交接](handoffs/2026-12-28-office.md#branch-status)。
 
-**行军 M01～M16 已完成并合入本地 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
+**行军 M01～M16 已完成并合入 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
 [行军完成交接](handoffs/2026-12-27-march-complete.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [当前待办](TODO.md) · [训练交接](handoffs/2026-12-23-training-d.md) · [金币联调交接](handoffs/2026-12-22-gold-f.md) · [方案 C 验收记录](plans/2026-12-21-redis-city-consistency-c.md#checks)
 
@@ -17,7 +17,7 @@
 | [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
-| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/world-features-20261227` 完成 W01、W03～W06（5/8），主线未集成。W02 取消，使用现实时间。W07 对齐 v16 和 M16 页面，W08～W09 后续验收，和 S12 分开运行 |
+| [世界通知与游戏百科](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/VALIDATION.md#w09) |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 

@@ -2,7 +2,7 @@
 
 2026-12-27 · [技术设计](2026-12-27-world-features.md) · [原玩法提案](../SLG_MVP_HANDOFF_v0.5.md) · [行军 D 阶段](2026-12-24-march-d.md) · [性能专项](2026-12-27-march-settlement-implementation.md#checks)
 
-**2026-12-28 · 独立分支 5/8，主线未集成。** 下表勾选对应 `feat/world-features-20261227` 的已验收模块，见[分支交接](https://github.com/belary/my-clan-wars/blob/3c0ba40a3573f62d4250eede31f6ffc1fbe01a1a/docs/handoffs/2026-12-27-world-features.md)、[契约](https://github.com/belary/my-clan-wars/blob/3c0ba40a3573f62d4250eede31f6ffc1fbe01a1a/docs/plans/2026-12-27-world-contract.md)和[实测](https://github.com/belary/my-clan-wars/blob/3c0ba40a3573f62d4250eede31f6ffc1fbe01a1a/docs/plans/2026-12-27-world-verification.md)。W02 独立历法已取消，不计入进度，使用[现实公历日期](2026-12-27-world-features.md#real-time)。下一项 W07 需对齐主线 M16 和 v16，见[办公室接手](../handoffs/2026-12-28-office.md)。
+**当前进度 8/8。** W07～W09 已在 `feat/w07-world-features-integration` 验收，现行勾选及复跑指引见[集成分支实施清单](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/plans/2026-12-27-world-features-implementation.md#checks)。本页保存旧功能分支在 5/8 时的原始计划。W02 已取消，通知使用北京时间公历日期。
 
 ## 一、工作区与开工约束
 
