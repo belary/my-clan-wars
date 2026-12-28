@@ -247,6 +247,10 @@ func TestMySQLWorldFeaturesPlay(t *testing.T) {
 	check(err)
 	newcomer, err := game.CreateDevPlayer(ctx, "w07-new")
 	check(err)
+	visitor, err := game.CreateDevPlayer(ctx, "w08-other")
+	check(err)
+	otherCapital, err := game.JoinMist(ctx, otherWorld, visitor, faction, "另一世界领主")
+	check(err)
 	reader, err := services.NewNoticeReader(game.DB, bytes.Repeat([]byte{1}, 32))
 	check(err)
 	brief := fmt.Sprintf("/api/v1/worlds/%d/brief", world)
@@ -295,6 +299,7 @@ func TestMySQLWorldFeaturesPlay(t *testing.T) {
 	t.Chdir("..")
 	const firstDevToken = "test-world-features-first"
 	const newcomerToken = "test-world-features-newcomer"
+	const visitorToken = "test-world-features-visitor"
 	var urls []string
 	for _, switches := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
 		if switches[0] {
@@ -305,10 +310,14 @@ func TestMySQLWorldFeaturesPlay(t *testing.T) {
 		game.EncyclopediaEnabled = switches[1]
 		firstAPI := InitController(game, firstDevToken, first)
 		newcomerAPI := InitController(game, newcomerToken, newcomer)
+		visitorAPI := InitController(game, visitorToken, visitor)
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("Authorization") == "Bearer "+newcomerToken {
+			switch r.Header.Get("Authorization") {
+			case "Bearer " + newcomerToken:
 				newcomerAPI.ServeHTTP(w, r)
-			} else {
+			case "Bearer " + visitorToken:
+				visitorAPI.ServeHTTP(w, r)
+			default:
 				firstAPI.ServeHTTP(w, r)
 			}
 		}))
@@ -318,11 +327,24 @@ func TestMySQLWorldFeaturesPlay(t *testing.T) {
 	input, err := json.Marshal(map[string]any{
 		"urls": urls, "world": fmt.Sprint(world), "city": fmt.Sprint(capital.CityID),
 		"faction": fmt.Sprint(faction), "token": firstDevToken, "newcomerToken": newcomerToken,
+		"otherWorld": fmt.Sprint(otherWorld), "otherCity": fmt.Sprint(otherCapital.CityID), "otherToken": visitorToken,
 	})
 	check(err)
-	browser := exec.CommandContext(ctx, "node", "scripts/check-world-features-play.js")
-	browser.Stdin = bytes.NewReader(input)
-	out, err := browser.CombinedOutput()
-	t.Log(string(out))
-	check(err)
+	for _, browser := range []struct{ name, script string }{
+		{"switches", "scripts/check-world-features-play.js"},
+		{"isolation", "scripts/check-world-features-isolation.js"},
+	} {
+		t.Run(browser.name, func(t *testing.T) {
+			if browser.name == "isolation" && os.Getenv("SLG_W08") != "1" {
+				t.Skip("set SLG_W08=1 for the real-time W08 browser cadence and isolation checks")
+			}
+			cmd := exec.CommandContext(t.Context(), "node", browser.script)
+			cmd.Stdin = bytes.NewReader(input)
+			out, err := cmd.CombinedOutput()
+			t.Log(string(out))
+			if err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
 }

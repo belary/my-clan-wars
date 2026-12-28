@@ -1,6 +1,6 @@
 # 世界通知与游戏百科接手 · 2026-12-27
 
-**进度 6/8，W07 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07)。
+**进度 7/8，W08 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07) · [W08 验收](../VALIDATION.md#w08)。
 
 <a id="w07-play"></a>
 
@@ -34,7 +34,30 @@ go run . -config .local/w07-play.yaml -action serve -player-id $playerId
 
 - [配置与启动](../../config/config.go)、[认证路由](../../controllers/url.go)和[静态白名单](../../controllers/play.go)接入两项功能。试玩页从服务端接收开关，两个生产模块独立加载。
 - [试玩入口](../../web/play/online.js)复用已有前台刷新节奏、真实 guide 和本城训练选项。通知处理和百科补充读取均沿用 W01 契约。
-- 后续从 W08 的隔离与性能对照继续，W09 再做回退演练。以下保留 v13 独立分支的原验收现场，v16 试玩使用集成分支。
+
+<a id="w08-replay"></a>
+
+## W08 验证与复跑
+
+W08 通过。新增 MySQL 语句分段统计、混合读写与小规模同秒跨页验证，以及 Chrome 前后台、掉线、单项 503 和换身份验证。开关配置与试玩步骤沿用 W07。实测数据、单轮波动和范围见 [W08 验收](../VALIDATION.md#w08)。
+
+复跑使用单独的回环 MySQL 8.4.7，设置不含库名的 `SLG_TEST_DSN`。测试按用例创建和清理 `slg_test_*` 库。仅在该隔离实例上启用 Performance Schema 的 `events_statements_history_long`。浏览器用例需 Chrome、Playwright 和试玩资源，按 W07 的 `NODE_PATH` 与素材准备方式运行。
+
+```sql
+UPDATE performance_schema.setup_consumers
+SET ENABLED='YES'
+WHERE NAME='events_statements_history_long';
+```
+
+```powershell
+$env:SLG_W08 = '1'
+go test -p 1 -count=1 -v ./services ./internal/baseline -run '^TestWorldFeatures(SettlementIsolation|ReadCost|MixedCost)$'
+$env:SLG_TEST_BROWSER = '1'
+go test -count=1 -timeout 4m -v ./controllers -run '^TestMySQLWorldFeaturesPlay$'
+```
+
+原版比较用 `git archive c5fd184` 的副本与集成分支交替运行 `TestCityReadCost`。W09 从本分支开始分项关闭、全关、恢复与原构建回退演练。以下保留 v13 独立模块验收的历史现场。
+
 
 **进度 5/8，W01、W03～W06 已验收。** [唯一清单](../plans/2026-12-27-world-features-implementation.md#checks)按项验收，每通过一项立即勾选并同步总数。W02 取消。W07 等待集成，W08、W09 未开始。此交接不计作 W09。
 
