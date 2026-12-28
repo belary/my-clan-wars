@@ -3,29 +3,42 @@ package controllers
 import (
 	"context"
 	"errors"
+	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
+
 	"my-clan-wars/responses"
 	"my-clan-wars/services"
 )
+
+const briefRoute = "/api/v1/worlds/:world/brief"
+
+func briefQuery(u *url.URL) (string, bool) {
+	if u.ForceQuery {
+		return "", false
+	}
+	if u.RawQuery == "" {
+		return "", true
+	}
+	after, found := strings.CutPrefix(u.RawQuery, "after=")
+	return after, found && len(after) > 0 && len(after) <= 512 && strings.IndexFunc(after, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
+	}) < 0
+}
 
 type briefSource interface {
 	Brief(context.Context, int64, int64, string) (services.NoticePage, error)
 }
 
-// Attach only inside the authenticated group when W07 enables the feature.
 func briefHandler(reader briefSource) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		w, ok := id(c, "world")
 		if !ok {
 			return
 		}
-		raw := c.Request.URL.RawQuery
-		after, found := strings.CutPrefix(raw, "after=")
-		if strings.HasPrefix(c.Param("world"), "+") || c.Request.URL.ForceQuery || (raw != "" && (!found || len(after) == 0 || len(after) > 512 || strings.IndexFunc(after, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_')
-		}) >= 0)) {
+		after, valid := briefQuery(c.Request.URL)
+		if strings.HasPrefix(c.Param("world"), "+") || !valid {
 			responses.Fail(c, 400, "invalid query")
 			return
 		}

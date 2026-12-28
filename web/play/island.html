@@ -253,8 +253,15 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #finishDialog dd{margin:0;overflow-wrap:anywhere}
 #finishDialog .actions{display:flex;gap:12px;margin-top:18px}
 #finishReason{line-height:1.6}
+#worldNoticesBanner aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#f7e8be;color:#493822}
+#worldNoticesBanner aside[hidden],#noticeTools[hidden],#encyclopediaTools[hidden]{display:none}
+#noticeTools dialog,#encyclopediaTools dialog{width:min(680px,calc(100% - 24px));max-height:80vh;overflow:auto;padding:16px}
+#noticeTools li{margin:6px 0;overflow-wrap:anywhere}
+#encyclopediaTools nav{display:flex;flex-wrap:wrap;gap:5px;margin:12px 0}
+#encyclopediaTools input,#encyclopediaTools select{margin-right:8px;max-width:100%}
+#encyclopediaTools section{border-top:1px solid #dabe85;padding-top:8px}
 </style>
-<main>
+<main data-world-notices="false" data-encyclopedia="false">
 <header>
   <div class="group"><canvas id="crest"></canvas><div><strong id="activeTown">白桦堡</strong><small id="coord"></small></div></div>
   <div class="stock"></div>
@@ -276,6 +283,8 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
     <button type="button" id="findHome">我的村庄</button>
     <button type="button" id="unveil" aria-pressed="false" title="只在原型中临时移除海雾">全图预览</button>
   </form>
+  <div id="noticeTools" hidden></div>
+  <div id="encyclopediaTools" hidden></div>
   <span id="liveStatus" hidden></span>
   <div id="playSpeed" role="group" aria-label="世界速度" title="影响全世界资源、建造、训练和行军，离线仍生效。耗时显示现实时间，产率按游戏小时计算。" hidden>
     <span>世界速度</span>
@@ -288,6 +297,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   </div>
   <div class="group" id="trialControls"><small>试玩 · 60 倍速</small><button id="mature" aria-pressed="false">繁荣预览</button><button id="reset">重置</button></div>
 </div>
+<div id="worldNoticesBanner"></div>
 <div id="notice" role="status" hidden><span id="noticeText"></span> <button id="retryBuild" type="button" hidden>重试原订单</button></div>
 <div id="viewport"><div id="scene"><canvas id="map" width="480" height="252" aria-label="白桦堡和十八块资源田"></canvas>
   <button id="enterVillage" title="进入村庄中心" aria-label="进入村庄中心"></button>

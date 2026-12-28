@@ -74,7 +74,7 @@ export function mountBook(host,{catalog,options,speed=1,trainingOpen=false,readS
       const value=details.get(e.code)
       box.textContent=value?.text ?? value?.levels?.get(level) ?? missing
     }).catch(error=>{
-      if([401,403].includes(error.status)) { dispose(); return }
+      if([401,403,404].includes(error.status)) { dispose(); return }
       if(current!==generation || !box.isConnected) return
       if(error.reload || error.status===409) { box.textContent='资料已变更，请重新加载'; return }
       box.textContent='补充资料暂不可用 '
@@ -140,7 +140,7 @@ export function mountBook(host,{catalog,options,speed=1,trainingOpen=false,readS
       const n=Number(target.value)
       result.replaceChildren()
       for(const k of [n,n+1]) {
-        const v=compareLevel(code,e.levels,k,Number(main.value),speed)
+        const v=compareLevel(code,e.levels,k,Number(main.value),typeof speed==='function'?speed():speed)
         if(!v) { result.append(el('p',k>e.levels.length?'已满级':missing)); break }
         const effect=el('p','效果 · '+v.effect)
         result.append(el('h4',k+' 级'),el('p','木 / 泥 / 铁 / 粮 · '+v.cost.join(' / ')),

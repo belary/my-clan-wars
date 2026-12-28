@@ -24,12 +24,18 @@ function parse(page, cursor) {
 
 // One instance per authenticated session. read returns data.notices or throws
 // an error carrying status and error_code. No storage or gameplay callbacks.
-export function noticeSession({read, render, blocked = () => false, clock = globalThis, timeoutMs = 10000}) {
-  let timer, active, cursor = '', history = [], failures = 0, reset = false
+export function noticeSession({read, render, blocked = () => false, clock = globalThis, timeoutMs = 10000,
+  schedule = (run, delay) => {
+    const timer = clock.setTimeout(run, delay)
+    return () => clock.clearTimeout(timer)
+  }
+}) {
+  let cancelRefresh, active, cursor = '', history = [], failures = 0, reset = false
   let visible = true, online = true, stopped = false, unread = 0
   const enabled = () => visible && online && !stopped
   function cancel() {
-    clock.clearTimeout(timer)
+    cancelRefresh?.()
+    cancelRefresh = null
     active?.abort()
     active = null
   }
@@ -59,7 +65,8 @@ export function noticeSession({read, render, blocked = () => false, clock = glob
   }
   async function refresh() {
     if (!enabled() || active) return
-    clock.clearTimeout(timer)
+    cancelRefresh?.()
+    cancelRefresh = null
     const controller = active = new AbortController()
     let added = 0
     try {
@@ -69,7 +76,7 @@ export function noticeSession({read, render, blocked = () => false, clock = glob
           page = await request(controller)
         } catch (error) {
           if (active !== controller) return
-          if ([401,403].includes(error.status)) return dispose()
+          if ([401,403,404].includes(error.status)) return dispose()
           if (error.status === 409) { stopped = true; return }
           if (error.error_code !== 'notice_cursor_reset') throw error
           if (reset || !cursor) { stopped = true; return }
@@ -104,7 +111,7 @@ export function noticeSession({read, render, blocked = () => false, clock = glob
     } finally {
       if (active === controller) {
         active = null
-        if (enabled()) timer = clock.setTimeout(refresh, 30000 * 2 ** Math.min(2,Math.max(0,failures-1)))
+        if (enabled()) cancelRefresh = schedule(refresh, 30000 * 2 ** Math.min(2,Math.max(0,failures-1)))
         const message = added === 1 ? '领主『' + history[0].lord_name + '』加入了雾海诸邦' :
           added ? added + ' 位领主加入了雾海诸邦' : ''
         render(history.slice(), unread, blocked() ? '' : message)
@@ -124,7 +131,7 @@ export function noticeSession({read, render, blocked = () => false, clock = glob
   }
 }
 
-export function mountNotices(host, {read, blocked, openMap}) {
+export function mountNotices(host, {read, blocked, openMap, schedule, bannerHost = host}) {
   const node = (tag, text = '') => {
     const el = document.createElement(tag)
     el.textContent = text
@@ -139,8 +146,9 @@ export function mountNotices(host, {read, blocked, openMap}) {
   banner.hidden = true
   banner.append(message,map,dismiss)
   drawer.append(node('h2','世界动态'),list,close)
-  host.append(button,banner,drawer)
-  const session = noticeSession({read,blocked,render(items,count,text) {
+  host.append(button,drawer)
+  bannerHost.append(banner)
+  const session = noticeSession({read,blocked,schedule,render(items,count,text) {
     button.textContent = '世界动态' + (count ? ' (' + count + ')' : '')
     list.replaceChildren(...items.map(item => {
       const li = node('li')

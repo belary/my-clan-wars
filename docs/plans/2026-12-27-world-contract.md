@@ -4,7 +4,7 @@
 
 ## 共同约定
 
-独立布尔开关 world_notices_enabled、encyclopedia_enabled 默认 false。关闭时不注册该 GET，页面不加载该模块、不请求、不计时。通知另需跨实例一致的独立 32 字节随机密钥，缺失时禁止启用。W07 才接入配置和路由。
+独立布尔开关 world_notices_enabled、encyclopedia_enabled 默认 false。关闭时不注册该 GET，页面不加载该模块、不请求、不计时。通知另需跨实例一致的独立 32 字节随机密钥，缺失时禁止启用。W07 已按此契约接入配置和路由，见[试玩步骤](../handoffs/2026-12-27-world-features.md#w07-play)。
 
 路径中的 world、city 均为正十进制 int64。复用 controllers/auth.go 的 requirePlayer、playerID 和 private, no-store，两种模式均严格检查查询。按 responses.Result 返回 code=200、msg=ok、data。失败沿用 FailCode，无 data。
 

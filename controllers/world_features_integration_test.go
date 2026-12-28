@@ -3,6 +3,7 @@ package controllers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 
 	"encoding/json"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -211,4 +213,116 @@ func TestMySQLNoticeAPIs(t *testing.T) {
 			t.Fatal("browser mutated state")
 		}
 	}
+}
+
+func TestMySQLWorldFeaturesPlay(t *testing.T) {
+	if os.Getenv("SLG_TEST_BROWSER") != "1" {
+		t.Skip("requires local Chrome and Playwright")
+	}
+	ctx := t.Context()
+	gdb := testdb.Open(t)
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	game, err := services.New(gdb)
+	check(err)
+	check(settings.MigrateMist(ctx, game.DB, "../migrations"))
+	world, err := game.CreateMistWorld(ctx, "w07", 42, os.DirFS("../docs/design"))
+	check(err)
+	otherWorld, err := game.CreateMistWorld(ctx, "w07-other", 43, os.DirFS("../docs/design"))
+	check(err)
+	var faction int64
+	check(game.DB.QueryRowContext(ctx, `SELECT f.id FROM cfg_faction f JOIN game_world w
+ ON w.ruleset_id=f.ruleset_id WHERE w.id=? AND f.code='obsidian'`, world).Scan(&faction))
+	first, err := game.CreateDevPlayer(ctx, "w07-first")
+	check(err)
+	capital, err := game.JoinMist(ctx, world, first, faction, "首位领主")
+	check(err)
+	previous, err := game.CreateDevPlayer(ctx, "w07-previous")
+	check(err)
+	second, err := game.JoinMist(ctx, world, previous, faction, "已入场领主")
+	check(err)
+	newcomer, err := game.CreateDevPlayer(ctx, "w07-new")
+	check(err)
+	reader, err := services.NewNoticeReader(game.DB, bytes.Repeat([]byte{1}, 32))
+	check(err)
+	brief := fmt.Sprintf("/api/v1/worlds/%d/brief", world)
+	book := fmt.Sprintf("/api/v1/worlds/%d/cities/%d/encyclopedia", world, capital.CityID)
+
+	// Use the real deployment identity registry and query allowlist on the API routes.
+	token := strings.Repeat("a", 64)
+	identityFile := filepath.Join(t.TempDir(), "identities")
+	line := fmt.Sprintf("%x %d %d\n", sha256.Sum256([]byte(token)), first, time.Now().Add(time.Hour).Unix())
+	check(os.WriteFile(identityFile, []byte(line), 0600))
+	game.WorldNotices, game.EncyclopediaEnabled = reader, true
+	api, err := DeploymentAPI(game, identityFile)
+	check(err)
+	get := func(path, authorization string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest("GET", path, nil)
+		if authorization != "" {
+			req.Header.Set("Authorization", "Bearer "+authorization)
+		}
+		out := httptest.NewRecorder()
+		api.ServeHTTP(out, req)
+		if out.Code != want || (want != 404 && out.Header().Get("Cache-Control") != "private, no-store") {
+			t.Fatalf("GET %s returned %d, want %d: %s", path, out.Code, want, out.Body)
+		}
+		return out
+	}
+	before := testdb.WorldFeatureState(t, game.DB)
+	get(brief, "", 401)
+	get(book, "", 401)
+	get(brief+"?after=self", token, 200)
+	get(brief+"?after=self&after=self", token, 400)
+	get(book+"?faction=1", token, 400)
+	get(book, token, 200)
+	get(fmt.Sprintf("/api/v1/worlds/%d/brief", otherWorld), token, 403)
+	get(fmt.Sprintf("/api/v1/worlds/%d/cities/%d/encyclopedia", world, second.CityID), token, 403)
+	get(fmt.Sprintf("/api/v1/worlds/%d/cities/%d/encyclopedia", otherWorld, capital.CityID), token, 403)
+	if before != testdb.WorldFeatureState(t, game.DB) {
+		t.Fatal("registered read endpoints changed game state")
+	}
+	// Keep the registry valid while revoking the browser-test identity.
+	otherToken := strings.Repeat("b", 64)
+	check(os.WriteFile(identityFile, []byte(fmt.Sprintf("%x %d %d\n", sha256.Sum256([]byte(otherToken)), previous, time.Now().Add(time.Hour).Unix())), 0600))
+	get(brief, token, 401)
+	get(book, token, 401)
+
+	t.Chdir("..")
+	const firstDevToken = "test-world-features-first"
+	const newcomerToken = "test-world-features-newcomer"
+	var urls []string
+	for _, switches := range [][2]bool{{false, false}, {true, false}, {false, true}, {true, true}} {
+		if switches[0] {
+			game.WorldNotices = reader
+		} else {
+			game.WorldNotices = nil
+		}
+		game.EncyclopediaEnabled = switches[1]
+		firstAPI := InitController(game, firstDevToken, first)
+		newcomerAPI := InitController(game, newcomerToken, newcomer)
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") == "Bearer "+newcomerToken {
+				newcomerAPI.ServeHTTP(w, r)
+			} else {
+				firstAPI.ServeHTTP(w, r)
+			}
+		}))
+		t.Cleanup(server.Close)
+		urls = append(urls, server.URL)
+	}
+	input, err := json.Marshal(map[string]any{
+		"urls": urls, "world": fmt.Sprint(world), "city": fmt.Sprint(capital.CityID),
+		"faction": fmt.Sprint(faction), "token": firstDevToken, "newcomerToken": newcomerToken,
+	})
+	check(err)
+	browser := exec.CommandContext(ctx, "node", "scripts/check-world-features-play.js")
+	browser.Stdin = bytes.NewReader(input)
+	out, err := browser.CombinedOutput()
+	t.Log(string(out))
+	check(err)
 }

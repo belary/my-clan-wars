@@ -2,6 +2,7 @@
 package baseline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -59,6 +60,9 @@ func TestMarchBrowser(t *testing.T) {
 			must(t, tx.Commit())
 		}()
 	}
+	reader, err := services.NewNoticeReader(db, bytes.Repeat([]byte{1}, 32))
+	must(t, err)
+	d.game.WorldNotices, d.game.EncyclopediaEnabled = reader, true
 	t.Chdir("../..")
 	handlers := map[string]http.Handler{}
 	var cities []map[string]any

@@ -1,5 +1,41 @@
 # 世界通知与游戏百科接手 · 2026-12-27
 
+**进度 6/8，W07 已验收。** 当前集成分支为 `feat/w07-world-features-integration`，以 `c5fd184`（Actor 12/12、M16、MySQL v16）为基线，包含 `3c0ba40` 的独立模块。[实施清单](../plans/2026-12-27-world-features-implementation.md#checks) · [W07 验收](../VALIDATION.md#w07)。
+
+<a id="w07-play"></a>
+
+## 试玩世界动态与游戏百科
+
+在 W07 集成工作树根目录启动，复用 [启动手册](../STARTUP_AND_UPGRADE.md#手动启动) 的独立 v16 四资源试玩库、世界和开发玩家。空库先按手册迁移并运行 `init-mist`，保留返回的 `world_id`、`faction_id` 和 `player_id`。试玩所需的 `island.js`、`world.js`、`village.js` 和 `cc0/` 放在工作树的 `.local/field-draft/`。
+
+在本地 PowerShell 已设置独立库的 `SLG_DSN` 后执行以下命令。示例使用空闲回环端口 18077。开启世界动态的实例共用同一个独立密钥。
+
+```powershell
+$playerId = [long](Read-Host '输入观察玩家的 player_id')
+@'
+addr: 127.0.0.1:18077
+worker: true
+world_notices_enabled: true
+encyclopedia_enabled: true
+'@ | Set-Content .local/w07-play.yaml -Encoding utf8
+$env:SLG_DEV_TOKEN = [guid]::NewGuid().ToString('N')
+$env:SLG_WORLD_NOTICE_KEY = [Convert]::ToHexString([System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+Write-Host "本次开发令牌 $env:SLG_DEV_TOKEN"
+go run . -config .local/w07-play.yaml -action serve -player-id $playerId
+```
+
+1. 打开 [本机试玩页面](http://127.0.0.1:18077/play/)，填写世界编号、阵营编号、村名和开发令牌。已有城镇可用 `/play/?world=<world_id>&city=<city_id>` 返回。
+2. 点顶部 **世界动态**。首次进入时静默载入本人入场后最近 20 条历史。保持页面在前台，让另一个新玩家加入同一世界，约 30 秒内可看到横幅与角标。要在同机模拟第二个身份，在另一个终端用同一独立库、同一测试世界名及不同的 `-player` 名运行 `go run . -action init-mist -world <世界名> -player w07-newcomer`。为返回的 `player_id` 用另一个回环端口、独立开发令牌和默认关闭的功能配置启动 `-action api`，再从该端口的试玩页建首都。
+3. 点顶部 **游戏百科**。搜索「伐木场」并切换等级，查看相邻两级成本、工期和产量。选「兵种」，点当前阵营的兵种查看战斗参数和训练条件，点前置建筑跳到对应等级。
+
+两个 YAML 开关可单独设置，默认均为 `false`。修改后重启同版 HTTP 进程并刷新页面。
+
+## W07 接手点
+
+- [配置与启动](../../config/config.go)、[认证路由](../../controllers/url.go)和[静态白名单](../../controllers/play.go)接入两项功能。试玩页从服务端接收开关，两个生产模块独立加载。
+- [试玩入口](../../web/play/online.js)复用已有前台刷新节奏、真实 guide 和本城训练选项。通知处理和百科补充读取均沿用 W01 契约。
+- 后续从 W08 的隔离与性能对照继续，W09 再做回退演练。以下保留 v13 独立分支的原验收现场，v16 试玩使用集成分支。
+
 **进度 5/8，W01、W03～W06 已验收。** [唯一清单](../plans/2026-12-27-world-features-implementation.md#checks)按项验收，每通过一项立即勾选并同步总数。W02 取消。W07 等待集成，W08、W09 未开始。此交接不计作 W09。
 
 ## 工作现场

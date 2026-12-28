@@ -5,6 +5,10 @@ import "github.com/gin-gonic/gin"
 const trainingRoute = "/api/v1/worlds/:world/cities/:city/training"
 
 func allowedQuery(c *gin.Context) bool {
+	if c.FullPath() == briefRoute {
+		_, ok := briefQuery(c.Request.URL)
+		return c.Request.Method == "GET" && ok
+	}
 	if c.FullPath() == marchRoute || c.FullPath() == reportRoute {
 		return c.Request.Method == "GET" || c.Request.URL.RawQuery == ""
 	}

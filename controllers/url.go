@@ -41,7 +41,7 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	}
 	r.Use(gin.Recovery())
 	if development {
-		mountPlay(r)
+		mountPlay(r, s.WorldNotices != nil, s.EncyclopediaEnabled)
 	}
 	r.GET("/healthCheck", func(c *gin.Context) {
 		if err := s.DB.PingContext(c.Request.Context()); err != nil {
@@ -53,6 +53,12 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	ctl := Controller{Game: s}
 	g := r.Group("/api/v1")
 	g.Use(requirePlayer(authenticate, development))
+	if s.WorldNotices != nil {
+		g.GET(strings.TrimPrefix(briefRoute, "/api/v1"), briefHandler(s.WorldNotices))
+	}
+	if s.EncyclopediaEnabled {
+		g.GET("/worlds/:world/cities/:city/encyclopedia", encyclopediaHandler(s))
+	}
 	if development && s.PlayWorld != 0 {
 		g.POST("/worlds/:world/cities/:city/play-speed", ctl.PlaySpeed)
 	}

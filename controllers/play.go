@@ -1,16 +1,43 @@
 package controllers
 
 import (
+	"net/http"
+	"os"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 )
 
 // Keep the development server's allowlist narrow. The parent directory also
 // contains database files, downloads and other machine-local data.
-func mountPlay(r *gin.Engine) {
+func mountPlay(r *gin.Engine, notices, encyclopedia bool) {
 	const dir = ".local/field-draft/"
-	r.StaticFile("/play/", "web/play/island.html")
+	const page = "web/play/island.html"
+	if notices || encyclopedia {
+		flags := strings.NewReplacer(
+			`data-world-notices="false"`, `data-world-notices="`+strconv.FormatBool(notices)+`"`,
+			`data-encyclopedia="false"`, `data-encyclopedia="`+strconv.FormatBool(encyclopedia)+`"`,
+		)
+		r.GET("/play/", func(c *gin.Context) {
+			html, err := os.ReadFile(page)
+			if err != nil {
+				c.AbortWithStatus(http.StatusNotFound)
+				return
+			}
+			c.Header("Cache-Control", "no-store")
+			c.Data(http.StatusOK, "text/html; charset=utf-8", []byte(flags.Replace(string(html))))
+		})
+	} else {
+		r.StaticFile("/play/", page)
+	}
+	if notices {
+		mountPlayModule(r, "notices.mjs")
+	}
+	if encyclopedia {
+		mountPlayModule(r, "encyclopedia.mjs")
+	}
 	r.StaticFile("/play/gold.js", "web/play/gold.js")
 	r.StaticFile("/play/march.js", "web/play/march.js")
 	r.StaticFile("/play/dispatch.js", "web/play/dispatch.js")
@@ -27,6 +54,14 @@ func mountPlay(r *gin.Engine) {
 			return
 		}
 		c.File(dir + "cc0/" + name)
+	})
+}
+
+func mountPlayModule(r *gin.Engine, file string) {
+	const dir = "/play/world-features/"
+	r.GET(dir+file, func(c *gin.Context) {
+		c.Header("Content-Type", "text/javascript; charset=utf-8")
+		c.File("web" + dir + file)
 	})
 }
 
