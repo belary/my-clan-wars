@@ -5,7 +5,53 @@ let dispatchState
 function battleCurrent(s){
  return s===dispatchState&&!document.hidden&&online.token&&!online.expired&&s.key===marchKey(online.city)
 }
-function clearBattleHint(s){
+function clearIncoming(s){
+ s.incoming?.abort()
+ s.incoming=null
+ clearInterval(s.incomingClock)
+ $('incomingAlert').hidden=true
+ $('incomingSource').textContent=''
+ $('incomingTime').textContent=''
+}
+async function syncIncoming(s){
+ if(!battleCurrent(s))return
+ s.incoming?.abort()
+ const request=s.incoming=new AbortController()
+ try{
+  const page=await gameAPI(online.path+'/marches/incoming',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
+  if(!battleCurrent(s)||s.incoming!==request)return
+  const wave=page.items[0]
+  if(!wave){clearIncoming(s);return}
+  const origin='来自 ('+wave.x+', '+wave.y+')'
+  $('incomingSource').textContent=wave.count==='1'?origin:wave.count+' 支敌军，最近一支'+origin
+  $('incomingAlert').hidden=false
+  const speed=online.city.play_speed||1
+  const until=performance.now()+(Date.parse(wave.due_at)-Date.parse(page.server_time))/speed
+  const tick=()=>{
+   const remaining=Math.ceil((until-performance.now())/1000)
+   if(remaining<=0){
+    clearInterval(s.incomingClock)
+    $('incomingTime').textContent='已抵达，等待结算'
+    return
+   }
+   $('incomingTime').textContent=clockLabel(remaining)+' 后抵达'
+  }
+  clearInterval(s.incomingClock)
+  s.incomingClock=setInterval(tick,1000)
+  tick()
+ }catch(error){
+  if(s.incoming!==request)return
+  if(error.status===401||error.status===403||error.status===404)clearIncoming(s)
+  else if(!$('incomingAlert').hidden){
+   clearInterval(s.incomingClock)
+   $('incomingTime').textContent='等待重新同步'
+  }
+ }finally{
+  if(s.incoming===request)s.incoming=null
+ }
+}
+function clearDispatchHints(s){
+ clearIncoming(s)
  s.summary?.abort()
  s.summary=null
  s.summaryRev=null
@@ -72,6 +118,17 @@ function dispatchConnect(city){
   $('dispatch').showModal()
   dispatchLoad('marches')
  }
+ $('incomingView').onclick=()=>$('dispatchOpen').click()
+ $('incomingGarrison').onclick=()=>{
+  const show=()=>{
+   if(!battleCurrent(s))return
+   $('garrisonOpen').click()
+   $('trainingPanel').scrollIntoView({block:'nearest'})
+  }
+  if(!document.querySelector('main').classList.contains('chart'))return show()
+  window.addEventListener('hashchange',show,{once:true})
+  $('fieldsTab').click()
+ }
  $('dispatchClose').onclick=()=>{dispatchReset();$('dispatch').close()}
  $('dispatch').onclose=()=>{if(!$('dispatch').open)dispatchReset()}
  $('dispatchMoves').onclick=()=>dispatchLoad('marches')
@@ -79,9 +136,10 @@ function dispatchConnect(city){
  $('dispatchReload').onclick=()=>dispatchLoad(s.route)
  $('dispatchNext').onclick=()=>{if(s.next&&!s.read)dispatchLoad(s.route,s.next)}
  void syncBattleHint(s)
+ void syncIncoming(s)
  const resume=()=>{
   if(s!==dispatchState)return
-  if(document.hidden)clearBattleHint(s)
+  if(document.hidden)clearDispatchHints(s)
   else void syncBattleHint(s)
   if(!$('dispatch').open)return
   if(document.hidden)dispatchReset()
@@ -89,8 +147,8 @@ function dispatchConnect(city){
  }
  document.addEventListener('visibilitychange',resume)
  window.addEventListener('online',resume)
- window.addEventListener('pageshow',e=>{if(e.persisted)resume()})
- window.addEventListener('pagehide',()=>{if(s===dispatchState){clearBattleHint(s);dispatchReset()}})
+ window.addEventListener('pageshow',e=>{if(e.persisted){resume();void syncIncoming(s)}})
+ window.addEventListener('pagehide',()=>{if(s===dispatchState){clearDispatchHints(s);dispatchReset()}})
 }
 function dispatchReset(){
  const s=dispatchState
@@ -110,12 +168,14 @@ function dispatchChanged(){
  const s=dispatchState
  if(!s)return
  if(!online.token||online.expired||s.key!==marchKey(online.city)){
-  clearBattleHint(s)
+  clearDispatchHints(s)
   dispatchReset()
   $('dispatch').close()
   $('dispatchOpen').disabled=true
   return
  }
+ // applyCity runs on login recovery, focus, reconnect and regular city sync.
+ void syncIncoming(s)
  if(!s.summary && s.summaryRev!==online.city.read_rev)void syncBattleHint(s)
  if($('dispatch').open&&!document.hidden&&!s.read&&s.rev&&s.rev!==online.city.read_rev){
   dispatchLoad(s.route)

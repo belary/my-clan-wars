@@ -4,6 +4,8 @@
 
 **当前游戏功能开发**　唯一活跃分支为 `feat/w07-world-features-integration`。世界通知与百科 W07～W09 已验收，整体 8/8。[站内战果提醒](docs/VALIDATION.md#battle-notifications)已完成，核心验收 4/4。新战斗在「行军与战报」旁显示我方战果或未读数，点击查看。见[试玩与接手](docs/handoffs/2026-12-27-world-features.md#w07-play)及[分支归档](docs/handoffs/2026-12-28-office.md#branch-status)。
 
+**[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 1/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。下一项为 G02 新手保护与连续攻击限制。
+
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支要求 MySQL 迁移 1–17，main 的 v16 程序不能连接升级后的库，快捷脚本会自动迁移目标库。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。

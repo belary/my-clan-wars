@@ -168,10 +168,35 @@ const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival
  FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
  JOIN march_troop mt ON mt.march_id=m.id
  WHERE m.world_id=? AND m.world_player_id=? AND m.source_city_id=?`
-const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL
- FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL` + incomingFrom
+const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
  WHERE m.world_id=? AND m.target_city_id=? AND m.status=0`
+
+// IncomingAlert exposes only the nearest origin and ETA, plus the total number of armies.
+type IncomingAlert struct {
+	Count int64     `json:"count,string"`
+	X     int       `json:"x"`
+	Y     int       `json:"y"`
+	Due   time.Time `json:"due_at"`
+}
+
+func (s *GameService) IncomingMarches(ctx context.Context, t MarchTarget) (PrivatePage[IncomingAlert], error) {
+	return privateRead(ctx, s, t, FeedQuery{Limit: 1}, "incoming", func(ctx context.Context, tx *sql.Tx, _ int64, _ feedAnchor) ([]IncomingAlert, feedAnchor, error) {
+		// Count on idx_march_target_city and look up coordinates only for the first arrival.
+		const query = `SELECT (SELECT COUNT(*) FROM army_march WHERE world_id=? AND target_city_id=? AND status=0),
+ t.x,t.y,m.arrival_at` + incomingFrom + ` ORDER BY m.arrival_at,m.id LIMIT 1`
+		var alert IncomingAlert
+		err := tx.QueryRowContext(ctx, query, t.World, t.City, t.World, t.City).Scan(&alert.Count, &alert.X, &alert.Y, &alert.Due)
+		if errors.Is(err, sql.ErrNoRows) {
+			return []IncomingAlert{}, feedAnchor{}, nil
+		}
+		if err != nil {
+			return nil, feedAnchor{}, err
+		}
+		return []IncomingAlert{alert}, feedAnchor{}, nil
+	})
+}
 
 func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (PrivatePage[MarchView], error) {
 	return privateRead(ctx, s, t, q, "marches", func(ctx context.Context, tx *sql.Tx, member int64, start feedAnchor) ([]MarchView, feedAnchor, error) {

@@ -60,6 +60,15 @@ func (ctl Controller) PrivateFeed(c *gin.Context) {
 	}
 }
 
+func (ctl Controller) IncomingMarches(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	out, err := ctl.Game.IncomingMarches(c.Request.Context(), t)
+	respond(c, out, err)
+}
+
 func (ctl Controller) BattleNotifications(c *gin.Context) {
 	t, ok := marchTarget(c)
 	if !ok {
