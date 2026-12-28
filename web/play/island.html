@@ -333,7 +333,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #trainingDialog::backdrop{background:#0c2d3b88}
 </style>
 <section id="trainingBar" aria-label="训练与驻军" hidden>
- <nav><button id="trainingOpen" type="button">兵营训练</button><button id="garrisonOpen" type="button">驻军总览</button><button id="marchOpen" type="button" hidden>集结点出征</button><button id="dispatchOpen" type="button">行军与战报</button><span id="marchActive"></span></nav>
+ <nav><button id="trainingOpen" type="button">兵营训练</button><button id="garrisonOpen" type="button">驻军总览</button><button id="marchOpen" type="button" hidden>集结点出征</button><button id="dispatchOpen" type="button">行军与战报<span id="battleBadge" hidden></span></button><button type="button" id="battleHint" aria-live="polite" hidden></button><span id="marchActive"></span></nav>
  <div id="marchNotice" role="status"></div>
  <div id="trainingPanel" hidden>
   <h2 id="trainingTitle">兵营训练</h2>
@@ -416,6 +416,8 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #marchDialog #marchConfirm{background:#87371f;color:#fff6dc}
 </style>
 <style>
+#battleBadge{display:inline-block;margin-left:5px;min-width:1.4em;background:#9d3522;color:#fff7df;border-radius:1em;font-size:.9em;line-height:1.4;text-align:center}
+#trainingBar #battleHint{color:#792c18;background:#fff1ca;border-color:#a35d32}
 #dispatch{box-sizing:border-box;width:min(560px,95vw);padding:18px;max-height:88dvh;color:#422d1d;background:#fff5db;border:3px solid #806333;border-radius:10px}
 #dispatch::backdrop{background:#10283999}
 #dispatch h2{margin:0 0 12px;font-size:21px}

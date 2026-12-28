@@ -1,6 +1,70 @@
 'use strict'
 // Keep private data out of the public chart, persistent storage and hidden tabs.
 let dispatchState
+
+function battleCurrent(s){
+ return s===dispatchState&&!document.hidden&&online.token&&!online.expired&&s.key===marchKey(online.city)
+}
+function clearBattleHint(s){
+ s.summary?.abort()
+ s.summary=null
+ s.summaryRev=null
+ for(const id of ['battleBadge','battleHint']){
+  $(id).hidden=true
+  $(id).textContent=''
+ }
+ $('battleHint').onclick=null
+}
+async function syncBattleHint(s){
+ if(!battleCurrent(s))return
+ const rev=online.city.read_rev
+ s.summary?.abort()
+ const request=s.summary=new AbortController()
+ try{
+  const data=await gameAPI(online.path+'/battle-notifications',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
+  if(!battleCurrent(s)||s.summary!==request)return
+  const badge=$('battleBadge'),hint=$('battleHint')
+  s.summaryRev=rev
+  badge.hidden=hint.hidden=data.unread==='0'
+  badge.textContent=data.unread
+  if(hint.hidden){hint.textContent='';hint.onclick=null;return}
+  const result=data.winner===3?'交战平局':data.role==='attacker'
+   ?(data.winner===1?'进攻胜利':'进攻失败')
+   :(data.winner===2?'防守成功':'防守失败')
+  const single=data.unread==='1'
+  hint.textContent=single?result+' · 查看战报':data.unread+' 封未读战报'
+  hint.onclick=()=>{
+   if(!battleCurrent(s))return
+   $('dispatch').showModal()
+   dispatchLoad(single?'reports/'+data.report_id:'reports')
+  }
+ }catch{
+  if(s.summary===request)s.summaryRev=null // Retry on the next city sync.
+ }finally{
+  if(s.summary===request)s.summary=null
+ }
+}
+
+// Only acknowledge headings the player actually sees, including after scrolling.
+function watchBattleReports(s,current){
+ const observer=new IntersectionObserver(async entries=>{
+  if(!current())return
+  const ids=[]
+  for(const entry of entries){
+   if(!entry.isIntersecting)continue
+   observer.unobserve(entry.target)
+   ids.push(entry.target.dataset.report)
+  }
+  if(!ids.length)return
+  try{
+   await gameAPI(online.path+'/battle-notifications/read',{report_ids:ids})
+   if(battleCurrent(s))void syncBattleHint(s)
+  }catch{
+   if(current())$('dispatchStatus').textContent='已读状态未同步，请刷新战报重试。'
+  }
+ },{root:$('dispatch')})
+ return observer
+}
 function dispatchConnect(city){
  const s=dispatchState={key:marchKey(city),route:'marches',seq:0}
  $('dispatchOpen').disabled=false
@@ -14,19 +78,25 @@ function dispatchConnect(city){
  $('dispatchReports').onclick=()=>dispatchLoad('reports')
  $('dispatchReload').onclick=()=>dispatchLoad(s.route)
  $('dispatchNext').onclick=()=>{if(s.next&&!s.read)dispatchLoad(s.route,s.next)}
+ void syncBattleHint(s)
  const resume=()=>{
-  if(s!==dispatchState||!$('dispatch').open)return
+  if(s!==dispatchState)return
+  if(document.hidden)clearBattleHint(s)
+  else void syncBattleHint(s)
+  if(!$('dispatch').open)return
   if(document.hidden)dispatchReset()
   else if(!s.read)dispatchLoad(s.route)
  }
  document.addEventListener('visibilitychange',resume)
  window.addEventListener('online',resume)
  window.addEventListener('pageshow',e=>{if(e.persisted)resume()})
- window.addEventListener('pagehide',()=>{if(s===dispatchState)dispatchReset()})
+ window.addEventListener('pagehide',()=>{if(s===dispatchState){clearBattleHint(s);dispatchReset()}})
 }
 function dispatchReset(){
  const s=dispatchState
  s.seq++
+ s.observer?.disconnect()
+ s.observer=null
  s.read?.abort()
  s.read=null
  clearInterval(s.clock)
@@ -40,10 +110,14 @@ function dispatchChanged(){
  const s=dispatchState
  if(!s)return
  if(!online.token||online.expired||s.key!==marchKey(online.city)){
+  clearBattleHint(s)
   dispatchReset()
   $('dispatch').close()
   $('dispatchOpen').disabled=true
- }else if($('dispatch').open&&!document.hidden&&!s.read&&s.rev&&s.rev!==online.city.read_rev){
+  return
+ }
+ if(!s.summary && s.summaryRev!==online.city.read_rev)void syncBattleHint(s)
+ if($('dispatch').open&&!document.hidden&&!s.read&&s.rev&&s.rev!==online.city.read_rev){
   dispatchLoad(s.route)
  }
 }
@@ -115,7 +189,10 @@ function dispatchRender(s,page,current){
   if(item.battle_at){
    const side=item.role==='attacker'?'攻方':'守方'
    const result=item.winner===3?'平局':item.winner===1?'攻方胜':'守方胜'
-   line(result+' · 我方为'+side,'strong')
+   const title=line(result+' · 我方为'+side,'strong')
+   title.dataset.report=item.id
+   s.observer??=watchBattleReports(s,current)
+   s.observer.observe(title)
    line('交战时间 '+local(item.battle_at))
    line('攻方参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人')
    line('守方参战 '+item.defenders+' 人，损失 '+item.defender_loss+' 人')

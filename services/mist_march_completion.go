@@ -243,7 +243,16 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 			return err
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO battle_report(world_id,march_id,ruleset_id,attacker_id,defender_id,attacker_city_id,defender_city_id,report_type,result,attacker_snapshot,defender_snapshot,casualties,loot,combat_log,random_seed,battle_at) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?,?,0,?)`, src.World, e.Subject, w.Ruleset, src.Member, dst.Member, e.Peer, e.City, result.Winner, raw[0], raw[1], raw[2], raw[3], raw[4], e.Due); err != nil {
+	report, err := tx.ExecContext(ctx, `INSERT INTO battle_report(world_id,march_id,ruleset_id,attacker_id,defender_id,attacker_city_id,defender_city_id,report_type,result,attacker_snapshot,defender_snapshot,casualties,loot,combat_log,random_seed,battle_at) VALUES(?,?,?,?,?,?,?,1,?,?,?,?,?,?,0,?)`, src.World, e.Subject, w.Ruleset, src.Member, dst.Member, e.Peer, e.City, result.Winner, raw[0], raw[1], raw[2], raw[3], raw[4], e.Due)
+	if err != nil {
+		return err
+	}
+	reportID, err := report.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `INSERT INTO battle_notification(report_id,world_player_id,city_id)
+ VALUES (?,?,?),(?,?,?)`, reportID, src.Member, e.Peer, reportID, dst.Member, e.City); err != nil {
 		return err
 	}
 	if survivors > 0 {

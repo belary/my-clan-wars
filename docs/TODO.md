@@ -2,6 +2,15 @@
 
 [整体开发计划](DEVELOPMENT_PLAN.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
+## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
+
+- [x] 到达结算写入战报及双方各一条提醒，按我方身份显示结果。
+- [x] 重复唤醒保留唯一战报和两条提醒。
+- [x] 离线保留未读。查看战报按可见条目标记，双方互不影响。
+- [x] 第三方不能查看或清除其他玩家的提醒。
+
+独立 outbox 暂缓。首版只做站内提醒，不接世界广播、返程提醒或外部推送。
+
 ## 已完成 · 城市 Actor 核心 12/12
 
 [唯一勾选清单](plans/2026-12-27-march-settlement-implementation.md#checks)已记录 S1～S12。S6 完成建筑及动态资产复用，S10 和 S11 完成 v16 数据库围栏、同机双 Worker 调度与接管。[实测记录](VALIDATION.md#actor-results)区分了不同版本。
@@ -9,8 +18,6 @@
 **[S12](plans/2026-12-27-march-settlement-implementation.md#s12) 核心完成。** 围栏版协调扫描 50×60 秒（3000/3000、P95 503.5 ms）、129 路页界、真实 Pulsar 同片等待、旧票自然到期及 DB-only / 本地扫描撤回通过。不重跑 HC、HO 全套或扩大容量。
 
 - [ ] 上线前：真两台物理主机、网络分区与长稳，生产停写排空后升级 v14～v16。
-- [ ] 独立战果通知 outbox（不计 S12）。
-- 下一条研发线：独立世界通知与百科 W07，合并前对齐 v16 和 M16；本轮不动该分支。
 
 ## 已完成 · 多城攻防热点优化（5/5）
 
@@ -49,7 +56,7 @@
 
 ## 后续与上线前
 
-- [世界通知和百科](plans/2026-12-27-world-features-implementation.md)已在 `feat/w07-world-features-integration` 通过 W07～W09，整体 8/8。游戏功能从该分支继续，独立战果通知另列。真实两机和网络分区恢复留到上线前。
+- [世界通知和百科](plans/2026-12-27-world-features-implementation.md)已在 `feat/w07-world-features-integration` 通过 W07～W09，整体 8/8。游戏功能从该分支继续，站内战果提醒已完成。真实两机和网络分区恢复留到上线前。
 - 八种候选兵、分设施队列、侦察、袭掠、同盟集结与援军另评估。普通玩家对战前确定新手保护、反复攻击冷却及同盟边界。正式行军容量在上线前按目标环境和预算另验。
 - [金币 F1](plans/2026-12-13-gold-instant-completion.md) 余同负载对照，当前 25/26。[方案 C 第 10 步](plans/2026-12-21-redis-city-consistency-c.md#checks) 余成本及容量验证。均留到上线前单独确认，目标环境复验另记。
 - [D6 放行门槛](plans/2026-12-20-d6-gates.md)与消息确认专项继续保留。[E1 截止记录](E1_BASELINE.md)不自动续跑。

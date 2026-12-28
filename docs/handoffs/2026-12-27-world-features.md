@@ -8,7 +8,7 @@
 
 ## 试玩世界动态与游戏百科
 
-在 W07 集成工作树根目录启动，复用 [启动手册](../STARTUP_AND_UPGRADE.md#手动启动) 的独立 v16 四资源试玩库、世界和开发玩家。空库先按手册迁移并运行 `init-mist`，保留返回的 `world_id`、`faction_id` 和 `player_id`。试玩所需的 `island.js`、`world.js`、`village.js` 和 `cc0/` 放在工作树的 `.local/field-draft/`。
+在 W07 集成工作树根目录启动，复用 [启动手册](../STARTUP_AND_UPGRADE.md#手动启动) 的独立 v17 四资源试玩库、世界和开发玩家。空库先按手册迁移并运行 `init-mist`，保留返回的 `world_id`、`faction_id` 和 `player_id`。试玩所需的 `island.js`、`world.js`、`village.js` 和 `cc0/` 放在工作树的 `.local/field-draft/`。
 
 在本地 PowerShell 已设置独立库的 `SLG_DSN` 后执行以下命令。示例使用空闲回环端口 18077。开启世界动态的实例共用同一个独立密钥。
 
@@ -64,7 +64,7 @@ go test -count=1 -timeout 4m -v ./controllers -run '^TestMySQLWorldFeaturesPlay$
 
 ## W09 开关操作与回退
 
-W09 已验证单项关闭、全关、重新开启与退回原 v16 构建，见[验收记录](../VALIDATION.md#w09)。两项开关继续默认关闭。使用同一份独立 v16 数据库和已有玩家。
+W09 已验证单项关闭、全关、重新开启与退回原 v16 构建，见[验收记录](../VALIDATION.md#w09)。两项开关继续默认关闭。以下为历史 v16 验收操作，仅限原 v16 代码和独立 v16 库。当前集成分支已升级到 v17，不能用旧程序连接升级后的库。
 
 1. 要关闭一项，在当前本地 YAML 将对应开关设为 `false`。全关时两项都设为 `false`。正常停服务，从同一集成构建启动 HTTP 进程，再刷新试玩页面。关闭项的入口、静态模块和接口都停止使用。
 2. 要回退构建，停止当前 HTTP 与 Worker 进程，使用原 v16 构建 `c5fd184` 及同版本试玩静态文件启动。原版 YAML 使用原有参数，不包含 `world_notices_enabled` 与 `encyclopedia_enabled`。MySQL 保持 v16，保留待处理事件、旧订单与玩家存档，原版 Worker 继续履约。

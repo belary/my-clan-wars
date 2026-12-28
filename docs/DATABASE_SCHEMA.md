@@ -1,8 +1,8 @@
 # 数据库表与字段说明
 
-本字典对应迁移 1～16。现有 30 张业务与协调表，另有 `schema_migration`，合计 31 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
+本字典对应迁移 1～17。现有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v16](#actor-schema)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v17](#battle-notification)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -36,6 +36,7 @@
 | [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
 | [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
 | [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，[参与方查询已通过](VALIDATION.md#m14) |
+| [battle_notification](#battle-notification) | 站内战果提醒 | v17，攻守双方各一条，独立已读 |
 | [cfg_building](#cfg_building) | 建筑类型 | 当前使用 |
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
@@ -612,3 +613,18 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 | [16](../migrations/000016_actor_fence.up.sql) · city_actor_fence | world_id、owner VARCHAR(96)、epoch、lease_until DATETIME(6) | 既有城市回填，新城自动初始化。按数据库时间和持有代次校验，两城按 ID 顺序一起领取。旧持有者不能继续通过服务写入 |
 
 库存、水位、余数、队头和活跃行军关联仍由事务核实。单凭同秒或相同 `read_rev` 不能复用明细。候选在双城事务成功后才发布。提交不明、接管或代次不匹配时丢弃或重读。围栏由服务执行，禁止旧程序混写、手工改代次或通过 DDL 绕过触发器。见[停写升级](STARTUP_AND_UPGRADE.md#升级已有数据库)及[开关撤回](STARTUP_AND_UPGRADE.md#actor-switches)。
+
+<a id="battle-notification"></a>
+
+## 站内战果提醒 · 迁移 17
+
+[迁移 17](../migrations/000017_battle_notification.up.sql) 新增 battle_notification。到达结算取得新战报 ID 后，在原双城事务中一次写入攻守双方。触发点只有战报生成，出征回执和返程结算不生成提醒。旧战报不补发。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| report_id | BIGINT UNSIGNED | 关联 battle_report，胜负及详情仍取原战报 |
+| world_player_id | BIGINT UNSIGNED | 收件世界成员，与 report_id 构成主键 |
+| city_id | BIGINT UNSIGNED | 收件方参战城市 |
+| read_at | DATETIME(3) NULL | 首次阅读的 UTC 时间，NULL 表示未读 |
+
+索引 idx_battle_unread 按 world_player_id、city_id、read_at、report_id 排列。接口从认证玩家、世界与城市解析收件人。阅读只更新本人本城指定记录，不推进城市版本，不改战报、战利品和订单。无新增触发器、外键或消息中间件依赖。
