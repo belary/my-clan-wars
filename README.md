@@ -1,6 +1,6 @@
 # 雾海诸邦：SLG 经营闭环原型
 
-**2026-12-28 · [办公室接手](docs/handoffs/2026-12-28-office.md)**　主线已合入行军 M16。[城市 Actor 实施清单](docs/plans/2026-12-27-march-settlement-implementation.md#checks)完成 11/12，下一项为 S12。v16 围栏版已验证同机双进程短窗和崩溃接管，持续 50 战/秒尚待验证。世界通知与百科进度 5/8，保存在独立分支 `feat/world-features-20261227`，尚未合入。
+**2026-12-28 · [办公室接手](docs/handoffs/2026-12-28-office.md)**　主线已合入行军 M16。[城市 Actor 实施清单](docs/plans/2026-12-27-march-settlement-implementation.md#checks)完成 11/12，S12 最终围栏版 50×60 秒 3000/3000 窗内完成、P95 503.5 ms，零积压；待补分攻、消息与撤回。真实两机及长稳留上线前。世界通知与百科进度 5/8，保存在独立分支 `feat/world-features-20261227`，尚未合入。
 
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前服务要求 MySQL 迁移 1–16，快捷脚本会自动迁移目标库。
 

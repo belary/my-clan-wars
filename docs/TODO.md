@@ -6,7 +6,7 @@
 
 [唯一勾选清单](plans/2026-12-27-march-settlement-implementation.md#checks)已记录 S1～S11。S6 完成建筑及动态资产复用，S10 和 S11 完成 v16 数据库围栏、同机双 Worker 调度与接管。[实测记录](VALIDATION.md#actor-results)区分了不同版本。
 
-**下一项为 [S12](plans/2026-12-27-march-settlement-implementation.md#s12)。** 先用围栏版做一次协调扫描 50×60 秒，按需补 129 路和同片等待，保留在途队伍做撤回。只跟进实际失败或性能缺口，不重跑 HC、HO 全套。
+**下一项为 [S12](plans/2026-12-27-march-settlement-implementation.md#s12)。** 围栏版协调扫描 50×60 秒已达标（3000/3000、P95 503.5 ms），不再重跑；只补 129 路和同片等待，保留在途队伍做撤回。只跟进实际失败或性能缺口，不重跑 HC、HO 全套。
 
 ## 已完成 · 多城攻防热点优化（5/5）
 

@@ -2,7 +2,7 @@
 
 ## 2026-12-28 当前开发顺序
 
-先按[办公室接手](handoffs/2026-12-28-office.md)核对 `main` 和 v16 环境，再做 [S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)。只补当前版本缺少的核心证据。有实际瓶颈再改代码，每完成一项同步清单、实测和提交。
+先按[办公室接手](handoffs/2026-12-28-office.md)核对 `wip/actor-handoff-20261227` 和 v16 环境，再做 [S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)。只补当前版本缺少的核心证据。有实际瓶颈再改代码，每完成一项同步清单、实测和提交。
 
 **行军 M01～M16 已完成并合入本地 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
@@ -16,7 +16,7 @@
 | [训练与驻军](#training) | A～D 阶段 T01～T16 已通过。实施 16/16，兵营、集结点、首局对账及关闭接单演练完成 |
 | [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
-| [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S11 核心完成，11/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。围栏版同机双进程 50×2 秒，100/100 窗内完成，均值 14.462 ms/战。[此前 50×60 秒](VALIDATION.md#actor-results)为无围栏版本。S12 未验收 |
+| [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S11 核心完成，11/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 容量通过，待补分攻、消息和撤回 |
 | [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/world-features-20261227` 完成 W01、W03～W06（5/8），主线未集成。W02 取消，使用现实时间。W07 对齐 v16 和 M16 页面，W08～W09 后续验收，和 S12 分开运行 |
 | 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
