@@ -18,7 +18,7 @@ func processMarchDataset(t *testing.T) (*dataset, services.MarchReceipt, service
 
 func processMarchDatasetWith(t *testing.T, before func(*dataset)) (*dataset, services.MarchReceipt, services.Wake) {
 	t.Helper()
-	d := trainingDataset(t, 2)
+	d := trainingDatasetAt(t, 2, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 	db, ctx := d.game.DB, t.Context()
 	src, dst := d.cities[0], d.cities[1]
 	_, err := db.Exec("UPDATE cfg_troop SET speed_tiles_per_hour=1000000 WHERE ruleset_id=(SELECT ruleset_id FROM game_world WHERE id=?)", d.world)

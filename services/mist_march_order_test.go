@@ -40,6 +40,7 @@ func TestMySQLMarchDeparture(t *testing.T) {
 	db, ctx := f.s.DB, t.Context()
 	from := MarchTarget(base)
 	to := addMarchCity(t, f, "destination")
+	f.clock.Add(24 * 3600)
 	sel := marchSelectionFor(t, f, to.City, 2)
 	for _, check := range []struct {
 		source MarchTarget
@@ -136,8 +137,9 @@ func expectInvalidMarchRebuild(t *testing.T, f *fixture) {
 func TestMySQLMarchRollback(t *testing.T) {
 	f, base := trainingFixture(t)
 	db, ctx := f.s.DB, t.Context()
-	startMarchTroops(t, f, base, 2)
 	destination := addMarchCity(t, f, "rollback-destination")
+	f.clock.Add(24 * 3600)
+	startMarchTroops(t, f, base, 2)
 	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
 	f.clock.Add(1) // Produce a ledger row during the failed departure attempts.
 	from := MarchTarget(base)

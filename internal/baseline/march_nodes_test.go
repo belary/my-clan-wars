@@ -48,7 +48,7 @@ func postMarch(a api, path, body string) marchHTTPReply {
 }
 
 func TestMarchTwoAPIs(t *testing.T) {
-	d := trainingDataset(t, 4)
+	d := trainingDatasetAt(t, 4, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 	bin := buildTrainingBinary(t)
 	ctx, db := t.Context(), d.game.DB
 	tokens := make([]string, len(d.cities))

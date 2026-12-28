@@ -3,6 +3,8 @@
 // duplicate browser writes. MySQL still arbitrates different clients.
 let march=null
 const marchErrors={
+ march_target_protected:'目标仍在建城后的 24 小时新手保护期内，请选择其他城市。',
+ march_attack_cooldown:'距离上次交战尚未满 2 小时，请稍后再攻此城或选择其他目标。',
  march_disabled:'本世界暂未开放出征。',
  march_pending:'已有队伍在外，归队后才能再出征。',
  missing_prerequisite:'请先建成 1 级集结点。',
@@ -158,7 +160,7 @@ async function marchPreview(){
    '若有幸存者，预计返回 '+local(q.expected_return_at)
   ].join('\n')
   $('marchTerms').hidden=false
-  marchText('确认后不可撤回。实际时刻以受理回执为准。')
+  marchText(q.breaks_protection?'发兵成功将立即解除你的新手保护。确认后不可撤回。':'确认后不可撤回。实际时刻以受理回执为准。')
  }catch(e){
   if(marchCurrent(s)&&s.serial===serial)marchText(marchErrors[e.code]||'暂时无法预览，请稍后重试。')
  }finally{

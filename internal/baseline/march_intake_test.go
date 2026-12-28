@@ -31,7 +31,7 @@ func TestMarchIntakeRestart(t *testing.T) {
 }
 
 func marchIntakeRestart(t *testing.T, bin string, broker config.Config) {
-	d := trainingDataset(t, 2)
+	d := trainingDatasetAt(t, 3, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 	db, ctx := d.game.DB, t.Context()
 	src, dst := d.cities[0], d.cities[1]
 	other, err := d.game.CreateMistWorld(ctx, "intake-control", 43, os.DirFS("../../docs/design"))
@@ -143,7 +143,7 @@ func marchIntakeRestart(t *testing.T, bin string, broker config.Config) {
 			must(t, db.QueryRow("SELECT status FROM army_march WHERE id=?", r.MarchID).Scan(&status))
 			return status == stage
 		})
-		checkMarchStage(t, d, r.MarchID, stage)
+		checkMarchStageAt(t, d, r.MarchID, stage, r.Preview.Target)
 		checkGate(0)
 		for _, node := range []*cacheNode{a, b} {
 			var c models.City
@@ -195,6 +195,11 @@ func marchIntakeRestart(t *testing.T, bin string, broker config.Config) {
 	a.expect(t, path, body("second", first.Preview.Version, 1), 409, "march_disabled")
 	gate(1)
 	replay()
+	// Reopening does not clear the first city's cooldown. Use a second eligible target.
+	a.expect(t, path, body("second", first.Preview.Version, 1), 409, "march_attack_cooldown")
+	dst = d.cities[2]
+	must(t, db.QueryRow("SELECT t.x,t.y FROM city c JOIN map_tile t ON t.id=c.tile_id WHERE c.id=?", dst.city).Scan(&x, &y))
+	preview = fmt.Sprintf("%s/preview?x=%d&y=%d&troop_code=obs_shield&quantity=1", path, x, y)
 	second := depart("second")
 	if second.MarchID == first.MarchID {
 		t.Fatal("reused march")
@@ -287,7 +292,7 @@ func m16ClosedBurst(t *testing.T, d *dataset, a, b *cacheNode, path, old, newBod
 	t.Logf("both city locks held: rejected=8 replayed=8 admission retries=%d elapsed=%s", busy, time.Since(start))
 }
 
-func m16Reconcile(t *testing.T, d *dataset, first, second services.MarchReceipt) [2]string {
+func m16Reconcile(t *testing.T, d *dataset, first, second services.MarchReceipt) [3]string {
 	t.Helper()
 	db := d.game.DB
 	var commands, marches, reports, events, pending int
@@ -301,7 +306,7 @@ func m16Reconcile(t *testing.T, d *dataset, first, second services.MarchReceipt)
 		t.Fatal(commands, marches, reports, events, pending)
 	}
 	for _, r := range []services.MarchReceipt{first, second} {
-		checkMarchStage(t, d, r.MarchID, 2)
+		checkMarchStageAt(t, d, r.MarchID, 2, r.Preview.Target)
 		var arrival, home int64
 		var at, back time.Time
 		var raw, loot []byte
@@ -326,7 +331,7 @@ func m16Reconcile(t *testing.T, d *dataset, first, second services.MarchReceipt)
 				reason      int
 				delta       int64
 			}{
-				{arrival, d.cities[1].city, 3, -taken.Array()[j]},
+				{arrival, r.Preview.Target, 3, -taken.Array()[j]},
 				{home, d.cities[0].city, 4, result.Received.Array()[j]},
 			} {
 				var sum int64
@@ -341,7 +346,7 @@ func m16Reconcile(t *testing.T, d *dataset, first, second services.MarchReceipt)
 	}
 
 	// Compare stored values rather than a projection that advances with time.
-	var snapshot [2]string
+	var snapshot [3]string
 	for i, c := range d.cities {
 		must(t, db.QueryRow(`SELECT JSON_ARRAY(read_rev,settled_at,wood,clay,iron,crop,
  wood_carry,clay_carry,iron_carry,crop_carry,crop_rate,

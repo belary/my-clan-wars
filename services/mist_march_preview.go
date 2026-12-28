@@ -11,12 +11,14 @@ import (
 )
 
 var (
-	ErrMarchDisabled = errors.New("march intake is closed")
-	ErrMarchPending  = errors.New("source already has a march")
-	ErrMarchTarget   = errors.New("destination is unavailable")
-	ErrMarchTroops   = errors.New("not enough available troops")
-	ErrMarchReceipt  = errors.New("march receipt unavailable")
-	ErrMarchUnknown  = errors.New("check original march result")
+	ErrMarchDisabled  = errors.New("march intake is closed")
+	ErrMarchProtected = errors.New("destination has beginner protection")
+	ErrMarchCooldown  = errors.New("repeat attack cooldown is active")
+	ErrMarchPending   = errors.New("source already has a march")
+	ErrMarchTarget    = errors.New("destination is unavailable")
+	ErrMarchTroops    = errors.New("not enough available troops")
+	ErrMarchReceipt   = errors.New("march receipt unavailable")
+	ErrMarchUnknown   = errors.New("check original march result")
 )
 
 type MarchTarget struct{ World, Player, City int64 }
@@ -33,17 +35,18 @@ func (c MarchSelection) valid() bool {
 }
 
 type MarchPreview struct {
-	Target         int64     `json:"target_city_id,string"`
-	X              int       `json:"x"`
-	Y              int       `json:"y"`
-	Quantity       int64     `json:"quantity,string"`
-	Remaining      int64     `json:"remaining,string"`
-	Seconds        int64     `json:"seconds"`
-	MaxCarry       int64     `json:"max_carry,string"`
-	Upkeep         int64     `json:"upkeep_per_hour,string"`
-	Arrival        time.Time `json:"arrival_at"`
-	ExpectedReturn time.Time `json:"expected_return_at"`
-	Version        string    `json:"quote_version"`
+	BreaksProtection bool      `json:"breaks_protection,omitempty"`
+	Target           int64     `json:"target_city_id,string"`
+	X                int       `json:"x"`
+	Y                int       `json:"y"`
+	Quantity         int64     `json:"quantity,string"`
+	Remaining        int64     `json:"remaining,string"`
+	Seconds          int64     `json:"seconds"`
+	MaxCarry         int64     `json:"max_carry,string"`
+	Upkeep           int64     `json:"upkeep_per_hour,string"`
+	Arrival          time.Time `json:"arrival_at"`
+	ExpectedReturn   time.Time `json:"expected_return_at"`
+	Version          string    `json:"quote_version"`
 }
 
 type marchSnapshot struct {
@@ -108,6 +111,35 @@ func loadMarchCity(ctx context.Context, tx *sql.Tx, worldID int64, id int64, x, 
 		err = ErrMarchTarget
 	}
 	return city, tile, err
+}
+
+// The initial wood grant records the founding second in game time, including
+// accelerated saves. Only a committed PvP departure ends protection early.
+// Both preview and the locked acceptance path call this before removing troops.
+func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, target int64, at time.Time) (bool, error) {
+	const protected = `(SELECT l.effective_at > ? AND NOT EXISTS (
+  SELECT 1 FROM army_march m WHERE m.world_id=c.world_id AND m.world_player_id=c.world_player_id
+  AND m.march_type IN (1,2) AND m.target_city_id IS NOT NULL)
+ FROM city c JOIN resource_ledger l ON l.world_id=c.world_id AND l.city_id=c.id
+  AND l.source_type=3 AND l.source_id=c.id AND l.resource_type=1 AND l.line_no=1
+ WHERE c.world_id=? AND c.id=?)`
+	const query = "SELECT " + protected + ", " + protected + `, EXISTS (
+ SELECT 1 FROM battle_report WHERE world_id=? AND attacker_id=? AND defender_city_id=?
+ AND report_type IN (1,2) AND battle_at>?)`
+	cutoff := at.Add(-24 * time.Hour)
+	var own, theirs, cooling bool
+	err := tx.QueryRowContext(ctx, query, cutoff, world, source, cutoff, world, target,
+		world, member, target, at.Add(-2*time.Hour)).Scan(&own, &theirs, &cooling)
+	if err != nil {
+		return false, err
+	}
+	if theirs {
+		return false, ErrMarchProtected
+	}
+	if cooling {
+		return false, ErrMarchCooldown
+	}
+	return own, nil
 }
 
 func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
@@ -184,6 +216,10 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if err != nil {
 		return out, err
 	}
+	breaksProtection, err := marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at)
+	if err != nil {
+		return out, err
+	}
 	upkeep, err := state.Upkeep()
 	if err != nil {
 		return out, err
@@ -195,7 +231,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		Selection                           MarchSelection
 		Terms                               marchSnapshot
 	}{t.World, state.Member, t.City, tile, target.ID, selection, out.snapshot})
-	out.preview = MarchPreview{target.ID, selection.X, selection.Y, selection.Quantity, terms.Remaining, terms.Seconds, terms.MaxCarry,
+	out.preview = MarchPreview{breaksProtection, target.ID, selection.X, selection.Y, selection.Quantity, terms.Remaining, terms.Seconds, terms.MaxCarry,
 		upkeep, terms.Arrival, terms.ExpectedReturn, key.hash}
 	return out, err
 }

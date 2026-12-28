@@ -143,6 +143,8 @@ func m15Opening(t *testing.T, live, repeat bool) {
 					}
 				}
 			}
+			// Keep the historical M15 opening as the economic baseline, then wait for PvP.
+			wait(start.Add(24 * time.Hour))
 			attack(3)
 			for i, p := range players {
 				q, e := s.TrainingPreview(ctx, p, codes[i], 1)
@@ -153,6 +155,7 @@ func m15Opening(t *testing.T, live, repeat bool) {
 				t.Logf("first return city=%d can train=%d", p.City, q.Max)
 			}
 			if repeat {
+				wait(marches[0].Preview.Arrival.Add(2 * time.Hour))
 				attack(1)
 			}
 			build(SiteCommand{2, "crop", 1})

@@ -27,6 +27,7 @@ func (a *arena) prepareLegal(t *testing.T, add func() MarchTarget) {
 	hcMust(t, a.s.Tick(t.Context()))
 	q, err := a.s.TrainingPreview(t.Context(), TrainingTarget(train), "obs_shield", 1)
 	hcMust(t, err)
+	a.clock.Add(24 * 3600)
 	sel := marchSelectionFor(t, a.fixture, dst.City, 2)
 	p, err := a.s.MarchPreview(t.Context(), src, sel)
 	hcMust(t, err)
