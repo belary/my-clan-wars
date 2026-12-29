@@ -2,7 +2,7 @@
 
 本字典对应迁移 1～17。现有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v17](#battle-notification)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v18](#neutral-camps)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -36,7 +36,7 @@
 | [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
 | [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
 | [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，[参与方查询已通过](VALIDATION.md#m14) |
-| [battle_notification](#battle-notification) | 站内战果提醒 | v17，攻守双方各一条，独立已读 |
+| [battle_notification](#battle-notification) | 站内战果提醒 | v17，接收方独立已读 |
 | [cfg_building](#cfg_building) | 建筑类型 | 当前使用 |
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
@@ -628,3 +628,13 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 | read_at | DATETIME(3) NULL | 首次阅读的 UTC 时间，NULL 表示未读 |
 
 索引 idx_battle_unread 按 world_player_id、city_id、read_at、report_id 排列。接口从认证玩家、世界与城市解析收件人。阅读只更新本人本城指定记录，不推进城市版本，不改战报、战利品和订单。无新增触发器、外键或消息中间件依赖。
+
+<a id="neutral-camps"></a>
+
+## v18 中立营地
+
+[迁移 18](../migrations/000018_neutral_camps.up.sql)保留已有地形及玩家战斗记录。营地使用 `army_march.march_type=5`，关联已有地块，目标城市为空。出征条款保存营地配置。索引 `idx_march_camp` 支持按世界、进攻方世界成员和地块查询恢复时间。
+
+营地到达使用 `world_event.event_type=5`，优先级 40，事件归出发城，`peer_city_id=0`。玩家到达仍为类型 3，要求两座不同的城。归队仍使用类型 4。营地战报为 `report_type=4`，防守成员和城市均为空，玩家战报仍要求两者存在。迁移无新表或外键。
+
+独立 MySQL 8.4.7 实测空库迁移成功。使用 `d616127` 初始化的 v17 独立库升级并重复执行成功，保留 1 个世界和 16,384 个地块。

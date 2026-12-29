@@ -4,7 +4,7 @@
 
 **当前游戏功能开发**　唯一活跃分支为 `feat/w07-world-features-integration`。世界通知与百科 W07～W09 已验收，整体 8/8。[站内战果提醒](docs/VALIDATION.md#battle-notifications)已完成，核心验收 4/4。新战斗在「行军与战报」旁显示我方战果或未读数，点击查看。见[试玩与接手](docs/handoffs/2026-12-27-world-features.md#w07-play)及[分支归档](docs/handoffs/2026-12-28-office.md#branch-status)。
 
-**[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 2/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)设计已确认，下一步实施地图营地与数据库迁移。见[晚间总结与接手](docs/handoffs/2026-12-28-home.md)。
+**[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 2/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)已完成地图选址及 v18 迁移验证，下一步接入出征和结算。见[晚间总结与接手](docs/handoffs/2026-12-28-home.md)。
 
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支要求 MySQL 迁移 1–17，main 的 v16 程序不能连接升级后的库，快捷脚本会自动迁移目标库。
 
@@ -34,7 +34,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、出征、战报及归队均已完成隔离试玩，两者接单默认关闭。联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.28-battle-v17` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–17，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.29-camps-v18` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–18，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 

@@ -54,10 +54,11 @@ func mistTile(seed int64, x, y int) (int, bool, string) {
 }
 
 type MapCell struct {
-	X       int    `json:"x"`
-	Y       int    `json:"y"`
-	Kind    string `json:"kind"`
-	Village string `json:"village,omitempty"`
+	X       int      `json:"x"`
+	Y       int      `json:"y"`
+	Kind    string   `json:"kind"`
+	Village string   `json:"village,omitempty"`
+	Camp    *MapCamp `json:"camp,omitempty"`
 }
 
 type MistLevelInfo struct {
@@ -77,6 +78,33 @@ type MistGuide struct {
 	Catalog map[string]*MistBlueprint `json:"catalog"`
 }
 
+type mapTile struct {
+	MapCell
+	id       int64
+	occupied bool
+}
+
+func mistMapTiles(ctx context.Context, tx *sql.Tx, worldID int64, x, y int) ([]mapTile, error) {
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "map"), `SELECT t.id,t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(IF(c.status=1,c.name,NULL),''),c.id IS NOT NULL
+ FROM map_tile t LEFT JOIN city c ON c.tile_id=t.id AND c.world_id=t.world_id
+ WHERE t.world_id=? AND t.x BETWEEN ? AND ? AND t.y BETWEEN ? AND ? ORDER BY t.y,t.x`, worldID, max(0, x-8), x+8, max(0, y-4), y+4)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var tiles []mapTile
+	for rows.Next() {
+		var tile mapTile
+		if err = rows.Scan(&tile.id, &tile.X, &tile.Y, &tile.Kind, &tile.Village, &tile.occupied); err != nil {
+			return nil, err
+		}
+		if math.Hypot(float64(tile.X-x)/8, float64(tile.Y-y)/4) <= 1 {
+			tiles = append(tiles, tile)
+		}
+	}
+	return tiles, rows.Err()
+}
+
 // Only send the visible neighbourhood, never player identifiers, hidden
 // settlement names or the world seed. The static catalog is read on entry.
 func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID int64) (MistGuide, error) {
@@ -92,10 +120,11 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	if err != nil {
 		return out, err
 	}
-	var ruleset int64
+	var ruleset, seed int64
+	var capital bool
 	var code string
 	var published sql.NullTime
-	err = tx.QueryRowContext(sqlstats.Stage(ctx, "home"), `SELECT r.id,r.code,IF(r.status=1,r.published_at,NULL),t.x,t.y,c.name FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &published, &out.Home.X, &out.Home.Y, &out.Home.Village)
+	err = tx.QueryRowContext(sqlstats.Stage(ctx, "home"), `SELECT r.id,r.code,IF(r.status=1,r.published_at,NULL),t.x,t.y,c.name,w.map_seed,c.is_capital FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &published, &out.Home.X, &out.Home.Y, &out.Home.Village, &seed, &capital)
 	if err != nil {
 		return out, err
 	}
@@ -103,27 +132,26 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, ErrInvalid
 	}
 	x, y := out.Home.X, out.Home.Y
-	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "map"), `SELECT t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(c.name,'') FROM map_tile t LEFT JOIN city c ON c.tile_id=t.id AND c.world_id=t.world_id AND c.status=1
- WHERE t.world_id=? AND t.x BETWEEN ? AND ? AND t.y BETWEEN ? AND ? ORDER BY t.y,t.x`, worldID, max(0, x-8), x+8, max(0, y-4), y+4)
+	tiles, err := mistMapTiles(ctx, tx, worldID, x, y)
 	if err != nil {
 		return out, err
 	}
-	defer rows.Close()
-	for rows.Next() {
-		var cell MapCell
-		if err = rows.Scan(&cell.X, &cell.Y, &cell.Kind, &cell.Village); err != nil {
-			return out, err
+	camps := make(map[int64]MapCamp)
+	if capital {
+		for _, c := range placeMistCamps(seed, x, y, tiles) {
+			d := c.def
+			camps[c.tile.id] = MapCamp{d.Code, d.Name, d.Description, d.Threat, d.Recommended, d.Resources}
 		}
-		if math.Hypot(float64(cell.X-x)/8, float64(cell.Y-y)/4) > 1 {
-			continue
+	}
+	for _, tile := range tiles {
+		cell := tile.MapCell
+		if camp, ok := camps[tile.id]; ok {
+			cell.Camp = &camp
 		}
 		if cell.X == x && cell.Y == y {
 			out.Home.Kind = cell.Kind
 		}
 		out.Cells = append(out.Cells, cell)
-	}
-	if err = rows.Err(); err != nil {
-		return out, err
 	}
 	catalog, err := s.loadReadCatalog(ctx, tx, catalogKey{ruleset, faction, published.Time})
 	if err != nil {
