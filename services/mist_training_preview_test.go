@@ -54,7 +54,7 @@ func TestMySQLTrainingPreview(t *testing.T) {
 		}
 		return q
 	}
-	if q := preview("obs_shield", 3); q.Max != 0 || !reflect.DeepEqual(q.Reasons, []string{"missing_prerequisite"}) || len(q.Options) != 1 {
+	if q := preview("obs_shield", 3); q.Max != 0 || !reflect.DeepEqual(q.Reasons, []string{"missing_prerequisite"}) || len(q.Options) != 2 {
 		t.Fatal(q)
 	}
 	for _, tc := range []struct {
@@ -79,7 +79,7 @@ func TestMySQLTrainingPreview(t *testing.T) {
 		t.Fatal(err)
 	}
 	qForest, err := f.s.TrainingPreview(ctx, TrainingTarget{f.world, player, joined.CityID}, "for_spear", 1)
-	if err != nil || len(qForest.Options) != 1 || qForest.Options[0].Code != "for_spear" {
+	if err != nil || len(qForest.Options) != 2 || qForest.Options[0].Code != "for_spear" {
 		t.Fatal(qForest, err)
 	}
 	building := trainingBarracks(t, f, target)

@@ -34,7 +34,7 @@ $env:SLG_INSTANCE_ID = 'migration-01'
 if ($LASTEXITCODE -ne 0) { throw '迁移失败，停止启动并检查 DDL 和版本表' }
 ```
 
-程序内嵌迁移 1–19。已执行版本校验原摘要。空库迁移后无游戏世界和玩家，需要预先准备隔离测试数据。禁止在部署模式执行 init、init-mist 或合并启动 serve。
+程序内嵌迁移 1–20。G06.1 开发包仅用于独立测试库，禁止升级现有试玩档。已执行版本校验原摘要。空库迁移后无游戏世界和玩家，需要预先准备隔离测试数据。禁止在部署模式执行 init、init-mist 或合并启动 serve。
 
 迁移后在目标库执行以下只读查询。确认版本共 17 条、最小 1、最大 17。核对已有世界的开关，未经确认不开新单。若 v12 或 v13 预检拒绝历史数据，保留现场并检查表结构与数据来源，禁止清空记录或补写版本。已有 v13 行军数据随库保留。下方事件数用于升级前后核对。关闭 march_enabled 只停新出征，仍需启动同版 Worker 结算在途到达和返程。
 
@@ -46,7 +46,7 @@ SELECT COUNT(*) FROM world_event WHERE subject_type=2 OR event_type IN (3,4);
 
 v17 新增私有战果提醒表，旧战报不补发。v18 增加营地行军、单城到达事件和营地战报约束。v19 增加侦察与多队行军，每城侦察和攻击上限由 game_world.scout_limit、attack_limit 分别设置，默认 3 和 5。升级前排空并停止旧服务，迁移后启动同版 API 和 Worker。
 
-v14～16 分别引入建筑代次、资产代次和城市归属。默认关闭 city_actors、actor_fencing、scan_burst、scan_dynamic。actor_fencing 依赖 city_actors。要撤回围栏，先停止新票并排空所有写者，等待旧票过期（租期 750 ms），再关围栏、按需关闭 Actor，用 v19 重启并核对在途队伍。禁止清空归属表或回退数据库版本。
+v14～16 分别引入建筑代次、资产代次和城市归属。默认关闭 city_actors、actor_fencing、scan_burst、scan_dynamic。actor_fencing 依赖 city_actors。要撤回围栏，先停止新票并排空所有写者，等待旧票过期（租期 750 ms），再关围栏、按需关闭 Actor，用与数据库 Schema 匹配的程序重启并核对在途队伍。禁止清空归属表或回退数据库版本。
 
 ## 3. 启动 API 和 HTTPS 入口
 
@@ -85,7 +85,7 @@ $env:SLG_INSTANCE_ID = 'worker-01'
 
 扫描协调默认关闭。检查到期订单是否完成，核对库存、流水和等级。
 
-API 内部端口和 Worker 的 health_addr 提供 /livez、/readyz、/status。Worker 样例监控地址为 127.0.0.1:18082，仅提供监控和退出控制。存活不依赖数据库。就绪要求服务器非只读、版本恰为 1–19、时钟校验通过且未退出。Broker 不可达而扫描正常时 /status 显示 degraded，仍可就绪。数据库探活 /healthCheck 保留旧含义，仅用于 API。监控路径不经 Nginx 对外代理。
+API 内部端口和 Worker 的 health_addr 提供 /livez、/readyz、/status。Worker 样例监控地址为 127.0.0.1:18082，仅提供监控和退出控制。存活不依赖数据库。就绪要求服务器非只读、版本恰为 1–20、时钟校验通过且未退出。Broker 不可达而扫描正常时 /status 显示 degraded，仍可就绪。数据库探活 /healthCheck 保留旧含义，仅用于 API。监控路径不经 Nginx 对外代理。
 
 退出时先摘除入口流量，独立 Nginx 可在上述前缀目录执行 `nginx.exe -p "$($PWD.Path)/" -c nginx.conf -s quit`。API 和 Worker 分别用 Ctrl+C 停止。Windows 后台进程可预先从环境注入至少 24 字节的随机 SLG_CONTROL_TOKEN，再从回环地址发起以下请求，控制令牌与玩家令牌分别配置。
 

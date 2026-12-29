@@ -33,7 +33,7 @@ func TestMySQLEncyclopedia(t *testing.T) {
 	if err = json.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.Troops) != 1 || a.Troops[0] != fixture.Troops[0] {
+	if len(a.Troops) != 2 || a.Troops[0] != fixture.Troops[0] || a.Troops[1].Code != "obs_light_cav" {
 		t.Fatal("obsidian projection")
 	}
 	for _, b := range a.Buildings {
@@ -71,7 +71,7 @@ func TestMySQLEncyclopedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, err := f.s.Encyclopedia(ctx, TrainingTarget{f.world, p, j.CityID})
-	if err != nil || len(b.Troops) != 1 || b.Troops[0] != fixture.Troops[1] || a.Version == b.Version {
+	if err != nil || len(b.Troops) != 2 || b.Troops[0] != fixture.Troops[1] || b.Troops[1].Code != "for_light_cav" || a.Version == b.Version {
 		t.Fatal("forest projection", err)
 	}
 	for _, bad := range []TrainingTarget{{f.world, p, target.City}, {f.world + 1, p, j.CityID}} {
@@ -85,7 +85,7 @@ func TestMySQLEncyclopedia(t *testing.T) {
 		t.Fatal("intake changed version", err)
 	}
 	// Synthetic old rules in the disposable fixture only.
-	exec(t, db, "DELETE FROM cfg_troop WHERE code='obs_shield'")
+	exec(t, db, "DELETE FROM cfg_troop WHERE code IN ('obs_shield','obs_light_cav')")
 	exec(t, db, "UPDATE cfg_building_level SET effects=JSON_REMOVE(effects,'$.wall_defense_permille','$.wall_flat_defense','$.hide_per_resource_micro')")
 	legacy, err := f.s.Encyclopedia(ctx, target)
 	if err != nil || legacy.Troops == nil || len(legacy.Troops) != 0 {

@@ -125,6 +125,6 @@ func TestMySQLTrainingPublicationAndRelations(t *testing.T) {
 	exec(t, db, "DELETE FROM city_troop WHERE city_id=?", city)
 	exec(t, db, `INSERT INTO game_order(world_id,city_id,queue_type,order_type,troop_type_id,quantity,cost_snapshot,training_snapshot,start_at,finish_at)
  SELECT w.id,?,2,3,t.id,1,JSON_OBJECT(),JSON_OBJECT(),?,TIMESTAMPADD(SECOND,300,?)
- FROM game_world w JOIN cfg_troop t ON t.ruleset_id=w.ruleset_id AND t.faction_id=? WHERE w.id=?`, city, f.s.now(), f.s.now(), f.faction, f.world)
+ FROM game_world w JOIN cfg_troop t ON t.ruleset_id=w.ruleset_id AND t.faction_id=? AND t.unit_class=1 WHERE w.id=?`, city, f.s.now(), f.s.now(), f.faction, f.world)
 	verifyBroken() // A pending training order needs its matching durable event.
 }

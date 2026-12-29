@@ -101,7 +101,7 @@ func trainingConfigs(ctx context.Context, tx *sql.Tx, s citystate.State) ([]trai
 			return nil, err
 		}
 		d.RequiredLevel = config.option.Requirements[d.Facility]
-		if d.Facility != "barracks" || d.RequiredLevel != 1 || d.UnitClass != 1 || len(config.option.Requirements) != 1 ||
+		if !mistTrainingFacility(d.UnitClass, d.Facility) || d.RequiredLevel != 1 || len(config.option.Requirements) != 1 ||
 			!validTrainingCode(d.Code) || d.Name == "" || d.Upkeep <= 0 {
 			return nil, fmt.Errorf("invalid published training configuration")
 		}
@@ -218,6 +218,13 @@ func makeTrainingPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, s citys
 		return p, ErrInvalid
 	}
 	p.preview.Finish = &finish
+	// G06.1: expose the quote but keep cavalry intake closed until mixed
+	// garrison combat and return settlement are ready. Never issue an order token.
+	if p.config.definition.UnitClass == 3 {
+		p.preview.Max = 0
+		p.preview.Reasons = append(p.preview.Reasons, "troop_pending")
+		return p, nil
+	}
 	p.snapshot = models.TrainingSnapshot{Version: 1, Rules: s.Published, Facility: p.config.facility,
 		Level: p.preview.Facility, Permille: effect.TrainPermille, UnitSeconds: p.terms.UnitSeconds, Upkeep: p.config.definition.Upkeep}
 	key, err := commandKey("", struct {

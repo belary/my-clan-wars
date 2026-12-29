@@ -2,7 +2,7 @@
 let training=null
 const trainingReasons={
  batch_limit:'每批最多 20 人',crop_capacity:'可持续供粮',wood:'木材',clay:'黏土',iron:'铁矿',crop:'粮食',
- queue_busy:'已有训练批次',missing_prerequisite:'需已建成的兵营 1 级'
+ queue_busy:'已有训练批次',troop_pending:'轻骑兵暂未开放正式训练'
 }
 const trainingErrors={
  training_disabled:'本世界训练接单已关闭，已有批次继续完成。',
@@ -40,6 +40,7 @@ async function trainingConnect(city){
  $('trainingBar').hidden=false
  $('trainingDialog').close()
  $('trainingOpen').onclick=()=>trainingOpen('barracks')
+ $('stableOpen').onclick=()=>trainingOpen('stable')
  $('garrisonOpen').onclick=()=>trainingOpen('garrison')
  $('trainingPreview').onclick=trainingPreview
  $('trainingQuantity').oninput=()=>{s.quote=null;trainingRender()}
@@ -60,19 +61,25 @@ async function trainingConnect(city){
 async function trainingOptions(s){
  const options=await gameAPI(online.path+'/training/options')
  if(!trainingCurrent(s))return
- const selected=$('trainingTroop').value
  s.options=options.options;s.enabled=options.enabled;s.roster=null
- $('trainingTroop').replaceChildren(...s.options.map(o=>{
+ $('stableOpen').hidden=!s.options.some(o=>o.requirements?.stable)
+ trainingSelect(s)
+}
+function trainingSelect(s){
+ const selected=$('trainingTroop').value,facility=s.mode==='stable'?'stable':'barracks'
+ const options=s.options.filter(o=>o.requirements?.[facility])
+ $('trainingTroop').replaceChildren(...options.map(o=>{
   const option=document.createElement('option');option.value=o.code;option.textContent=o.name;return option
  }))
- if(s.options.some(o=>o.code===selected))$('trainingTroop').value=selected
+ if(options.some(o=>o.code===selected))$('trainingTroop').value=selected
+ s.facility=facility
 }
 async function trainingOpen(mode){
  if(!training)return
  training.mode=mode
  $('trainingPanel').hidden=false
  trainingRender()
- if(mode==='barracks'&&!training.pending&&!training.busy){
+ if(mode!=='garrison'&&!training.pending&&!training.busy){
   const s=training;s.quote=null;trainingRender()
   try{await trainingOptions(s);if(trainingCurrent(s))await trainingPreview()}
   catch(e){if(trainingCurrent(s)){trainingAuthError(e);trainingText(e.message)}}
@@ -98,12 +105,17 @@ function trainingRender(){
  const key=typeof inVillage!=='undefined'&&inVillage?liveProject().key:null
  if(key!==s.selection){
   s.selection=key
-  if(key==='barracks'||key==='rally')s.mode=key==='rally'?'garrison':'barracks'
+  if(key==='barracks'||key==='stable'||key==='rally')s.mode=key==='rally'?'garrison':key
  }
  const mode=s.mode
+ if(mode&&mode!=='garrison'&&s.facility!==mode){
+  s.quote=null;s.serial++;trainingSelect(s)
+  for(const id of ['trainingUnitCost','trainingCost','trainingDuration','trainingFinish','trainingCrop'])$(id).textContent='—'
+  $('trainingLimits').textContent=''
+ }
  $('trainingPanel').hidden=!mode
- $('trainingTitle').textContent=mode==='garrison'?'集结点 · 驻军':'兵营 · 训练'
- $('trainingRecruit').hidden=mode!=='barracks'
+ $('trainingTitle').textContent=mode==='garrison'?'集结点 · 驻军':mode==='stable'?'马厩 · 训练':'兵营 · 训练'
+ $('trainingRecruit').hidden=mode!=='barracks'&&mode!=='stable'
  $('garrisonTable').hidden=mode!=='garrison'
  const batch=city.active_training
  const name=code=>s.options.find(o=>o.code===code)?.name||code
@@ -137,6 +149,7 @@ function trainingRender(){
  }
  const blocked=s.busy||online.saving||!!online.request||online.expired||!!s.pending||s.storageError
  $('trainingOpen').disabled=online.expired
+ $('stableOpen').disabled=online.expired
  $('garrisonOpen').disabled=online.expired
  for(const id of ['trainingTroop','trainingQuantity','trainingMax','trainingPreview'])$(id).disabled=!!blocked
  $('trainingOrder').disabled=!!(blocked||online.needsSync||batch||!s.enabled||!s.quote||
@@ -158,7 +171,7 @@ function trainingShowQuote(q){
  $('trainingFinish').textContent=q.finish_at?new Date(Date.now()+q.unit_seconds*q.quantity*1000/online.base.speed).toLocaleTimeString('zh-CN'):'—'
  $('trainingCrop').textContent=trainingAmount(q.crop_net_per_hour)+' → '+
    (q.crop_net_after_training_per_hour==null?'供粮不足':trainingAmount(q.crop_net_after_training_per_hour))
- $('trainingLimits').textContent='本次最多 '+q.max_quantity+' 人'+(q.limits.length?' · '+q.limits.map(v=>trainingReasons[v]||v).join('、'):'')
+ $('trainingLimits').textContent='本次最多 '+q.max_quantity+' 人'+(q.limits.length?' · '+q.limits.map(v=>v==='missing_prerequisite'?'需已建成的'+(q.option.requirements?.stable?'马厩':'兵营')+' 1 级':trainingReasons[v]||v).join('、'):'')
  trainingRender()
 }
 async function trainingPreview(){

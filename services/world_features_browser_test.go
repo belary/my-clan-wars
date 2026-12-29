@@ -37,7 +37,7 @@ func TestMySQLWorldFeaturesBrowser(t *testing.T) {
 			t.Fatal(err)
 		}
 		q, err := f.s.TrainingPreview(ctx, TrainingTarget{f.world, player, joined.CityID}, tc.code, 1)
-		if err != nil || len(q.Options) != 1 || q.Options[0].Code != tc.code {
+		if err != nil || len(q.Options) != 2 || q.Options[0].Code != tc.code {
 			t.Fatal("filtered training data", err)
 		}
 		book, err := f.s.Encyclopedia(ctx, TrainingTarget{f.world, player, joined.CityID})

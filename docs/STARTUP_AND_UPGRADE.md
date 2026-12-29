@@ -1,6 +1,8 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发、试玩和隔离环境打包，最新源码迁移为 **19**。API、Worker、合并服务和金币管理命令均要求版本 19。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
+适用于 Windows 本地开发、试玩和隔离环境打包，最新开发源码迁移为 **20**。API、Worker、合并服务和金币管理命令均要求版本 20。源码命令在仓库根目录执行，解压后的命令见[包内启动清单](../deploy/START.md)。
+
+**G06.1 开发阶段：** v20 只在独立测试库使用，尚未开放轻骑正式训练。下方 G05/G03 试玩流程沿用已验收 v19 工作树，不要用 v20 源码运行会自动迁移的旧存档快捷脚本。当前办公室 main v16 和家里 v19 均保持原样。
 
 [办公室接手](handoffs/2026-12-28-office.md)只需先核对仓库与工具。以下迁移操作仅用于明确要升级的目标库。
 
@@ -20,7 +22,7 @@
 
 先在隔离环境按需启用。[API](../deploy/api.yaml)和 [Worker](../deploy/worker.yaml) 使用同版程序。Redis 的 `redis.scan_enabled` 独立控制扫描协调。即使不启用 Actor，v16 写入也要核对有效归属，Redis 租约不能替代 MySQL 校验。
 
-**撤回开关。** 停接新请求，停止领取新票，排空所有写入进程。等未结束的事务完成且旧票在数据库过期（租期 750 ms）。先关闭 `actor_fencing`，再按需关闭 `city_actors`、`scan_dynamic`、`scan_burst`，用 v19 重启，检查旧队伍到达、返程和原号重放。保留数据库、订阅、事件与游标，不清空票表，不降级到 v13 二进制。关闭 Actor 不会切换世界的 Redis 缓存模式。
+**撤回开关。** 停接新请求，停止领取新票，排空所有写入进程。等未结束的事务完成且旧票在数据库过期（租期 750 ms）。先关闭 `actor_fencing`，再按需关闭 `city_actors`、`scan_dynamic`、`scan_burst`，用与数据库 Schema 匹配的程序重启，检查旧队伍到达、返程和原号重放。保留数据库、订阅、事件与游标，不清空票表，不降级到 v13 二进制。关闭 Actor 不会切换世界的 Redis 缓存模式。
 
 ## 2026-12-24 · 启动前核对
 
@@ -330,7 +332,7 @@ Expand-Archive -LiteralPath $build.Archive -DestinationPath $dir
 
 | 配置 | 运行行为 |
 |---|---|
-| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–19。成功退出后才能启动服务 |
+| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–20。成功退出后才能启动服务 |
 | [api.yaml](../deploy/api.yaml) | 只提供内部 HTTP，默认 127.0.0.1:18081。[Nginx 样例](../deploy/nginx.conf) 在 127.0.0.1:18443 终止 TLS |
 | [worker.yaml](../deploy/worker.yaml) | 独立进程处理到期事件，不提供 HTTP。Redis 与扫描协调均关闭，未提供 Broker 时用 MySQL 扫描 |
 

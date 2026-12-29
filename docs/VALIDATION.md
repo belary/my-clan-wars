@@ -1,5 +1,19 @@
 # 本轮实测记录
 
+<a id="g06-1"></a>
+
+## 2026-12-29 · G06.1 兵种目录、马厩与报价
+
+**实施 1/4，首批玩法 5/6。** 用户已确认设计。独立 MySQL 8.4.7（127.0.0.1:13493，`.local/g06-1-mysql` 新目录），每个测试新建 `slg_test_*` 库并在测试结束后清理，未连接既有试玩库。
+
+| 核验 | 实际结果 |
+|---|---|
+| `TestMySQLG06CavalryCatalogAndStable` 两阵营 | 各自只返回本阵营两种兵。真实建造主楼 3、兵营 1 后建马厩成功，无学院及铁匠铺；无马厩拒绝报价，一级马厩报价 480 秒、80/55/85/50、每小时耗粮 2。粮产不足显示限制，升级农场后净粮试算正确。直接伪造报价号不能开训，不改城市。 |
+| `TestMySQLG06V19CatalogMigration` | 在独立库还原 v19 目录和版本记录、受理旧步兵训练，再迁移两次。v20 目录正确，旧步兵 ID 和原回执不变，旧训练完成后驻军 1、活兵耗粮 1。 |
+| 受影响的训练/百科入口 | `TestMySQLTrainingPreview`、`TestMySQLTrainingIntakeRollout`、`TestMySQLTrainingPublicationAndRelations`、`TestMySQLEncyclopedia` 通过。 |
+
+独立库 6 个顶层测试通过（含两阵营子测试），22.327 秒。常规 `go test ./...` 258 通过、270 条件跳过、0 失败；`go vet ./...`、`go build ./...`、`node --check web/play/training.js` 成功。原始日志 `.local/g06-1-core.log`、`.local/g06-1-go.jsonl`。未重跑 S1～S12、HC/HO 或 G01～G05 压测。未执行浏览器真人试玩。G06.1 仅开放骑兵目录和报价，正式接单留待多兵种驻军、到达和归队兼容完成后统一放开；B1～B5 仍待 G06.4 整体验收。
+
 <a id="g05"></a>
 
 ## 2026-12-29 · G05.4 普通攻击与袭掠整体验收

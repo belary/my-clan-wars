@@ -169,10 +169,17 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 		return 0, err
 	}
 	var training mistTrainingCatalog
+	var cavalrySchema bool
+	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM schema_migration WHERE version=20)").Scan(&cavalrySchema); err != nil {
+		return 0, err
+	}
 	if trainingSchema {
 		training, err = prepareMistTraining(dir)
 		if err != nil {
 			return 0, err
+		}
+		if !cavalrySchema {
+			training.Troops = training.Troops[:2]
 		}
 	}
 	var marchSchema bool
@@ -193,6 +200,10 @@ func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {
 		return 0, err
 	}
 	for _, def := range catalog {
+		// G06: preserve the historical CSV and override only v20 publication.
+		if cavalrySchema && def.code == "stable" {
+			def.requires = map[string]int{"main": 3, "barracks": 1}
+		}
 		requires, err := json.Marshal(def.requires)
 		if err != nil {
 			return 0, err

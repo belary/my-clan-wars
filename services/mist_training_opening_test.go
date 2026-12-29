@@ -37,7 +37,7 @@ func TestMistTrainingOpening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, troop := range training.Troops {
+	for _, troop := range training.Troops[:2] {
 		t.Run(troop.Code, func(t *testing.T) {
 			var sites []models.Site
 			for i, code := range starterFields {

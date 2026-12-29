@@ -13,7 +13,7 @@ func TestMySQLTrainingIntakeRollout(t *testing.T) {
 	s, ctx, db := f.s, t.Context(), f.s.DB
 	target := TrainingTarget{f.world, f.player, f.joined.CityID}
 	options, err := s.TrainingOptions(ctx, target)
-	if err != nil || options.Enabled || len(options.Options) != 1 {
+	if err != nil || options.Enabled || len(options.Options) != 2 {
 		t.Fatal(options, err)
 	}
 	if _, err := s.TrainingPreview(ctx, target, "obs_shield", 1); !errors.Is(err, ErrTrainingDisabled) {

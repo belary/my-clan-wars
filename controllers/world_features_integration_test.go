@@ -66,7 +66,7 @@ func TestMySQLNoticeAPIs(t *testing.T) {
 		if expected == 200 {
 			var res struct{ Data services.Encyclopedia }
 			check(json.Unmarshal(out.Body.Bytes(), &res))
-			if len(res.Data.Troops) != 1 || res.Data.Troops[0].Code != "obs_shield" || strings.Contains(out.Body.String(), "effects") {
+			if len(res.Data.Troops) != 2 || res.Data.Troops[0].Code != "obs_shield" || strings.Contains(out.Body.String(), "effects") {
 				t.Fatal("book projection")
 			}
 		}

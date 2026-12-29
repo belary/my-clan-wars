@@ -28,10 +28,16 @@ func TestMistTrainingCatalog(t *testing.T) {
 	if catalog.Troops[0].Code != "obs_shield" || catalog.Troops[1].Code != "for_spear" {
 		t.Fatalf("unexpected starter roster: %+v", catalog.Troops)
 	}
-	for _, troop := range catalog.Troops {
+	for _, troop := range catalog.Troops[:2] {
 		if troop.BaseSeconds != 300 || troop.Upkeep != models.Unit ||
 			troop.Cost.Array() != [4]int64{50000000, 40000000, 60000000, 25000000} {
 			t.Errorf("opening costs differ: %+v", troop)
+		}
+	}
+	for _, troop := range catalog.Troops[2:] {
+		if troop.UnitClass != 3 || troop.Facility != "stable" || troop.BaseSeconds != 480 || troop.Upkeep != 2*models.Unit ||
+			troop.Cost.Array() != [4]int64{80000000, 55000000, 85000000, 50000000} {
+			t.Errorf("cavalry terms differ: %+v", troop)
 		}
 	}
 	for _, tc := range []struct {

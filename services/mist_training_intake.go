@@ -74,17 +74,19 @@ func (s *GameService) SetTrainingIntake(ctx context.Context, worldID int64, enab
 		if len(factions) != 2 {
 			return fmt.Errorf("published training factions incomplete")
 		}
-		expected := map[string]string{"obsidian": "obs_shield", "forest": "for_spear"}
+		expected := map[string][2]string{"obsidian": {"obs_shield", "obs_light_cav"}, "forest": {"for_spear", "for_light_cav"}}
 		for _, f := range factions {
 			configs, err := trainingConfigs(ctx, tx, citystate.State{Rule: rule, Faction: f.id})
 			if err != nil {
 				return err
 			}
-			if len(configs) != 1 || configs[0].definition.Code != expected[f.code] {
+			if len(configs) != 2 || configs[0].definition.Code != expected[f.code][0] || configs[1].definition.Code != expected[f.code][1] {
 				return fmt.Errorf("published training roster incomplete")
 			}
-			if _, err := prepareMistTrainingTerms(configs[0].definition, 1000, 1); err != nil {
-				return err
+			for _, config := range configs {
+				if _, err := prepareMistTrainingTerms(config.definition, 1000, 1); err != nil {
+					return err
+				}
 			}
 		}
 	}

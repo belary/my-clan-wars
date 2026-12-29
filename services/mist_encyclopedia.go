@@ -131,8 +131,9 @@ func (s *GameService) Encyclopedia(ctx context.Context, t TrainingTarget) (Encyc
 	}
 	troops, err := tx.QueryContext(ctx, `SELECT t.code,t.name,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),t.carry_capacity,t.train_seconds
  FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
- WHERE t.ruleset_id=? AND t.faction_id=? AND t.unit_class=1
- AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')) ORDER BY t.id`, rule, faction)
+ WHERE t.ruleset_id=? AND t.faction_id=?
+ AND ((t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')))
+ OR (t.unit_class=3 AND ((f.code='obsidian' AND t.code='obs_light_cav') OR (f.code='forest' AND t.code='for_light_cav')))) ORDER BY t.id`, rule, faction)
 	if err != nil {
 		return Encyclopedia{}, err
 	}

@@ -2,7 +2,7 @@
 
 本字典对应迁移 1～19。现有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v19](#scouting)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前开发程序要求 [v20](#cavalry-catalog)，G06 尚未完成。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
 
 ## 通用约定
 
@@ -653,3 +653,9 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 | `battle_report` | `report_type=3` 和 `result=4` 表示已获得情报，`defender_snapshot` 保存目标快照。营地允许空防守方。仅侦察者可查看和接收提醒 |
 
 服务端在出发城事务内核对在途数和额度，分配最小空闲编号。额度下调后已有编号继续有效。供粮、队伍状态和事件随同一事务提交。见[独立库验证](VALIDATION.md#g03)。
+
+<a id="cavalry-catalog"></a>
+
+## v20 轻骑兵目录与马厩前置
+
+[迁移 20](../migrations/000020_mist_cavalry.up.sql)仅新增雾海配置数据、不新增字段或表。在 `mist-economy-v1` 将 `cfg_building.requirements` 的马厩前置设置为 `main:3,barracks:1`；已有步兵目录的两个阵营分别追加轻骑 `cfg_troop`（`unit_class=3`）。保留旧步兵 ID、价格及现有训练/行军快照。历史 CSV 不改；新发布规则由代码应用相同的 v20 覆盖。迁移重复执行不会重建已有骑兵。见 [G06.1 独立库实测](VALIDATION.md#g06-1)。当前阶段不向已有试玩存档发布 v20，轻骑仅允许报价。

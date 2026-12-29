@@ -38,11 +38,16 @@ func prepareMistTraining(dir fs.FS) (mistTrainingCatalog, error) {
 	}
 	const unit = models.Unit
 	cost := models.GoodsFrom([4]int64{50 * unit, 40 * unit, 60 * unit, 25 * unit})
+	cavalryCost := models.GoodsFrom([4]int64{80 * unit, 55 * unit, 85 * unit, 50 * unit})
 	troops := []mistTroopDefinition{
 		{Code: "obs_shield", Name: "岩盾卫", Faction: "obsidian", Facility: "barracks", UnitClass: 1, RequiredLevel: 1,
 			Cost: cost, BaseSeconds: 300, Upkeep: unit, Attack: 26, Defense: 42, Speed: 6, Carry: 24 * unit},
 		{Code: "for_spear", Name: "枝矛手", Faction: "forest", Facility: "barracks", UnitClass: 1, RequiredLevel: 1,
 			Cost: cost, BaseSeconds: 300, Upkeep: unit, Attack: 32, Defense: 34, Speed: 7, Carry: 28 * unit},
+		{Code: "obs_light_cav", Name: "岩地轻骑", Faction: "obsidian", Facility: "stable", UnitClass: 3, RequiredLevel: 1,
+			Cost: cavalryCost, BaseSeconds: 480, Upkeep: 2 * unit, Attack: 40, Defense: 22, Speed: 10, Carry: 56 * unit},
+		{Code: "for_light_cav", Name: "林径轻骑", Faction: "forest", Facility: "stable", UnitClass: 3, RequiredLevel: 1,
+			Cost: cavalryCost, BaseSeconds: 480, Upkeep: 2 * unit, Attack: 42, Defense: 20, Speed: 11, Carry: 52 * unit},
 	}
 	if err := validateMistStarterTroops(troops, permille); err != nil {
 		return mistTrainingCatalog{}, err
@@ -107,10 +112,14 @@ func mistTrainingPermille(value string) (int64, error) {
 	return p, nil
 }
 
+func mistTrainingFacility(class int, facility string) bool {
+	return class == 1 && facility == "barracks" || class == 3 && facility == "stable"
+}
+
 func validateMistStarterTroops(troops []mistTroopDefinition, facilities map[string][mistTrainingFacilityLevels]int64) error {
-	expectedFaction := map[string]string{"obs_shield": "obsidian", "for_spear": "forest"}
+	expectedFaction := map[string]string{"obs_shield": "obsidian", "for_spear": "forest", "obs_light_cav": "obsidian", "for_light_cav": "forest"}
 	if len(troops) != len(expectedFaction) {
-		return fmt.Errorf("expected one starter troop per mist faction")
+		return fmt.Errorf("expected two starter troops per mist faction")
 	}
 	seen := make(map[string]bool, len(troops))
 	for _, troop := range troops {
@@ -120,8 +129,8 @@ func validateMistStarterTroops(troops []mistTroopDefinition, facilities map[stri
 		}
 		seen[troop.Code] = true
 		levels, ok := facilities[troop.Facility]
-		if !ok || troop.Facility != "barracks" || troop.RequiredLevel != 1 || levels[0] == 0 ||
-			troop.Name == "" || troop.UnitClass != 1 || troop.BaseSeconds <= 0 || troop.Upkeep <= 0 ||
+		if !ok || !mistTrainingFacility(troop.UnitClass, troop.Facility) || troop.RequiredLevel != 1 || levels[0] == 0 ||
+			troop.Name == "" || troop.BaseSeconds <= 0 || troop.Upkeep <= 0 ||
 			troop.Speed <= 0 || troop.Attack < 0 || troop.Defense < 0 || troop.Carry < 0 {
 			return fmt.Errorf("invalid starter troop parameters: %s", troop.Code)
 		}
