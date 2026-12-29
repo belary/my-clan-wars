@@ -1,6 +1,6 @@
-# 研发待办 · 2026-12-29
+# 研发待办 · 2026-12-30
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [今日工作与接手](handoffs/2026-12-29-home.md) · [12-30 接手及 B1～B5 补验](handoffs/2026-12-30-office.md) · [昨日交接](handoffs/2026-12-28-home.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [12-30 接手及 B1～B5 补验](handoffs/2026-12-30-office.md) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
 ## [战争决策与地图玩法](DEVELOPMENT_PLAN.md#gameplay) · 首批 5/6
 
@@ -26,7 +26,12 @@
   - [x] [G06.1](VALIDATION.md#g06-1) 接入两阵营轻骑目录、马厩前置、训练报价与耗粮；v20 独立库验证。轻骑接单暂不开放。
   - [x] [G06.2](VALIDATION.md#g06-2) 多兵种训练、驻军、分队派遣和归队通过独立库验证；正式开放待 G06.3。
   - [x] [G06.3](VALIDATION.md#g06-3) 接入 25% 克制、守军战损分配、战报与旧快照兼容，删除临时轻骑接单限制。
-  - [ ] G06.4 对照试玩并完成 B1～B5 验收，更新至 6/6。G06.1～3 学习检查已结束；下一次直接参照[明日交接](handoffs/2026-12-30-office.md)复用已有验收证据，只补缺失核心业务。
+  - [ ] G06.4 对照试玩并完成 B1～B5 验收，通过后更新至 6/6。G06.1～3 学习检查已结束，按[办公室交接](handoffs/2026-12-30-office.md)复用已有验收证据，只补缺失核心业务。
+
+## 后续玩法 · G07 资源点与采集 · 实施 0/4
+
+- [x] 编写[详细设计、数值推演与实施计划](plans/2026-12-30-g07-resource-points-and-gathering.md)。
+- [ ] 确认资源归属、派队名额、单趟上限与恢复时间。G06.4 验收通过且 G07 方案确认后，再按设计清单推进 G07.1～4。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
