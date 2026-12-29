@@ -69,6 +69,7 @@ func (c *MarchSelection) normalize() bool {
 }
 
 type MarchPreview struct {
+	Formula          string    `json:"formula,omitempty"`
 	Mode             string    `json:"mode,omitempty"`
 	Scout            bool      `json:"scout,omitempty"`
 	Used             int       `json:"used"`
@@ -192,7 +193,7 @@ func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, tar
 	return own, nil
 }
 
-func (s *GameService) makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
+func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
 	var out marchPlan
 	source, _, err := loadMarchCity(ctx, tx, t.World, t.City, 0, 0)
 	if err != nil {
@@ -254,9 +255,6 @@ func (s *GameService) makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarg
 	if selection.Scout && troop.UnitClass != 1 {
 		return out, ErrInvalid
 	}
-	if troop.UnitClass == 3 && !s.g06CavalryValidation {
-		return out, ErrMarchDisabled
-	}
 	if speed <= 0 || speed%1000 != 0 || troop.Defense <= 0 {
 		return out, ErrInvalid
 	}
@@ -303,7 +301,7 @@ func (s *GameService) makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarg
 	}
 	out.tile = tile
 	out.snapshot = marchSnapshot{
-		Mode: selection.Mode, Formula: mistBattleVersion, Published: state.Published,
+		Mode: selection.Mode, Formula: mistBattleCountersVersion, Published: state.Published,
 		Troop: troopID, Code: troop.Code, Attack: troop.Attack, Defense: troop.Defense,
 		Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep, Seconds: terms.Seconds, Camp: camp,
 	}
@@ -319,8 +317,9 @@ func (s *GameService) makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarg
 		mode = modeRaid
 	}
 	out.preview = MarchPreview{
-		Mode:  mode,
-		Scout: selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
+		Formula: out.snapshot.Formula,
+		Mode:    mode,
+		Scout:   selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
 		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
 		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
 	}
@@ -368,7 +367,7 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 	if global.Valid && !global.Time.After(now) || row.Due.Valid && !row.Due.Time.After(now) {
 		return MarchPreview{}, ErrBacklog
 	}
-	p, err := s.makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
+	p, err := makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
 	if err != nil {
 		return MarchPreview{}, err
 	}

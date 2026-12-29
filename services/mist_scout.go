@@ -22,6 +22,7 @@ type ScoutIntel struct {
 	CampCode    string        `json:"camp_code,omitempty"`
 	ReadyAt     time.Time     `json:"ready_at,omitzero"`
 	Guard       string        `json:"guard,omitempty"`
+	GuardType   string        `json:"guard_type,omitempty"`
 	Quantity    int64         `json:"quantity,string,omitempty"`
 	Defense     int64         `json:"defense,string,omitempty"`
 	Recommended int           `json:"recommended,omitempty"`
@@ -43,6 +44,12 @@ func campIntel(m marchAuthority, ready time.Time) ScoutIntel {
 		return out
 	}
 	out.Guard, out.Quantity, out.Defense = c.Guard, c.Quantity, c.Quantity*c.Defense
+	if m.Terms.Formula == mistBattleCountersVersion {
+		out.GuardType = "standard"
+		if c.Code == "bandit" {
+			out.GuardType = "loose"
+		}
+	}
 	out.Recommended, out.Stock = c.Recommended, &c.Loot
 	return out
 }

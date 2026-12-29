@@ -156,7 +156,7 @@ func trainingCrop(ctx context.Context, tx *sql.Tx, s citystate.State, city int64
 	return crop, fmt.Errorf("active construction missing from city")
 }
 
-func (svc *GameService) makeTrainingPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, s citystate.State, now time.Time, code string, quantity int64) (trainingPlan, error) {
+func makeTrainingPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, s citystate.State, now time.Time, code string, quantity int64) (trainingPlan, error) {
 	var p trainingPlan
 	configs, err := trainingConfigs(ctx, tx, s)
 	if err != nil {
@@ -218,13 +218,6 @@ func (svc *GameService) makeTrainingPlan(ctx context.Context, tx *sql.Tx, t Trai
 		return p, ErrInvalid
 	}
 	p.preview.Finish = &finish
-	// G06.2: the normal service still exposes only a quote; a package-private
-	// integration fixture can exercise real admission and completion.
-	if p.config.definition.UnitClass == 3 && !svc.g06CavalryValidation {
-		p.preview.Max = 0
-		p.preview.Reasons = append(p.preview.Reasons, "troop_pending")
-		return p, nil
-	}
 	p.snapshot = models.TrainingSnapshot{Version: 1, Rules: s.Published, Facility: p.config.facility,
 		Level: p.preview.Facility, Permille: effect.TrainPermille, UnitSeconds: p.terms.UnitSeconds, Upkeep: p.config.definition.Upkeep}
 	key, err := commandKey("", struct {
@@ -281,6 +274,6 @@ func (s *GameService) TrainingPreview(ctx context.Context, t TrainingTarget, cod
 	if global.Valid && !global.Time.After(now) || row.Due.Valid && !row.Due.Time.After(now) {
 		return out, ErrBacklog
 	}
-	p, err := s.makeTrainingPlan(ctx, tx, t, row.State, now, code, quantity)
+	p, err := makeTrainingPlan(ctx, tx, t, row.State, now, code, quantity)
 	return p.preview, err
 }

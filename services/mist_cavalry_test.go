@@ -42,8 +42,8 @@ func TestMySQLG06CavalryCatalogAndStable(t *testing.T) {
 				t.Fatal(err)
 			}
 			q, err := f.s.TrainingPreview(ctx, target, cavalry, 1)
-			if err != nil || q.Facility != 1 || q.UnitSeconds != 480 || q.Cost != cost || q.Version != "" ||
-				q.Max != 0 || !slices.Contains(q.Reasons, "crop_capacity") || !slices.Contains(q.Reasons, "troop_pending") {
+			if err != nil || q.Facility != 1 || q.UnitSeconds != 480 || q.Cost != cost ||
+				q.Max != 0 || !slices.Contains(q.Reasons, "crop_capacity") {
 				t.Fatal(q, err)
 			}
 			farm := trainingBuild(t, f, target, SiteCommand{2, "crop", 1})
@@ -52,15 +52,20 @@ func TestMySQLG06CavalryCatalogAndStable(t *testing.T) {
 				t.Fatal(err)
 			}
 			q, err = f.s.TrainingPreview(ctx, target, cavalry, 1)
-			if err != nil || q.CropAfter == nil || *q.CropAfter != q.CropNet-2*models.Unit || *q.CropAfter < models.Unit || q.Version != "" {
+			if err != nil || q.CropAfter == nil || *q.CropAfter != q.CropNet-2*models.Unit || *q.CropAfter < models.Unit || q.Version == "" || q.Max < 1 {
 				t.Fatal(q, err)
 			}
 			before := f.city(t)
-			if _, err = f.s.Train(ctx, target, TrainingCommand{Request: "g06-not-yet", Code: cavalry, Quantity: 1, Version: "not-issued"}); !errors.Is(err, ErrPrerequisite) {
-				t.Fatal("cavalry intake must stay closed until combat supports it", err)
+			if _, err = f.s.Train(ctx, target, TrainingCommand{Request: "g06-not-yet", Code: cavalry, Quantity: 1, Version: "not-issued"}); !errors.Is(err, ErrQuoteChanged) {
+				t.Fatal("forged cavalry quote accepted", err)
 			}
 			if !reflect.DeepEqual(before, f.city(t)) {
 				t.Fatal("rejected cavalry changed the city")
+			}
+			_, receipt := orderTroops(t, f, target, cavalry, "g06-open-cavalry", 1)
+			scoutAdvance(t, f, receipt.Order.Finish)
+			if c := f.city(t); len(c.Garrison) != 1 || c.Garrison[0].Code != cavalry || c.Garrison[0].Quantity != 1 || c.TroopUpkeep != 2*models.Unit {
+				t.Fatal(c.Garrison, c.TroopUpkeep)
 			}
 		})
 	}
@@ -102,7 +107,6 @@ func TestMySQLG06V19CatalogMigration(t *testing.T) {
 func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	f, target := readyTraining(t)
 	ctx, s, db := t.Context(), f.s, f.s.DB
-	s.g06CavalryValidation = true
 	const u = models.Unit
 	refill := func() {
 		exec(t, db, "UPDATE city_mist_stock SET wood=700000000,clay=700000000,iron=700000000,crop=700000000 WHERE city_id=?", target.City)
@@ -135,7 +139,7 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	if c := f.city(t); c.TroopReserved != 4*u || c.TroopUpkeep != 6*u || len(c.Garrison) != 1 {
 		t.Fatal(c.TroopReserved, c.TroopUpkeep, c.Garrison)
 	}
-	// A fresh, normally gated service must still finish accepted training.
+	// A fresh service must still finish accepted training.
 	f.s = &GameService{DB: db, Now: s.Now, MaxCatchup: 64}
 	scoutAdvance(t, f, cavalry.Order.Finish)
 	c := f.city(t)
@@ -145,11 +149,14 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	}
 	compareTrainingProjection(t, f, target)
 	s = f.s
-	s.g06CavalryValidation = true
 	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", target.World)
 	home := MarchTarget(target)
 	camps := map[string]MarchSelection{}
+	var scoutBandit MarchSelection
 	for _, sel := range scoutCamps(t, f, home) {
+		if sel.CampCode == "bandit" && camps[sel.CampCode].CampCode != "" {
+			scoutBandit = camps[sel.CampCode]
+		}
 		camps[sel.CampCode] = sel
 	}
 	invalid := camps["mine"]
@@ -157,7 +164,7 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	if _, err = s.MarchPreview(ctx, home, invalid); !errors.Is(err, ErrInvalid) {
 		t.Fatal(err)
 	}
-	raid, attack, scout := camps["goblin"], camps["bandit"], camps["mine"]
+	raid, attack, scout := camps["goblin"], camps["bandit"], scoutBandit
 	raid.Scout, raid.Quantity, raid.Mode = false, 3, modeRaid
 	attack.Scout, attack.Code, attack.Quantity = false, "obs_light_cav", 2
 	var sx, sy int
@@ -204,17 +211,33 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	}
 	scoutAdvance(t, f, last)
 	final := f.city(t)
-	if final.ActiveMarch != nil || len(final.Garrison) != 2 || final.Garrison[0].Quantity != 6 || final.Garrison[1].Quantity != 1 || final.TroopUpkeep != 8*u || final.Economy.Rate.Crop != c.Economy.Rate.Crop+2*u {
+	if final.ActiveMarch != nil || len(final.Garrison) != 2 || final.Garrison[0].Quantity != 6 || final.Garrison[1].Quantity != 2 || final.TroopUpkeep != 10*u || final.Economy.Rate.Crop != c.Economy.Rate.Crop {
 		t.Fatal(final.ActiveMarch, final.Garrison, final.TroopUpkeep, final.Economy.Rate.Crop)
 	}
 	compareTrainingProjection(t, f, target)
+	page, err := f.s.Reports(ctx, home, FeedQuery{Limit: 10})
+	if err != nil || len(page.Items) != 3 {
+		t.Fatal(page, err)
+	}
+	for _, report := range page.Items {
+		switch report.MarchID {
+		case receipts[1].MarchID:
+			if report.AttackPower != "100" || report.DefensePower != "48" || report.AttackLoss != 0 || report.DefenseLoss != 4 || report.Formula != mistBattleCountersVersion {
+				t.Fatal(report)
+			}
+		case receipts[2].MarchID:
+			if report.Intel == nil || report.Intel.GuardType != "loose" || report.Intel.Stock == nil {
+				t.Fatal(report)
+			}
+		}
+	}
 	for i, r := range receipts {
 		page, err := f.s.Marches(ctx, home, FeedQuery{ID: r.MarchID})
 		if err != nil || len(page.Items) != 1 {
 			t.Fatal(page, err)
 		}
 		v := page.Items[0]
-		if v.Kind != "returned" || v.Troop != r.Code || v.Quantity != []string{"3", "1", "1"}[i] {
+		if v.Kind != "returned" || v.Troop != r.Code || v.Quantity != []string{"3", "2", "1"}[i] {
 			t.Fatal(v)
 		}
 		if r.Preview.Scout {
@@ -226,7 +249,7 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 		if v.Received == nil || v.Overflow == nil || *v.Overflow != (models.Goods{}) {
 			t.Fatal(v)
 		}
-		if received := v.Received.Wood + v.Received.Clay + v.Received.Iron + v.Received.Crop; received != []int64{36 * u, 56 * u}[i] {
+		if received := v.Received.Wood + v.Received.Clay + v.Received.Iron + v.Received.Crop; received != []int64{36 * u, 112 * u}[i] {
 			t.Fatal(v)
 		}
 	}

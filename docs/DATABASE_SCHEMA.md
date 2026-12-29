@@ -658,4 +658,6 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 
 ## v20 轻骑兵目录与马厩前置
 
-[迁移 20](../migrations/000020_mist_cavalry.up.sql)仅新增雾海配置数据、不新增字段或表。在 `mist-economy-v1` 将 `cfg_building.requirements` 的马厩前置设置为 `main:3,barracks:1`；已有步兵目录的两个阵营分别追加轻骑 `cfg_troop`（`unit_class=3`）。保留旧步兵 ID、价格及现有训练/行军快照。历史 CSV 不改；新发布规则由代码应用相同的 v20 覆盖。迁移重复执行不会重建已有骑兵。见 [G06.1 独立库实测](VALIDATION.md#g06-1)。当前阶段不向已有试玩存档发布 v20，轻骑仅允许报价。
+[迁移 20](../migrations/000020_mist_cavalry.up.sql)仅新增雾海配置数据、不新增字段或表。在 `mist-economy-v1` 将 `cfg_building.requirements` 的马厩前置设置为 `main:3,barracks:1`；已有步兵目录的两个阵营分别追加轻骑 `cfg_troop`（`unit_class=3`）。保留旧步兵 ID、价格及现有训练/行军快照。历史 CSV 不改；新发布规则由代码应用相同的 v20 覆盖。迁移重复执行不会重建已有骑兵。见 [G06.1 独立库实测](VALIDATION.md#g06-1)。G06.3 已在开发版开放轻骑训练、出征，当前阶段不向已有试玩存档发布 v20。
+
+G06.3 不增加 DDL。`army_march.terms_snapshot.formula` 新记录为 `mist-battle-v2`，关联回执 `command_request.result.terms.formula` 一致；缺少公式字段的旧回执按 v1。`battle_report.defender_snapshot` 单兵种仍为旧 `troop`/`defense`，混合守军新增 `troops` JSON 数组（参战兵种、单兵基础防御、损失），总人数仍在 `troop.quantity`。`casualties` 与 `combat_log` 保持原有有效攻防及总战损字段。旧报告不改，归队按当场快照及原公式复算。见 [G06.3 实测](VALIDATION.md#g06-3)。

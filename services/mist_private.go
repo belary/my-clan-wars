@@ -51,20 +51,31 @@ type MarchView struct {
 	Overflow *models.Goods `json:"overflow,omitempty"`
 }
 type ReportView struct {
-	Raid        bool         `json:"raid,omitempty"`
-	Intel       *ScoutIntel  `json:"intel,omitempty"`
-	CampName    string       `json:"camp_name,omitempty"`
-	CampGuard   string       `json:"camp_guard,omitempty"`
-	ID          int64        `json:"id,string"`
-	MarchID     int64        `json:"march_id,string,omitempty"`
-	Role        string       `json:"role"`
-	At          time.Time    `json:"battle_at"`
-	Winner      int          `json:"winner"`
-	Attack      int64        `json:"attackers,string"`
-	Defense     int64        `json:"defenders,string"`
-	AttackLoss  int64        `json:"attacker_loss,string"`
-	DefenseLoss int64        `json:"defender_loss,string"`
-	Loot        models.Goods `json:"loot"`
+	Raid           bool          `json:"raid,omitempty"`
+	Intel          *ScoutIntel   `json:"intel,omitempty"`
+	CampName       string        `json:"camp_name,omitempty"`
+	CampGuard      string        `json:"camp_guard,omitempty"`
+	ID             int64         `json:"id,string"`
+	MarchID        int64         `json:"march_id,string,omitempty"`
+	Role           string        `json:"role"`
+	At             time.Time     `json:"battle_at"`
+	Winner         int           `json:"winner"`
+	Attack         int64         `json:"attackers,string"`
+	Defense        int64         `json:"defenders,string"`
+	AttackLoss     int64         `json:"attacker_loss,string"`
+	DefenseLoss    int64         `json:"defender_loss,string"`
+	Loot           models.Goods  `json:"loot"`
+	Formula        string        `json:"formula,omitempty"`
+	AttackerTroop  string        `json:"attacker_troop,omitempty"`
+	AttackPower    string        `json:"attack_power,omitempty"`
+	DefensePower   string        `json:"defense_power,omitempty"`
+	DefenderTroops []ReportTroop `json:"defender_troops,omitempty"`
+}
+
+type ReportTroop struct {
+	Code     string `json:"troop_code"`
+	Quantity int64  `json:"quantity,string"`
+	Loss     int64  `json:"loss,string"`
 }
 
 // Even the tie breaker for an incoming march is private. Never put it in
@@ -302,7 +313,9 @@ const reportFields = `SELECT r.id,r.battle_at,r.result,
  r.casualties->>'$.AttackerLoss',r.casualties->>'$.DefenderLoss',r.loot,
  IF(r.attacker_city_id=?,r.march_id,0),
  IF(r.report_type=4,r.defender_snapshot->>'$.name',''),
- IF(r.report_type=4,r.defender_snapshot->>'$.guard',''), IF(r.report_type=3,r.defender_snapshot,NULL), COALESCE(r.attacker_snapshot->>'$.terms.mode','')='raid' FROM battle_report r `
+ IF(r.report_type=4,r.defender_snapshot->>'$.guard',''), IF(r.report_type=3,r.defender_snapshot,NULL), COALESCE(r.attacker_snapshot->>'$.terms.mode','')='raid',
+ r.attacker_snapshot->>'$.terms.formula',r.attacker_snapshot->>'$.terms.troop_code',r.casualties->>'$.Attack',r.casualties->>'$.Defense',
+ COALESCE(r.defender_snapshot->>'$.troop.troop_code',''),JSON_EXTRACT(r.defender_snapshot,'$.troops') FROM battle_report r `
 
 func reportBranch(role string, start feedAnchor) string {
 	where := "world_id=? AND " + role + "_id=? AND " + role + "_city_id=?"
@@ -341,8 +354,9 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 		out := make([]ReportView, 0, q.Limit+1)
 		for rows.Next() {
 			var v ReportView
-			var loot, intel []byte
-			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard, &intel, &v.Raid); err != nil {
+			var loot, intel, mixed []byte
+			var formula, attacker, attackPower, defensePower, defender string
+			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard, &intel, &v.Raid, &formula, &attacker, &attackPower, &defensePower, &defender, &mixed); err != nil {
 				return nil, last, err
 			}
 			if err = json.Unmarshal(loot, &v.Loot); err != nil {
@@ -351,6 +365,19 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 			if intel != nil {
 				if err = decode(intel, &v.Intel); err != nil {
 					return nil, last, err
+				}
+			} else {
+				v.Formula, v.AttackerTroop, v.AttackPower, v.DefensePower = formula, attacker, attackPower, defensePower
+				if mixed != nil {
+					var groups []battleDefenderTroop
+					if err = decode(mixed, &groups); err != nil {
+						return nil, last, err
+					}
+					for _, g := range groups {
+						v.DefenderTroops = append(v.DefenderTroops, ReportTroop{g.Troop.Code, g.Troop.Quantity, g.Loss})
+					}
+				} else if defender != "" && v.Defense > 0 {
+					v.DefenderTroops = []ReportTroop{{defender, v.Defense, v.DefenseLoss}}
 				}
 			}
 			v.Role = "defender"

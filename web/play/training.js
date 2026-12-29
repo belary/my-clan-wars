@@ -2,7 +2,7 @@
 let training=null
 const trainingReasons={
  batch_limit:'每批最多 20 人',crop_capacity:'可持续供粮',wood:'木材',clay:'黏土',iron:'铁矿',crop:'粮食',
- queue_busy:'已有训练批次',troop_pending:'轻骑兵暂未开放正式训练'
+ queue_busy:'已有训练批次'
 }
 const trainingErrors={
  training_disabled:'本世界训练接单已关闭，已有批次继续完成。',

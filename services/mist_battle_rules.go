@@ -12,7 +12,14 @@ import (
 	"my-clan-wars/models"
 )
 
-const mistBattleVersion = "mist-battle-v1"
+// v1 remains the published base ruleset identifier. New orders pin v2 in
+// their departure snapshot and receipt; old orders keep their v1 formula.
+const (
+	mistBattleVersion         = "mist-battle-v1"
+	mistBattleCountersVersion = "mist-battle-v2"
+)
+
+func lightCavalry(code string) bool { return code == "obs_light_cav" || code == "for_light_cav" }
 
 type mistWallEffect struct {
 	Permille, Flat int64
@@ -115,7 +122,15 @@ func resolveMistBattle(attackers, attackPerTroop, defenders, defensePerTroop int
 	if err != nil {
 		return out, err
 	}
-	defense, _, err = mulDivNonnegative(defense, 1000+wall.Permille, 1000)
+	return resolveMistBattlePower(attackers, attack, defenders, defense, wall)
+}
+
+func resolveMistBattlePower(attackers, attack, defenders, defense int64, wall mistWallEffect) (mistBattleResult, error) {
+	var out mistBattleResult
+	if attackers <= 0 || attack <= 0 || defenders < 0 || defense < 0 || defenders > 0 && defense == 0 || wall.Permille < 0 || wall.Permille > 1000 || wall.Flat < 0 {
+		return out, ErrInvalid
+	}
+	defense, _, err := mulDivNonnegative(defense, 1000+wall.Permille, 1000)
 	if err != nil || wall.Flat > math.MaxInt64-defense {
 		return out, ErrInvalid
 	}
@@ -134,7 +149,23 @@ func resolveMistBattle(attackers, attackPerTroop, defenders, defensePerTroop int
 
 // Arrival and return verification use the same immutable departure terms.
 func (terms marchSnapshot) resolveBattle(attackers, defenders, defense int64, wall mistWallEffect) (mistBattleResult, error) {
-	result, err := resolveMistBattle(attackers, int64(terms.Attack), defenders, defense, wall)
+	base, _, err := mulDivNonnegative(defenders, defense, 1)
+	if err != nil {
+		return mistBattleResult{}, err
+	}
+	return terms.resolvePower(attackers, defenders, base, wall)
+}
+
+func (terms marchSnapshot) resolvePower(attackers, defenders, defense int64, wall mistWallEffect) (mistBattleResult, error) {
+	multiplier := int64(1000)
+	if terms.Formula == mistBattleCountersVersion && lightCavalry(terms.Code) && terms.Camp.Code == "bandit" {
+		multiplier = 1250
+	}
+	attack, _, err := mulDivNonnegative(attackers, int64(terms.Attack)*multiplier, 1000)
+	if err != nil {
+		return mistBattleResult{}, err
+	}
+	result, err := resolveMistBattlePower(attackers, attack, defenders, defense, wall)
 	if err != nil || terms.Mode != modeRaid {
 		return result, err
 	}
@@ -143,6 +174,79 @@ func (terms marchSnapshot) resolveBattle(attackers, defenders, defense int64, wa
 	}
 	result.DefenderLoss /= 2
 	return result, nil
+}
+
+// Single-type reports retain the original fields. Only mixed defenders need
+// an array. Resolve both layouts with the same defense and casualty rules.
+type battleDefenderTroop struct {
+	Troop   models.GarrisonTroop `json:"troop"`
+	Defense int64                `json:"defense,string"`
+	Loss    int64                `json:"loss,string"`
+}
+
+func (d battleDefenderSnapshot) groups() []battleDefenderTroop {
+	if len(d.Troops) > 0 {
+		return d.Troops
+	}
+	if d.Troop.Quantity == 0 {
+		return nil
+	}
+	return []battleDefenderTroop{{Troop: d.Troop, Defense: d.Defense}}
+}
+
+func (d battleDefenderSnapshot) resolve(terms marchSnapshot, attackers int64) (mistBattleResult, []battleDefenderTroop, error) {
+	groups := append([]battleDefenderTroop(nil), d.groups()...)
+	var count, defense int64
+	for i, g := range groups {
+		if g.Troop.Quantity <= 0 || g.Defense <= 0 || i > 0 && groups[i-1].Troop.Troop >= g.Troop.Troop {
+			return mistBattleResult{}, nil, ErrInvalid
+		}
+		multiplier := int64(1000)
+		if terms.Formula == mistBattleCountersVersion && lightCavalry(terms.Code) && (g.Troop.Code == "obs_shield" || g.Troop.Code == "for_spear") {
+			multiplier = 1250
+		}
+		base, _, err := mulDivNonnegative(g.Troop.Quantity, g.Defense, 1)
+		if err != nil {
+			return mistBattleResult{}, nil, err
+		}
+		power, _, err := mulDivNonnegative(base, multiplier, 1000)
+		if err != nil {
+			return mistBattleResult{}, nil, err
+		}
+		defense, err = mistMarchSum(defense, power)
+		if err != nil {
+			return mistBattleResult{}, nil, err
+		}
+		count, err = mistMarchSum(count, g.Troop.Quantity)
+		if err != nil {
+			return mistBattleResult{}, nil, err
+		}
+	}
+	if count != d.Troop.Quantity {
+		return mistBattleResult{}, nil, ErrInvalid
+	}
+	result, err := terms.resolvePower(attackers, count, defense, d.Wall)
+	if err != nil || count == 0 {
+		return result, groups, err
+	}
+	// The current catalog permits at most two types. Largest remainder after
+	// flooring the final mode-specific total, with troop ID as stable tie-break.
+	order := make([]int, len(groups))
+	remainders := make([]int64, len(groups))
+	remaining := result.DefenderLoss
+	for i := range groups {
+		loss, rem, err := mulDivNonnegative(result.DefenderLoss, groups[i].Troop.Quantity, count)
+		if err != nil {
+			return mistBattleResult{}, nil, err
+		}
+		groups[i].Loss, remainders[i], order[i] = loss, rem, i
+		remaining -= loss
+	}
+	sort.SliceStable(order, func(i, j int) bool { return remainders[order[i]] > remainders[order[j]] })
+	for _, i := range order[:remaining] {
+		groups[i].Loss++
+	}
+	return result, groups, nil
 }
 
 func allocateMistLoot(stock models.Goods, protection, survivors, carry int64) (models.Goods, error) {

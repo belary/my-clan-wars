@@ -237,6 +237,9 @@ function campBattleResult(report){
  const action=report.raid?'袭掠':'讨伐'
  return action+(report.winner===1?'胜利':report.winner===2?'失败':'平局')
 }
+function battleTroopName(code){
+ return ({obs_shield:'岩盾卫',for_spear:'枝矛手',obs_light_cav:'岩地轻骑',for_light_cav:'林径轻骑'})[code]||code
+}
 function dispatchRender(s,page,current){
  const rows=$('dispatchRows')
  const start=performance.now(),now=Date.parse(page.server_time),speed=online.city.play_speed||1
@@ -261,6 +264,7 @@ function dispatchRender(s,page,current){
    if(i.ready_at)line('当时营地恢复中 · 恢复时间 '+local(i.ready_at))
    else if(i.stock){
     line(i.guard+' × '+i.quantity+' · 总防御 '+i.defense+' · 推荐 '+i.recommended+' 人')
+    if(i.guard_type)line(i.guard_type==='loose'?'松散守军 · 轻骑攻击 +25%，适合轻骑出征':'普通守军 · 无轻骑克制加成')
     const total=Object.values(i.stock).reduce((sum,n)=>sum+BigInt(n),0n)
     line('库存 '+goods(i.stock)+' · 合计 '+trainingAmount(String(total)))
     line('实际收获取决于幸存者负重和仓容。')
@@ -286,9 +290,11 @@ function dispatchRender(s,page,current){
    s.observer??=watchBattleReports(s,current)
    s.observer.observe(title)
    line('交战时间 '+local(item.battle_at))
-   line('攻方参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人')
+   line('攻方'+(item.attacker_troop?' '+battleTroopName(item.attacker_troop):'')+' 参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人，生还 '+(BigInt(item.attackers)-BigInt(item.attacker_loss))+' 人')
    const defender=item.camp_guard||'守方',measure=item.camp_guard?' 名':' 人'
    line(defender+'参战 '+item.defenders+measure+'，损失 '+item.defender_loss+measure)
+   for(const g of item.defender_troops||[])line(battleTroopName(g.troop_code)+' · 参战 '+g.quantity+'，损失 '+g.loss+'，生还 '+(BigInt(g.quantity)-BigInt(g.loss)))
+   if(item.attack_power!==undefined)line('有效攻击 '+item.attack_power+' · 有效防御 '+item.defense_power+(item.formula==='mist-battle-v1'?' · 原战斗规则':''))
    line((item.raid&&item.role==='defender'?'被带走资源 ':'战利品 ')+goods(item.loot))
    if(item.march_id)line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
   }else{

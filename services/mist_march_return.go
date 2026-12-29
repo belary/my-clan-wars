@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"my-clan-wars/internal/citystate"
@@ -72,7 +73,16 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	if a.Terms != m.Terms || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
 		return fmt.Errorf("invalid battle snapshot")
 	}
-	expected, err := a.Terms.resolveBattle(a.Quantity, d.Troop.Quantity, d.Defense, d.Wall)
+	var expected mistBattleResult
+	if m.Terms.Camp.Code != "" {
+		expected, err = a.Terms.resolveBattle(a.Quantity, d.Troop.Quantity, d.Defense, d.Wall)
+	} else {
+		var groups []battleDefenderTroop
+		expected, groups, err = d.resolve(a.Terms, a.Quantity)
+		if err == nil && len(d.Troops) > 0 && !slices.Equal(groups, d.Troops) {
+			return fmt.Errorf("defender losses differ from snapshot")
+		}
+	}
 	if err != nil {
 		return err
 	}
