@@ -28,7 +28,8 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
  FROM battle_report b JOIN army_march m ON m.id=b.march_id AND m.world_id=b.world_id AND m.source_city_id=b.attacker_city_id AND m.world_player_id=b.attacker_id AND m.arrival_at=b.battle_at
  LEFT JOIN city dest ON dest.id=b.defender_city_id AND dest.id=m.target_city_id AND dest.world_id=b.world_id AND dest.world_player_id=b.defender_id
  WHERE b.march_id=? AND b.world_id=? AND b.attacker_city_id=? AND b.attacker_id=? AND b.ruleset_id=? AND b.random_seed=0 AND b.battle_at=?
- AND ((b.report_type=1 AND m.march_type=1 AND dest.id IS NOT NULL)
+ AND ((b.report_type=3 AND m.march_type=3 AND (dest.id IS NOT NULL OR (m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL)))
+ OR (b.report_type=1 AND m.march_type=1 AND dest.id IS NOT NULL)
  OR (b.report_type=? AND m.march_type=? AND m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL))`,
 		e.Subject, src.World, source, src.Member, src.Rule, m.Arrival, campReportType, campMarchType).Scan(&attacker, &defender, &losses, &loot, &log, &winner)
 	if err != nil {
@@ -45,6 +46,16 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		if err = decode(v.raw, v.out); err != nil {
 			return err
 		}
+	}
+	if m.Scout {
+		var intel ScoutIntel
+		if err = decode(defender, &intel); err != nil {
+			return err
+		}
+		if a.Terms != m.Terms || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
+			return fmt.Errorf("invalid scout report")
+		}
+		return nil
 	}
 	if m.Terms.Camp.Code != "" {
 		var camp campDefinition

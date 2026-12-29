@@ -13,6 +13,7 @@ import (
 // to exercise the real v12 upgrade path around unchanged gameplay rows.
 func restoreMistV12(t *testing.T, f *fixture) {
 	t.Helper()
+	restoreMistV18(t, f)
 	for _, q := range []string{
 		"ALTER TABLE city_mist_stock DROP CHECK ck_city_march, DROP COLUMN active_march",
 		"ALTER TABLE world_event DROP CHECK ck_event_peer, DROP INDEX idx_peer_city_head, DROP COLUMN peer_city_id",
@@ -75,6 +76,8 @@ func TestMySQLMarchMigration(t *testing.T) {
 	exec(t, db, "ALTER TABLE city_mist_stock DROP COLUMN active_march")
 	for i := range 3 {
 		if i == 1 {
+			// v19 replaces the unique key checked during interrupted v13 recovery.
+			restoreMistV18(t, f)
 			exec(t, db, "DELETE FROM schema_migration WHERE version=13") // All ALTERs applied before the version was recorded.
 		}
 		if err = settings.MigrateMist(ctx, db, "../migrations"); err != nil {
@@ -128,5 +131,58 @@ func TestMySQLMarchPublication(t *testing.T) {
 	if scalar(t, db, `SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE() AND column_comment<>''
  AND column_name IN ('march_enabled','command_request_id','terms_snapshot','return_result','loot_clay','loot_crop','active_source_city_id','peer_city_id','active_march')`) < 9 {
 		t.Fatal("missing marching column comments")
+	}
+}
+
+// Recreate v18 only on the disposable test database. Keep all command,
+// inventory, event and active march rows in place.
+func restoreMistV18(t *testing.T, f *fixture) {
+	t.Helper()
+	for _, q := range []string{
+		`ALTER TABLE army_march DROP INDEX uk_march_active_slot,DROP INDEX uk_outbound_attack,
+ DROP CHECK ck_march_slot,DROP CHECK ck_march_target_type,
+ DROP COLUMN march_slot,DROP COLUMN is_scout,DROP COLUMN outbound_attack_tile,
+ ADD UNIQUE KEY uk_march_active_city (world_id,active_source_city_id),
+ ADD CONSTRAINT ck_march_target_type CHECK ((march_type IN (4,5) AND target_city_id IS NULL) OR (march_type IN (1,2,3) AND target_city_id IS NOT NULL))`,
+		`ALTER TABLE battle_report DROP CHECK ck_report_defender,
+ ADD CONSTRAINT ck_report_defender CHECK ((report_type=4 AND defender_id IS NULL AND defender_city_id IS NULL) OR (report_type<>4 AND defender_id IS NOT NULL AND defender_city_id IS NOT NULL))`,
+		"ALTER TABLE game_world DROP CHECK ck_march_limits,DROP COLUMN scout_limit,DROP COLUMN attack_limit",
+		"DELETE FROM schema_migration WHERE version=19",
+	} {
+		exec(t, f.s.DB, q)
+	}
+}
+
+func TestMySQLScoutMigration(t *testing.T) {
+	f, base := trainingFixture(t)
+	home := MarchTarget(base)
+	s, ctx := f.s, t.Context()
+	exec(t, s.DB, "UPDATE game_world SET march_enabled=1 WHERE id=?", home.World)
+	seedMarchAttacker(t, f, home.City, 6)
+	var target MarchSelection
+	for _, camp := range scoutCamps(t, f, home) {
+		if camp.CampCode == "goblin" {
+			target = camp
+			break
+		}
+	}
+	target.Scout = false
+	cmd := scoutOrder(t, f, home, 0, target, "before-upgrade")
+	old, err := s.March(ctx, home, cmd)
+	hcPrivateOK(t, err)
+	restoreMistV18(t, f)
+	exec(t, s.DB, "UPDATE command_request SET result=JSON_REMOVE(result,'$.terms.used','$.terms.limit') WHERE id=(SELECT command_request_id FROM army_march WHERE id=?)", old.MarchID)
+	for range 2 {
+		hcPrivateOK(t, settings.MigrateMist(ctx, s.DB, "../migrations"))
+	}
+	if got, err := s.March(ctx, home, cmd); err != nil || got.MarchID != old.MarchID {
+		t.Fatal(got, err)
+	}
+	if n := scalar(t, s.DB, "SELECT COUNT(*) FROM game_world WHERE id=? AND scout_limit=3 AND attack_limit=5", home.World); n != 1 {
+		t.Fatal("world limits")
+	}
+	scoutAdvance(t, f, old.Preview.ExpectedReturn)
+	if c := f.city(t); c.ActiveMarch != nil || c.Garrison[0].Quantity != 6 {
+		t.Fatal(c.ActiveMarch, c.Garrison)
 	}
 }

@@ -31,7 +31,7 @@ func cloneState(s State) State {
 	s.Garrison = slices.Clone(s.Garrison)
 	s.Active = copyValue(s.Active)
 	s.Training = copyValue(s.Training)
-	s.March = copyValue(s.March)
+	s.March = models.Marches(s.March.All())
 	return s
 }
 
@@ -87,7 +87,7 @@ func (r *Record) DecodeWithMemory(m *Memory) error {
 		}
 	}
 	if match(4) {
-		r.March = copyValue(old.state.March)
+		r.March = models.Marches(old.state.March.All())
 	} else if raw[4] != nil {
 		if err := json.Unmarshal(raw[4], &r.March); err != nil || r.March == nil {
 			return errors.New("invalid march projection")
@@ -139,7 +139,7 @@ func (m *Memory) RememberBattle(s State) {
 	if !slices.Equal(s.Garrison, old.state.Garrison) {
 		next.valid[3] = false
 	}
-	if !equalValue(s.March, old.state.March) {
+	if !slices.Equal(s.March.All(), old.state.March.All()) {
 		next.valid[4] = false
 	}
 	m.projection = &next

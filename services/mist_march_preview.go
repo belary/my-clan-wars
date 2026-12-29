@@ -15,7 +15,9 @@ var (
 	ErrMarchProtected = errors.New("destination has beginner protection")
 	ErrCampRecovering = errors.New("neutral camp is recovering")
 	ErrMarchCooldown  = errors.New("repeat attack cooldown is active")
-	ErrMarchPending   = errors.New("source already has a march")
+	ErrMarchPending   = errors.New("attack already en route to this target")
+	ErrMarchFull      = errors.New("no available march slot")
+	ErrScoutProtected = errors.New("scout source has beginner protection")
 	ErrMarchTarget    = errors.New("destination is unavailable")
 	ErrMarchTroops    = errors.New("not enough available troops")
 	ErrMarchReceipt   = errors.New("march receipt unavailable")
@@ -25,6 +27,7 @@ var (
 type MarchTarget struct{ World, Player, City int64 }
 
 type MarchSelection struct {
+	Scout      bool `json:"scout,omitempty"`
 	X, Y       int
 	Code       string
 	Quantity   int64
@@ -36,11 +39,14 @@ func (c MarchSelection) isCamp() bool { return c.TargetType == "camp" }
 
 func (c MarchSelection) valid() bool {
 	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
-		validTrainingCode(c.Code) && c.Quantity > 0 &&
+		validTrainingCode(c.Code) && c.Quantity > 0 && (!c.Scout || c.Quantity == 1) &&
 		(c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
 }
 
 type MarchPreview struct {
+	Scout            bool      `json:"scout,omitempty"`
+	Used             int       `json:"used"`
+	Limit            int       `json:"limit"`
 	BreaksProtection bool      `json:"breaks_protection,omitempty"`
 	Target           int64     `json:"target_city_id,string,omitempty"`
 	TargetType       string    `json:"target_type,omitempty"`
@@ -73,6 +79,7 @@ type marchSnapshot struct {
 }
 
 type marchPlan struct {
+	slot     int
 	preview  MarchPreview
 	snapshot marchSnapshot
 	tile     int64
@@ -126,7 +133,7 @@ func loadMarchCity(ctx context.Context, tx *sql.Tx, worldID int64, id int64, x, 
 // The initial wood grant records the founding second in game time, including
 // accelerated saves. Only a committed PvP departure ends protection early.
 // Both preview and the locked acceptance path call this before removing troops.
-func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, target int64, at time.Time) (bool, error) {
+func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, target int64, at time.Time, scout bool) (bool, error) {
 	const protected = `(SELECT l.effective_at > ? AND NOT EXISTS (
   SELECT 1 FROM army_march m WHERE m.world_id=c.world_id AND m.world_player_id=c.world_player_id
   AND m.march_type IN (1,2) AND m.target_city_id IS NOT NULL)
@@ -145,6 +152,12 @@ func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, tar
 	}
 	if theirs {
 		return false, ErrMarchProtected
+	}
+	if scout {
+		if own {
+			return false, ErrScoutProtected
+		}
+		return false, nil
 	}
 	if cooling {
 		return false, ErrMarchCooldown
@@ -183,17 +196,11 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 			return out, ErrMarchTarget
 		}
 	}
-	var active bool
-	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march
- WHERE world_id=? AND active_source_city_id=?)`, t.World, t.City).Scan(&active); err != nil {
+	slots, err := loadMarchSlots(ctx, tx, t, state, tile, selection.Scout)
+	if err != nil {
 		return out, err
 	}
-	if active != (state.March != nil) {
-		return out, fmt.Errorf("march slot differs from city projection")
-	}
-	if active {
-		return out, ErrMarchPending
-	}
+	out.slot = slots.next
 	var rally int
 	for _, b := range state.Buildings {
 		if b.Code == "rally" {
@@ -247,7 +254,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	} else {
 		terms, err = prepareMistMarch(t.World, t.Player, departure, target, troop, selection.Quantity, at, w.End.Time)
 		if err == nil {
-			breaksProtection, err = marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at)
+			breaksProtection, err = marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at, selection.Scout)
 		}
 	}
 	if err != nil {
@@ -257,6 +264,9 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if err != nil {
 		return out, err
 	}
+	if selection.Scout {
+		terms.MaxCarry = 0
+	}
 	out.tile = tile
 	out.snapshot = marchSnapshot{mistBattleVersion, state.Published, troopID, troop.Code, troop.Attack, troop.Defense, speed, troop.Carry, troop.Upkeep, terms.Seconds, camp}
 	key, err := commandKey("", struct {
@@ -265,7 +275,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		Terms                               marchSnapshot
 	}{t.World, state.Member, t.City, tile, target.ID, selection, out.snapshot})
 	out.preview = MarchPreview{
-		BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
+		Scout: selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
 		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
 		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
 	}
@@ -328,4 +338,59 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 		return MarchPreview{}, ErrBacklog
 	}
 	return p.preview, nil
+}
+
+type marchSlots struct{ used, limit, next int }
+
+// Both preview and admission read the authoritative rows. Admission holds the
+// source lock. Count high numbered slots too when a world lowers its limits.
+func loadMarchSlots(ctx context.Context, tx *sql.Tx, t MarchTarget, state citystate.State, tile int64, scout bool) (marchSlots, error) {
+	var out marchSlots
+	var pending bool
+	if err := tx.QueryRowContext(ctx, `SELECT IF(?,scout_limit,attack_limit),
+ EXISTS(SELECT 1 FROM army_march WHERE world_id=? AND world_player_id=? AND outbound_attack_tile=?)
+ FROM game_world WHERE id=?`, scout, t.World, state.Member, tile, t.World).Scan(&out.limit, &pending); err != nil {
+		return out, err
+	}
+	if !scout && pending {
+		return out, ErrMarchPending
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT id,is_scout,march_slot FROM army_march
+ WHERE world_id=? AND active_source_city_id=? ORDER BY id`, t.World, t.City)
+	if err != nil {
+		return out, err
+	}
+	defer rows.Close()
+	active := state.March.All()
+	used := make(map[int]bool)
+	for rows.Next() {
+		var id int64
+		var isScout bool
+		var slot int
+		if err = rows.Scan(&id, &isScout, &slot); err != nil {
+			return out, err
+		}
+		if len(active) == 0 || active[0].ID != id || active[0].Scout != isScout {
+			return out, fmt.Errorf("march slot differs from projection")
+		}
+		active = active[1:]
+		if isScout == scout {
+			used[slot] = true
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	if len(active) != 0 {
+		return out, fmt.Errorf("missing march slot")
+	}
+	out.used = len(used)
+	if out.used >= out.limit {
+		return out, ErrMarchFull
+	}
+	out.next = 1
+	for used[out.next] {
+		out.next++
+	}
+	return out, nil
 }

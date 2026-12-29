@@ -71,7 +71,7 @@ type State struct {
 	Economy   models.MistEconomy
 	Buildings []Building
 	Training  *models.TrainingOrder  `json:"training,omitempty"`
-	March     *models.ActiveMarch    `json:"active_march,omitempty"`
+	March     *models.MarchGroup     `json:"active_march,omitempty"`
 	Garrison  []models.GarrisonTroop `json:"garrison,omitempty"`
 	Active    *models.Order
 	Due       sql.NullTime

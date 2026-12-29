@@ -70,6 +70,9 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
 	if saved.Preview.TargetType == "camp" {
 		marchType, targetCity = campMarchType, nil
 	}
+	if saved.Preview.Scout {
+		marchType = scoutMarchType
+	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march m
  JOIN march_troop d ON d.march_id=m.id AND d.initial_quantity=?
  JOIN map_tile tile ON tile.id=m.target_tile_id AND tile.world_id=m.world_id AND tile.x=? AND tile.y=?
@@ -266,9 +269,12 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 		marchType, arrivalType = campMarchType, campArrivalEvent
 		arrivalCity, arrivalPeer = t.City, 0
 	}
+	if q.Scout {
+		marchType = scoutMarchType
+	}
 	row, err := tx.ExecContext(ctx, `INSERT INTO army_march
- (world_id,world_player_id,source_city_id,target_city_id,target_tile_id,march_type,departure_at,arrival_at,command_request_id,terms_snapshot)
- VALUES(?,?,?,?,?,?,?,?,?,?)`, t.World, source.Member, t.City, targetCity, p.tile, marchType, at, q.Arrival, request, snapshot)
+ (world_id,world_player_id,source_city_id,target_city_id,target_tile_id,march_type,march_slot,departure_at,arrival_at,command_request_id,terms_snapshot)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`, t.World, source.Member, t.City, targetCity, p.tile, marchType, p.slot, at, q.Arrival, request, snapshot)
 	if err != nil {
 		return out, err
 	}
@@ -315,7 +321,7 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 		}
 	}
 	source.Economy = settled
-	source.March = &models.ActiveMarch{ID: marchID, Troop: troop, Code: p.snapshot.Code, Quantity: q.Quantity, Upkeep: p.snapshot.Upkeep, Due: q.Arrival}
+	source.March = models.Marches(append(source.March.All(), models.ActiveMarch{Scout: q.Scout, ID: marchID, Troop: troop, Code: p.snapshot.Code, Quantity: q.Quantity, Upkeep: p.snapshot.Upkeep, Due: q.Arrival}))
 	if err = source.Save(ctx, tx, t.City, false); err != nil {
 		return out, err
 	}

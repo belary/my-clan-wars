@@ -27,12 +27,16 @@ type FeedQuery struct {
 	Cursor string
 }
 type PrivatePage[T any] struct {
-	Revision int64     `json:"read_rev,string"`
-	Now      time.Time `json:"server_time"`
-	Items    []T       `json:"items"`
-	Next     string    `json:"next_cursor,omitempty"`
+	ScoutReturn time.Time `json:"scout_return_at,omitzero"`
+	ScoutLimit  int       `json:"scout_limit,omitempty"`
+	AttackLimit int       `json:"attack_limit,omitempty"`
+	Revision    int64     `json:"read_rev,string"`
+	Now         time.Time `json:"server_time"`
+	Items       []T       `json:"items"`
+	Next        string    `json:"next_cursor,omitempty"`
 }
 type MarchView struct {
+	Scout    bool          `json:"scout,omitempty"`
 	CampName string        `json:"camp_name,omitempty"`
 	Kind     string        `json:"kind"`
 	X        int           `json:"x"`
@@ -46,6 +50,7 @@ type MarchView struct {
 	Overflow *models.Goods `json:"overflow,omitempty"`
 }
 type ReportView struct {
+	Intel       *ScoutIntel  `json:"intel,omitempty"`
 	CampName    string       `json:"camp_name,omitempty"`
 	CampGuard   string       `json:"camp_guard,omitempty"`
 	ID          int64        `json:"id,string"`
@@ -138,6 +143,16 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 	if q.Cursor != "" && page.Revision != start.Rev {
 		return page, ErrFeedChanged
 	}
+	if kind == "marches" {
+		var next sql.NullTime
+		if err = tx.QueryRowContext(ctx, `SELECT scout_limit,attack_limit,
+ (SELECT MIN(COALESCE(return_at,TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,departure_at,arrival_at),arrival_at)))
+ FROM army_march WHERE world_id=? AND active_source_city_id=? AND is_scout=1)
+ FROM game_world WHERE id=?`, t.World, t.City, t.World).Scan(&page.ScoutLimit, &page.AttackLimit, &next); err != nil {
+			return page, err
+		}
+		page.ScoutReturn = next.Time
+	}
 	page.Now, err = s.businessTime(ctx, tx)
 	if err != nil {
 		return page, err
@@ -165,16 +180,16 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 	return page, nil
 }
 
-// Only one outgoing row exists. Bound the incoming index scan before merging.
+// Bound the incoming index scan before merging.
 const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
- CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name','')
+ CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout
  FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
  JOIN march_troop mt ON mt.march_id=m.id
  WHERE m.world_id=? AND m.world_player_id=? AND m.source_city_id=?`
-const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,''` + incomingFrom
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,'',0` + incomingFrom
 const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
- WHERE m.world_id=? AND m.target_city_id=? AND m.status=0`
+ WHERE m.world_id=? AND m.target_city_id=? AND m.status=0 AND m.is_scout=0`
 
 // IncomingAlert exposes only the nearest origin and ETA, plus the total number of armies.
 type IncomingAlert struct {
@@ -187,7 +202,7 @@ type IncomingAlert struct {
 func (s *GameService) IncomingMarches(ctx context.Context, t MarchTarget) (PrivatePage[IncomingAlert], error) {
 	return privateRead(ctx, s, t, FeedQuery{Limit: 1}, "incoming", func(ctx context.Context, tx *sql.Tx, _ int64, _ feedAnchor) ([]IncomingAlert, feedAnchor, error) {
 		// Count on idx_march_target_city and look up coordinates only for the first arrival.
-		const query = `SELECT (SELECT COUNT(*) FROM army_march WHERE world_id=? AND target_city_id=? AND status=0),
+		const query = `SELECT (SELECT COUNT(*) FROM army_march WHERE world_id=? AND target_city_id=? AND status=0 AND is_scout=0),
  t.x,t.y,m.arrival_at` + incomingFrom + ` ORDER BY m.arrival_at,m.id LIMIT 1`
 		var alert IncomingAlert
 		err := tx.QueryRowContext(ctx, query, t.World, t.City, t.World, t.City).Scan(&alert.Count, &alert.X, &alert.Y, &alert.Due)
@@ -237,7 +252,7 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 			var qty, code sql.NullString
 			var cargo models.Goods
 			var raw []byte
-			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName); err != nil {
+			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName, &v.Scout); err != nil {
 				return nil, last, err
 			}
 			if len(out) < q.Limit {
@@ -252,7 +267,9 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 				v.Kind = "outbound"
 			case 1:
 				v.Kind = "returning"
-				v.Cargo = &cargo
+				if !v.Scout {
+					v.Cargo = &cargo
+				}
 			case 2:
 				v.Kind = "defeated"
 				if len(raw) > 0 {
@@ -262,8 +279,10 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 					}
 					v.Kind = "returned"
 					v.Quantity = fmt.Sprint(r.Quantity)
-					v.Received = &r.Received
-					v.Overflow = &r.Overflow
+					if !v.Scout {
+						v.Received = &r.Received
+						v.Overflow = &r.Overflow
+					}
 				}
 			default:
 				return nil, last, ErrPrivateMissing
@@ -277,14 +296,17 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 // Each role scans its own ordered index. Join the bounded IDs back to fetch
 // public battle terms only. Return accounting is never part of a report.
 const reportFields = `SELECT r.id,r.battle_at,r.result,
- r.attacker_snapshot->>'$.quantity',COALESCE(r.defender_snapshot->>'$.troop.quantity',r.defender_snapshot->>'$.quantity'),
+ r.attacker_snapshot->>'$.quantity',COALESCE(r.defender_snapshot->>'$.troop.quantity',r.defender_snapshot->>'$.quantity','0'),
  r.casualties->>'$.AttackerLoss',r.casualties->>'$.DefenderLoss',r.loot,
  IF(r.attacker_city_id=?,r.march_id,0),
  IF(r.report_type=4,r.defender_snapshot->>'$.name',''),
- IF(r.report_type=4,r.defender_snapshot->>'$.guard','') FROM battle_report r `
+ IF(r.report_type=4,r.defender_snapshot->>'$.guard',''), IF(r.report_type=3,r.defender_snapshot,NULL) FROM battle_report r `
 
 func reportBranch(role string, start feedAnchor) string {
 	where := "world_id=? AND " + role + "_id=? AND " + role + "_city_id=?"
+	if role == "defender" {
+		where += " AND report_type<>3"
+	}
 	if start.ID != 0 {
 		where += " AND (battle_at<? OR (battle_at=? AND id<?))"
 	}
@@ -295,7 +317,7 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 		query := reportFields
 		args := []any{t.City}
 		if q.ID != 0 {
-			query += "WHERE r.world_id=? AND r.id=? AND ((r.attacker_id=? AND r.attacker_city_id=?) OR (r.defender_id=? AND r.defender_city_id=?))"
+			query += "WHERE r.world_id=? AND r.id=? AND ((r.attacker_id=? AND r.attacker_city_id=?) OR (r.report_type<>3 AND r.defender_id=? AND r.defender_city_id=?))"
 			args = append(args, t.World, q.ID, member, t.City, member, t.City)
 		} else {
 			query += "JOIN (" + reportBranch("attacker", start) + " UNION ALL " + reportBranch("defender", start) + ") k ON k.id=r.id ORDER BY k.battle_at DESC,k.id DESC LIMIT ?"
@@ -317,12 +339,17 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 		out := make([]ReportView, 0, q.Limit+1)
 		for rows.Next() {
 			var v ReportView
-			var loot []byte
-			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard); err != nil {
+			var loot, intel []byte
+			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard, &intel); err != nil {
 				return nil, last, err
 			}
 			if err = json.Unmarshal(loot, &v.Loot); err != nil {
 				return nil, last, err
+			}
+			if intel != nil {
+				if err = decode(intel, &v.Intel); err != nil {
+					return nil, last, err
+				}
 			}
 			v.Role = "defender"
 			if v.MarchID != 0 {

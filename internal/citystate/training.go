@@ -20,7 +20,7 @@ func (s State) Upkeep() (int64, error) {
 		total += troop.Quantity * troop.Upkeep
 		last = troop.Troop
 	}
-	if a := s.March; a != nil {
+	for _, a := range s.March.All() {
 		if a.Quantity <= 0 || a.Upkeep <= 0 || a.Quantity > (math.MaxInt64-total)/a.Upkeep {
 			return 0, fmt.Errorf("invalid march upkeep")
 		}

@@ -124,6 +124,8 @@ var gameErrors = []struct {
 	{services.ErrMarchProtected, 409, "march_target_protected", false},
 	{services.ErrCampRecovering, 409, "camp_recovering", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},
+	{services.ErrMarchFull, 409, "march_full", false},
+	{services.ErrScoutProtected, 409, "scout_source_protected", false},
 	{services.ErrMarchPending, 409, "march_pending", false},
 	{services.ErrMarchTroops, 409, "insufficient_troops", false},
 	{services.ErrMarchTarget, 404, "march_target_unavailable", false},
