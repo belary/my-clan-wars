@@ -123,6 +123,9 @@ func (s *GameService) MarchResult(ctx context.Context, t MarchTarget, request st
 }
 
 func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand) (MarchReceipt, error) {
+	if cmd.Mode == modeGather {
+		return MarchReceipt{}, ErrMarchDisabled
+	}
 	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || (cmd.isCamp() && cmd.Target != 0 || !cmd.isCamp() && (cmd.Target <= 0 || cmd.Target == t.City)) ||
 		!cmd.MarchSelection.normalize() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
 		return MarchReceipt{}, ErrInvalid

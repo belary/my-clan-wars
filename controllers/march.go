@@ -46,7 +46,9 @@ func marchSelection(query url.Values) (services.MarchSelection, bool) {
 		sel.Scout = true
 		delete(query, "scout")
 	}
-	if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "camp" &&
+	if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "resource" && len(query["resource_code"]) == 1 && query.Get("resource_code") != "" {
+		sel.TargetType, sel.ResourceCode = "resource", query.Get("resource_code")
+	} else if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "camp" &&
 		len(query["camp_code"]) == 1 && query.Get("camp_code") != "" {
 		sel.TargetType, sel.CampCode = "camp", query.Get("camp_code")
 	} else if len(query) != 4 {
@@ -103,6 +105,8 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			receiver = &cmd.Mode
 		case "scout":
 			receiver = &cmd.Scout
+		case "resource_code":
+			receiver = &cmd.ResourceCode
 		case "camp_code":
 			receiver = &cmd.CampCode
 		case "troop_code":
@@ -140,6 +144,9 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			return cmd, false
 		}
 		delete(fields, "scout")
+	}
+	if cmd.TargetType == "resource" {
+		return cmd, okQuantity && len(fields) == 8 && !fields["target_city_id"] && !fields["camp_code"] && cmd.ResourceCode != ""
 	}
 	if cmd.TargetType == "camp" {
 		return cmd, okQuantity && len(fields) == 8 && !fields["target_city_id"] && cmd.CampCode != ""

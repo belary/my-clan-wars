@@ -55,11 +55,12 @@ func mistTile(seed int64, x, y int) (int, bool, string) {
 }
 
 type MapCell struct {
-	X       int      `json:"x"`
-	Y       int      `json:"y"`
-	Kind    string   `json:"kind"`
-	Village string   `json:"village,omitempty"`
-	Camp    *MapCamp `json:"camp,omitempty"`
+	X        int          `json:"x"`
+	Y        int          `json:"y"`
+	Kind     string       `json:"kind"`
+	Village  string       `json:"village,omitempty"`
+	Resource *MapResource `json:"resource,omitempty"`
+	Camp     *MapCamp     `json:"camp,omitempty"`
 }
 
 type MistLevelInfo struct {
@@ -139,6 +140,7 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, err
 	}
 	camps := make(map[int64]MapCamp)
+	var sites map[int64]MapResource
 	if capital {
 		placed := placeMistCamps(seed, x, y, tiles)
 		ids := make([]int64, 0, len(placed))
@@ -154,6 +156,15 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		if err != nil {
 			return out, err
 		}
+		sites = placeGatherSites(x, y, tiles, placed)
+		ready, err := gatherReadyTimes(ctx, tx, worldID, member, out.ServerTime)
+		if err != nil {
+			return out, err
+		}
+		for id, site := range sites {
+			site.ReadyAt = ready[site.Code]
+			sites[id] = site
+		}
 		for _, c := range placed {
 			d := c.def
 			camps[c.tile.id] = MapCamp{
@@ -164,6 +175,9 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	}
 	for _, tile := range tiles {
 		cell := tile.MapCell
+		if site, ok := sites[tile.id]; ok {
+			cell.Resource = &site
+		}
 		if camp, ok := camps[tile.id]; ok {
 			cell.Camp = &camp
 		}

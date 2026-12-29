@@ -11,17 +11,18 @@ import (
 )
 
 var (
-	ErrMarchDisabled  = errors.New("march intake is closed")
-	ErrMarchProtected = errors.New("destination has beginner protection")
-	ErrCampRecovering = errors.New("neutral camp is recovering")
-	ErrMarchCooldown  = errors.New("repeat attack cooldown is active")
-	ErrMarchPending   = errors.New("attack already en route to this target")
-	ErrMarchFull      = errors.New("no available march slot")
-	ErrScoutProtected = errors.New("scout source has beginner protection")
-	ErrMarchTarget    = errors.New("destination is unavailable")
-	ErrMarchTroops    = errors.New("not enough available troops")
-	ErrMarchReceipt   = errors.New("march receipt unavailable")
-	ErrMarchUnknown   = errors.New("check original march result")
+	ErrMarchDisabled    = errors.New("march intake is closed")
+	ErrMarchProtected   = errors.New("destination has beginner protection")
+	ErrGatherRecovering = errors.New("resource is recovering")
+	ErrCampRecovering   = errors.New("neutral camp is recovering")
+	ErrMarchCooldown    = errors.New("repeat attack cooldown is active")
+	ErrMarchPending     = errors.New("attack already en route to this target")
+	ErrMarchFull        = errors.New("no available march slot")
+	ErrScoutProtected   = errors.New("scout source has beginner protection")
+	ErrMarchTarget      = errors.New("destination is unavailable")
+	ErrMarchTroops      = errors.New("not enough available troops")
+	ErrMarchReceipt     = errors.New("march receipt unavailable")
+	ErrMarchUnknown     = errors.New("check original march result")
 )
 
 type MarchTarget struct{ World, Player, City int64 }
@@ -34,13 +35,14 @@ const (
 )
 
 type MarchSelection struct {
-	Mode       string `json:"mode,omitempty"`
-	Scout      bool   `json:"scout,omitempty"`
-	X, Y       int
-	Code       string
-	Quantity   int64
-	TargetType string `json:"target_type,omitempty"`
-	CampCode   string `json:"camp_code,omitempty"`
+	ResourceCode string `json:"resource_code,omitempty"`
+	Mode         string `json:"mode,omitempty"`
+	Scout        bool   `json:"scout,omitempty"`
+	X, Y         int
+	Code         string
+	Quantity     int64
+	TargetType   string `json:"target_type,omitempty"`
+	CampCode     string `json:"camp_code,omitempty"`
 }
 
 func (c MarchSelection) isCamp() bool { return c.TargetType == "camp" }
@@ -48,7 +50,14 @@ func (c MarchSelection) isCamp() bool { return c.TargetType == "camp" }
 // Preserve the v19 JSON used for both quote and command hashes. Explicit
 // attack and scout requests map to their historical representation.
 func (c *MarchSelection) normalize() bool {
+	if c.ResourceCode != "" && c.Mode != modeGather {
+		return false
+	}
 	switch c.Mode {
+	case modeGather:
+		if c.Scout || c.TargetType != "resource" || c.CampCode != "" || !gatherTerrain(c.ResourceCode, "meadow") {
+			return false
+		}
 	case "":
 	case modeScout:
 		c.Scout = true
@@ -65,10 +74,13 @@ func (c *MarchSelection) normalize() bool {
 	}
 	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
 		validTrainingCode(c.Code) && c.Quantity > 0 && (!c.Scout || c.Quantity == 1) &&
-		(c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
+		(c.Mode == modeGather || c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
 }
 
 type MarchPreview struct {
+	ResourceCode     string    `json:"resource_code,omitempty"`
+	GatherCap        int64     `json:"gather_cap,string,omitempty"`
+	GatherAmount     int64     `json:"gather_amount,string,omitempty"`
 	Formula          string    `json:"formula,omitempty"`
 	Mode             string    `json:"mode,omitempty"`
 	Scout            bool      `json:"scout,omitempty"`
@@ -92,6 +104,7 @@ type MarchPreview struct {
 }
 
 type marchSnapshot struct {
+	Gather    gatherTerms    `json:"gather,omitzero"`
 	Mode      string         `json:"mode,omitempty"`
 	Formula   string         `json:"formula"`
 	Published time.Time      `json:"published_at"`
@@ -202,7 +215,12 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	var target mistMarchCity
 	var tile int64
 	var camp campDefinition
-	if selection.isCamp() {
+	if selection.Mode == modeGather {
+		tile, err = resolveGatherSite(ctx, tx, t, source, selection, state.Member, at)
+		if err != nil {
+			return out, err
+		}
+	} else if selection.isCamp() {
 		placed, err := resolveMistCamp(ctx, tx, t, source, selection)
 		if err != nil {
 			return out, err
@@ -281,7 +299,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	departure := mistMarchSource{source, troop.Faction, rally, available, false}
 	var terms mistMarchTerms
 	var breaksProtection bool
-	if selection.isCamp() {
+	if selection.isCamp() || selection.Mode == modeGather {
 		terms, err = prepareMistDeparture(t.World, t.Player, departure, selection.X, selection.Y, troop, selection.Quantity, at, w.End.Time)
 	} else {
 		terms, err = prepareMistMarch(t.World, t.Player, departure, target, troop, selection.Quantity, at, w.End.Time)
@@ -305,6 +323,10 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		Troop: troopID, Code: troop.Code, Attack: troop.Attack, Defense: troop.Defense,
 		Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep, Seconds: terms.Seconds, Camp: camp,
 	}
+	if selection.Mode == modeGather {
+		out.snapshot.Formula = gatherVersion
+		out.snapshot.Gather = gatherTerms{selection.ResourceCode, gatherCap, int64(gatherRecovery / time.Second)}
+	}
 	key, err := commandKey("", struct {
 		World, Member, Source, Tile, Target int64
 		Selection                           MarchSelection
@@ -313,8 +335,8 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	mode := modeAttack
 	if selection.Scout {
 		mode = modeScout
-	} else if selection.Mode == modeRaid {
-		mode = modeRaid
+	} else if selection.Mode != "" {
+		mode = selection.Mode
 	}
 	out.preview = MarchPreview{
 		Formula: out.snapshot.Formula,
@@ -322,6 +344,11 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		Scout:   selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
 		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
 		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
+	}
+	if selection.Mode == modeGather {
+		out.preview.ResourceCode = selection.ResourceCode
+		out.preview.GatherCap = gatherCap
+		out.preview.GatherAmount = min(gatherCap, terms.MaxCarry)
 	}
 	return out, err
 }
@@ -371,7 +398,7 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 	if err != nil {
 		return MarchPreview{}, err
 	}
-	if selection.isCamp() {
+	if selection.isCamp() || selection.Mode == modeGather {
 		return p.preview, nil
 	}
 	h, err := head(ctx, tx, t.World, p.preview.Target, w.Code)
