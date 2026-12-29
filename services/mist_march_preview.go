@@ -192,7 +192,7 @@ func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, tar
 	return own, nil
 }
 
-func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
+func (s *GameService) makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
 	var out marchPlan
 	source, _, err := loadMarchCity(ctx, tx, t.World, t.City, 0, 0)
 	if err != nil {
@@ -239,16 +239,23 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	}
 	troop := mistTroopDefinition{Code: selection.Code}
 	var speed, troopID int64
-	err = tx.QueryRowContext(ctx, `SELECT t.id,f.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),
+	err = tx.QueryRowContext(ctx, `SELECT t.id,f.code,t.unit_class,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),
  t.carry_capacity,t.upkeep_crop_per_hour FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
- WHERE t.ruleset_id=? AND t.faction_id=? AND t.code=? AND t.unit_class=1
- AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear'))`,
-		state.Rule, state.Faction, selection.Code).Scan(&troopID, &troop.Faction, &troop.Attack, &troop.Defense, &speed, &troop.Carry, &troop.Upkeep)
+ WHERE t.ruleset_id=? AND t.faction_id=? AND t.code=?
+ AND ((t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')))
+ OR (t.unit_class=3 AND ((f.code='obsidian' AND t.code='obs_light_cav') OR (f.code='forest' AND t.code='for_light_cav'))))`,
+		state.Rule, state.Faction, selection.Code).Scan(&troopID, &troop.Faction, &troop.UnitClass, &troop.Attack, &troop.Defense, &speed, &troop.Carry, &troop.Upkeep)
 	if errors.Is(err, sql.ErrNoRows) {
 		return out, ErrForbidden
 	}
 	if err != nil {
 		return out, err
+	}
+	if selection.Scout && troop.UnitClass != 1 {
+		return out, ErrInvalid
+	}
+	if troop.UnitClass == 3 && !s.g06CavalryValidation {
+		return out, ErrMarchDisabled
 	}
 	if speed <= 0 || speed%1000 != 0 || troop.Defense <= 0 {
 		return out, ErrInvalid
@@ -361,7 +368,7 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 	if global.Valid && !global.Time.After(now) || row.Due.Valid && !row.Due.Time.After(now) {
 		return MarchPreview{}, ErrBacklog
 	}
-	p, err := makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
+	p, err := s.makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
 	if err != nil {
 		return MarchPreview{}, err
 	}

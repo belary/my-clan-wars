@@ -141,7 +141,7 @@ func (s *GameService) Train(ctx context.Context, t TrainingTarget, c TrainingCom
 		if pending || w.State.Training != nil {
 			return ErrTrainingPending
 		}
-		p, err := makeTrainingPlan(ctx, tx, t, w.State, at, c.Code, c.Quantity)
+		p, err := s.makeTrainingPlan(ctx, tx, t, w.State, at, c.Code, c.Quantity)
 		if err != nil {
 			return err
 		}

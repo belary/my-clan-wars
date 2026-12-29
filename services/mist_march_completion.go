@@ -116,17 +116,28 @@ func checkMarchProjection(id int64, state, rebuilt citystate.State, err error) e
 	return nil
 }
 
-func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.State, m *citystate.Memory) (models.GarrisonTroop, int64, mistWallEffect, int64, error) {
+func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.State, m *citystate.Memory, scout bool) (models.GarrisonTroop, int64, mistWallEffect, int64, error) {
 	var troop models.GarrisonTroop
 	var defense, protection int64
 	var wall mistWallEffect
-	// The first release supports exactly one basic infantry type per faction.
-	if len(state.Garrison) > 1 {
+	// Scouting only discloses a count band, not individual troop types or
+	// defense values. Mixed defender combat remains the next G06 stage.
+	if scout {
+		for _, g := range state.Garrison {
+			var err error
+			troop.Quantity, err = mistMarchSum(troop.Quantity, g.Quantity)
+			if err != nil {
+				return troop, 0, wall, 0, err
+			}
+		}
+	} else if len(state.Garrison) > 1 {
 		return troop, 0, wall, 0, fmt.Errorf("unsupported defending troops")
-	}
-	if len(state.Garrison) == 1 {
+	} else if len(state.Garrison) == 1 {
 		troop = state.Garrison[0]
-		err := tx.QueryRowContext(ctx, `SELECT t.defense FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id WHERE t.id=? AND t.ruleset_id=? AND t.faction_id=? AND t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear'))`, troop.Troop, state.Rule, state.Faction).Scan(&defense)
+		err := tx.QueryRowContext(ctx, `SELECT t.defense FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
+ WHERE t.id=? AND t.ruleset_id=? AND t.faction_id=?
+ AND ((t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')))
+ OR (t.unit_class=3 AND ((f.code='obsidian' AND t.code='obs_light_cav') OR (f.code='forest' AND t.code='for_light_cav'))))`, troop.Troop, state.Rule, state.Faction).Scan(&defense)
 		if err != nil {
 			return troop, 0, wall, 0, err
 		}
@@ -193,7 +204,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	if err != nil {
 		return err
 	}
-	troop, defense, wall, protection, err := battleDefense(ctx, tx, e.City, dst, turn.memory(e.City))
+	troop, defense, wall, protection, err := battleDefense(ctx, tx, e.City, dst, turn.memory(e.City), m.Scout)
 	if err != nil {
 		return err
 	}

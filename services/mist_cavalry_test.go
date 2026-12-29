@@ -98,3 +98,140 @@ func TestMySQLG06V19CatalogMigration(t *testing.T) {
 		t.Fatal(c.ActiveTraining, c.Garrison, c.TroopUpkeep)
 	}
 }
+
+func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
+	f, target := readyTraining(t)
+	ctx, s, db := t.Context(), f.s, f.s.DB
+	s.g06CavalryValidation = true
+	const u = models.Unit
+	refill := func() {
+		exec(t, db, "UPDATE city_mist_stock SET wood=700000000,clay=700000000,iron=700000000,crop=700000000 WHERE city_id=?", target.City)
+	}
+	refill()
+	stable := trainingBuild(t, f, target, SiteCommand{20, "stable", 1})
+	scoutAdvance(t, f, stable.FinishAt)
+	for _, level := range []int{1, 2} {
+		farm := trainingBuild(t, f, target, SiteCommand{2, "crop", level})
+		scoutAdvance(t, f, farm.FinishAt)
+	}
+	refill()
+	_, infantry := orderTroops(t, f, target, "obs_shield", "g06-2-infantry", 6)
+	q, err := s.TrainingPreview(ctx, target, "obs_light_cav", 2)
+	if err != nil || q.Max != 0 || !slices.Contains(q.Reasons, "queue_busy") {
+		t.Fatal(q, err)
+	}
+	if _, err = s.Train(ctx, target, TrainingCommand{Request: "g06-2-busy", Code: "obs_light_cav", Quantity: 2, Version: q.Version}); !errors.Is(err, ErrTrainingPending) {
+		t.Fatal(err)
+	}
+	if c := f.city(t); c.TroopReserved != 6*u || c.TroopUpkeep != 0 {
+		t.Fatal(c.TroopReserved, c.TroopUpkeep)
+	}
+	scoutAdvance(t, f, infantry.Order.Finish)
+	_, cavalry := orderTroops(t, f, target, "obs_light_cav", "g06-2-cavalry", 2)
+	if cavalry.Cost != (models.Goods{Wood: 160 * u, Clay: 110 * u, Iron: 170 * u, Crop: 100 * u}) ||
+		cavalry.Order.Finish.Sub(cavalry.Order.Start).Seconds() != 960 || cavalry.Order.Reserved != 4*u {
+		t.Fatal(cavalry)
+	}
+	if c := f.city(t); c.TroopReserved != 4*u || c.TroopUpkeep != 6*u || len(c.Garrison) != 1 {
+		t.Fatal(c.TroopReserved, c.TroopUpkeep, c.Garrison)
+	}
+	// A fresh, normally gated service must still finish accepted training.
+	f.s = &GameService{DB: db, Now: s.Now, MaxCatchup: 64}
+	scoutAdvance(t, f, cavalry.Order.Finish)
+	c := f.city(t)
+	if c.ActiveTraining != nil || c.TroopReserved != 0 || c.TroopUpkeep != 10*u || len(c.Garrison) != 2 ||
+		c.Garrison[0].Code != "obs_shield" || c.Garrison[0].Quantity != 6 || c.Garrison[1].Code != "obs_light_cav" || c.Garrison[1].Quantity != 2 {
+		t.Fatal(c.ActiveTraining, c.Garrison, c.TroopReserved, c.TroopUpkeep)
+	}
+	compareTrainingProjection(t, f, target)
+	s = f.s
+	s.g06CavalryValidation = true
+	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", target.World)
+	home := MarchTarget(target)
+	camps := map[string]MarchSelection{}
+	for _, sel := range scoutCamps(t, f, home) {
+		camps[sel.CampCode] = sel
+	}
+	invalid := camps["mine"]
+	invalid.Code = "obs_light_cav"
+	if _, err = s.MarchPreview(ctx, home, invalid); !errors.Is(err, ErrInvalid) {
+		t.Fatal(err)
+	}
+	raid, attack, scout := camps["goblin"], camps["bandit"], camps["mine"]
+	raid.Scout, raid.Quantity, raid.Mode = false, 3, modeRaid
+	attack.Scout, attack.Code, attack.Quantity = false, "obs_light_cav", 2
+	var sx, sy int
+	if err = db.QueryRow("SELECT t.x,t.y FROM city c JOIN map_tile t ON t.id=c.tile_id WHERE c.id=?", target.City).Scan(&sx, &sy); err != nil {
+		t.Fatal(err)
+	}
+	var receipts []MarchReceipt
+	for i, tc := range []struct {
+		sel                     MarchSelection
+		request                 string
+		speed, carry, remaining int64
+		used, limit             int
+	}{{raid, "g06-2-raid", 6000, 72 * u, 3, 0, 5}, {attack, "g06-2-attack", 10000, 112 * u, 0, 1, 5}, {scout, "g06-2-scout", 6000, 0, 2, 0, 3}} {
+		q, err := s.MarchPreview(ctx, home, tc.sel)
+		seconds, speedErr := mistMarchSeconds(sx, sy, tc.sel.X, tc.sel.Y, tc.speed)
+		if err != nil || speedErr != nil || q.Seconds != seconds || q.MaxCarry != tc.carry || q.Remaining != tc.remaining || q.Upkeep != 10*u || q.Used != tc.used || q.Limit != tc.limit {
+			t.Fatal(i, q, err, speedErr)
+		}
+		r, err := s.March(ctx, home, MarchCommand{MarchSelection: tc.sel, Request: tc.request, Version: q.Version})
+		if err != nil || r.Code != tc.sel.Code || scalar(t, db, "SELECT COUNT(*) FROM march_troop WHERE march_id=?", r.MarchID) != 1 {
+			t.Fatal(r, err)
+		}
+		receipts = append(receipts, r)
+	}
+	c = f.city(t)
+	if len(c.Garrison) != 1 || c.Garrison[0].Quantity != 2 || c.TroopUpkeep != 10*u || len(c.ActiveMarch.All()) != 3 {
+		t.Fatal(c.Garrison, c.TroopUpkeep, c.ActiveMarch)
+	}
+	for _, r := range receipts {
+		m := c.ActiveMarch.Find(r.MarchID)
+		if m == nil || m.Code != r.Code || m.Quantity != r.Preview.Quantity {
+			t.Fatal(m, r)
+		}
+	}
+	compareTrainingProjection(t, f, target)
+	// Lose the in-memory service, close new intake, then settle arrivals and returns.
+	f.s = &GameService{DB: db, Now: s.Now, MaxCatchup: 64}
+	exec(t, db, "UPDATE game_world SET march_enabled=0 WHERE id=?", target.World)
+	last := receipts[0].Preview.ExpectedReturn
+	for _, r := range receipts[1:] {
+		if r.Preview.ExpectedReturn.After(last) {
+			last = r.Preview.ExpectedReturn
+		}
+	}
+	scoutAdvance(t, f, last)
+	final := f.city(t)
+	if final.ActiveMarch != nil || len(final.Garrison) != 2 || final.Garrison[0].Quantity != 6 || final.Garrison[1].Quantity != 1 || final.TroopUpkeep != 8*u || final.Economy.Rate.Crop != c.Economy.Rate.Crop+2*u {
+		t.Fatal(final.ActiveMarch, final.Garrison, final.TroopUpkeep, final.Economy.Rate.Crop)
+	}
+	compareTrainingProjection(t, f, target)
+	for i, r := range receipts {
+		page, err := f.s.Marches(ctx, home, FeedQuery{ID: r.MarchID})
+		if err != nil || len(page.Items) != 1 {
+			t.Fatal(page, err)
+		}
+		v := page.Items[0]
+		if v.Kind != "returned" || v.Troop != r.Code || v.Quantity != []string{"3", "1", "1"}[i] {
+			t.Fatal(v)
+		}
+		if r.Preview.Scout {
+			if v.Cargo != nil || v.Received != nil || v.Overflow != nil {
+				t.Fatal(v)
+			}
+			continue
+		}
+		if v.Received == nil || v.Overflow == nil || *v.Overflow != (models.Goods{}) {
+			t.Fatal(v)
+		}
+		if received := v.Received.Wood + v.Received.Clay + v.Received.Iron + v.Received.Crop; received != []int64{36 * u, 56 * u}[i] {
+			t.Fatal(v)
+		}
+	}
+	wake := Wake{World: home.World, City: home.City, Event: scalar(t, db, "SELECT id FROM world_event WHERE event_type=4 AND subject_id=?", receipts[1].MarchID)}
+	if err = f.s.HandleWake(ctx, wake); err != nil || !reflect.DeepEqual(final, f.city(t)) {
+		t.Fatal("duplicate return changed the city", err)
+	}
+}

@@ -211,6 +211,12 @@ func TestMySQLScoutPrivacy(t *testing.T) {
 	seedMarchAttacker(t, f, a.City, 5)
 	f.clock.Add(3600)
 	b := addMarchAttacker(t, f, a.City, 5)
+	// The same privacy bands apply to mixed garrisons. Replace one infantry
+	// with cavalry, so counting only infantry would miss the threshold below.
+	exec(t, s.DB, "UPDATE city_troop SET quantity=4 WHERE city_id=?", b.City)
+	exec(t, s.DB, `INSERT INTO city_troop(city_id,troop_type_id,quantity)
+ SELECT ?,t.id,1 FROM cfg_troop t JOIN game_world w ON w.ruleset_id=t.ruleset_id WHERE w.id=? AND t.code='obs_light_cav'`, b.City, b.World)
+	exec(t, s.DB, "UPDATE city_building SET level=1 WHERE city_id=? AND slot_no=2", b.City)
 	// Prepare a barracks and a hide. Training must complete before the scout
 	// reads the defender, moving it across the five/six soldier threshold.
 	exec(t, s.DB, `INSERT INTO city_building(city_id,building_type_id,slot_no,level)

@@ -50,6 +50,9 @@ type GameService struct {
 
 	WorldNotices        *NoticeReader
 	EncyclopediaEnabled bool
+	// G06.2: only in-package isolated validation can admit cavalry before
+	// G06.3 completes mixed defender settlement. Remove when both paths ship.
+	g06CavalryValidation bool
 }
 
 func New(db *gorm.DB) (*GameService, error) {

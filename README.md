@@ -6,7 +6,7 @@
 
 **[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 5/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)已完成，可在保护期内单人讨伐并带战利品归队。见[独立库试玩](docs/STARTUP_AND_UPGRADE.md#g04-play)和[四项核心验收](docs/VALIDATION.md#g04)。[G03 侦察](docs/plans/2026-12-29-g03-scouting.md)已完成。每城默认 3 支侦察队和 5 支攻击队，两项[额度可独立配置](docs/STARTUP_AND_UPGRADE.md#g03-play)。
 
-**后续开发**　[G05 普通攻击与袭掠](docs/VALIDATION.md#g05)已验收 4/4，单人营地和玩家城均可从地图或侦察情报出征。见[试玩方法](docs/STARTUP_AND_UPGRADE.md#g05-play)。[G06 多兵种与克制](docs/plans/2026-12-29-g06-troop-types-and-counters.md)已确认，G06.1 实施完成（1/4），轻骑目录及报价可用但暂不受理开训。[今日工作与接手](docs/handoffs/2026-12-29-home.md)列出版本、试玩状态和下一步。
+**后续开发**　[G05 普通攻击与袭掠](docs/VALIDATION.md#g05)已验收 4/4，单人营地和玩家城均可从地图或侦察情报出征。见[试玩方法](docs/STARTUP_AND_UPGRADE.md#g05-play)。[G06 多兵种与克制](docs/plans/2026-12-29-g06-troop-types-and-counters.md)实施 2/4，已完成多兵种训练、驻军、分队和归队的[隔离验证](docs/VALIDATION.md#g06-2)，G06.3 战斗兼容完成前不开放轻骑正式接单。[今日工作与接手](docs/handoffs/2026-12-29-home.md)列出版本、试玩状态和下一步。
 
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支当前开发代码要求 MySQL 迁移 1–20；G06 尚未完成，不要用快捷脚本升级既有 v19/v16 试玩库。快捷脚本会自动迁移目标库，旧版程序不能连接升级后的库。
 

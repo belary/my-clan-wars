@@ -233,7 +233,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 	if due.ID != 0 {
 		return out, due, nil
 	}
-	p, err := makeMarchPlan(ctx, tx, t, w, source, cmd.MarchSelection, at)
+	p, err := s.makeMarchPlan(ctx, tx, t, w, source, cmd.MarchSelection, at)
 	if err != nil {
 		return out, event{}, err
 	}

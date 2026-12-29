@@ -56,8 +56,22 @@ function marchCounts(city,limits){
  const label=(used,limit)=>used+(limit?'/'+limit:'')
  return '侦察队 '+label(scouts,limits?.scout_limit)+' · 攻击队 '+label(teams.length-scouts,limits?.attack_limit)
 }
+function marchTroopOptions(s){
+ const scout=$('marchMission').value==='scout',roster=online.city.garrison||[]
+ const key=JSON.stringify([scout,roster])
+ if(s.troopRoster===key)return
+ s.troopRoster=key
+ const selected=$('marchTroop').value
+ const options=roster.filter(g=>!scout||['obs_shield','for_spear'].includes(g.troop_code))
+ $('marchTroop').replaceChildren(...options.map(g=>{
+  const name=training?.options.find(o=>o.code===g.troop_code)?.name||g.troop_code
+  return new Option(name+' × '+g.quantity,g.troop_code)
+ }))
+ if(options.some(g=>g.troop_code===selected))$('marchTroop').value=selected
+}
 function marchRender(){
  const s=march,c=online.city
+ marchTroopOptions(s)
  $('marchOpen').disabled=!marchCurrent(s)
  marchMapSelection()
  const blocked=s.busy||!!s.pending||s.storageError||!marchCurrent(s)
@@ -96,10 +110,6 @@ function marchCityChanged(){
  if(s.roster!==roster){
   s.roster=roster
   marchInvalidate()
-  $('marchTroop').replaceChildren(...(c.garrison||[]).map(g=>{
-   const name=training?.options.find(o=>o.code===g.troop_code)?.name||g.troop_code
-   return new Option(name+' × '+g.quantity,g.troop_code)
-  }))
  }
  marchRender()
 }
@@ -137,6 +147,7 @@ function marchConnect(city){
    $('marchX').value=x
    $('marchY').value=y
    $('marchMission').value=mission
+   marchTroopOptions(s)
    $('marchQuantity').value='1'
    const camp=typeof campAt==='function'?campAt(x,y):null
    if(camp){
@@ -194,6 +205,7 @@ async function marchPreview(){
  const g=c.garrison?.find(t=>t.troop_code===troop_code)
  if(!c.buildings.some(b=>b.code==='rally'&&b.level>0))return marchText(marchErrors.missing_prerequisite)
  if(![x,y].every(v=>v>=0&&v<=127))return marchText('坐标须为 0 至 127 的整数。')
+ if(selection.scout&&!g)return marchText('侦察需要 1 名驻军步兵。')
  if(!g||!/^[1-9]\d{0,18}$/.test(quantity)||BigInt(quantity)>BigInt(g.quantity))return marchText('人数须为正整数且不能超过驻军。')
  const serial=s.serial
  s.read=new AbortController()
