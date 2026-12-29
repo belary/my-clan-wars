@@ -2,7 +2,7 @@
 
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright')
-const [base,world,city]=process.argv.slice(2)
+const [base,world,city,mission]=process.argv.slice(2)
 assert.match(base,/^http:\/\/127\.0\.0\.1:\d+$/)
 const token='camp-browser-fixture-token-only'
 const headers={Authorization:'Bearer '+token}
@@ -70,6 +70,43 @@ async function main(){
   await login()
   await pick('goblin')
   await detail('#landName','哥布林营地')
+  if(mission==='scout'){
+   await page.click('#scoutMap')
+   await detail('#marchSlots','侦察队 0/3 · 攻击队 0/5')
+   assert.equal(await page.inputValue('#marchQuantity'),'1')
+   await page.click('#marchPreview')
+   await visible('#marchConfirm')
+   await detail('#marchMessage','私人情报')
+   const sent=page.waitForResponse(r=>r.url().endsWith(path+'/marches')&&r.request().method()==='POST')
+   await page.click('#marchConfirm')
+   const response=await sent
+   assert.equal(response.status(),200)
+   const receipt=(await response.json()).data
+   assert.equal(receipt.terms.scout,true)
+   await page.waitForFunction(()=>!march.busy)
+   await page.click('#marchCancel')
+   await advance(seconds(receipt.terms.arrival_at))
+   await page.click('#fieldsTab')
+   await detail('#battleHint','侦察情报已送达')
+   await page.click('#battleHint')
+   await detail('#dispatchRows','哥布林斥候 × 2 · 总防御 20')
+   await detail('#dispatchRows','库存 30 / 10 / 8 / 24 · 合计 72')
+   await page.getByRole('button',{name:'准备讨伐'}).click()
+   await detail('#marchSlots','侦察队 1/3 · 攻击队 0/5')
+   await page.click('#marchPreview')
+   await visible('#marchConfirm')
+   await detail('#marchTerms','攻击队已用 0/5')
+   await page.click('#marchConfirm')
+   await detail('#marchMessage','已受理行军')
+   await page.waitForFunction(()=>!march.busy)
+   await page.click('#marchCancel')
+   await detail('#marchActive','侦察队 1/3 · 攻击队 1/5')
+   await advance(seconds(receipt.terms.expected_return_at))
+   await detail('#marchActive','侦察队 0/3 · 攻击队 1/5')
+   assert.deepEqual(errors,[])
+   console.log('scout report, independent attack and return passed')
+   return
+  }
   const win=await send(3)
   assert.equal(await page.locator('#incomingAlert').isVisible(),false)
   console.log('protected solo departure passed')

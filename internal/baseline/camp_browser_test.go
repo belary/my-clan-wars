@@ -16,7 +16,10 @@ import (
 	"my-clan-wars/services"
 )
 
-func TestCampBrowser(t *testing.T) {
+func TestCampBrowser(t *testing.T)  { runCampBrowser(t, "attack") }
+func TestScoutBrowser(t *testing.T) { runCampBrowser(t, "scout") }
+
+func runCampBrowser(t *testing.T, mission string) {
 	if os.Getenv("SLG_TEST_BROWSER") != "1" {
 		t.Skip("requires local Chrome, field-draft assets and Playwright")
 	}
@@ -75,7 +78,7 @@ func TestCampBrowser(t *testing.T) {
 	defer server.Close()
 	timeout, cancel := context.WithTimeout(ctx, 90*time.Second)
 	defer cancel()
-	run := exec.CommandContext(timeout, "node", "scripts/check-camps.js", server.URL, fmt.Sprint(d.world), fmt.Sprint(city.city))
+	run := exec.CommandContext(timeout, "node", "scripts/check-camps.js", server.URL, fmt.Sprint(d.world), fmt.Sprint(city.city), mission)
 	out, err := run.CombinedOutput()
 	if err != nil {
 		t.Fatalf("camp browser: %v\n%s", err, out)

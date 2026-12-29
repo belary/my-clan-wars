@@ -6,6 +6,12 @@ param(
     [string]$Database='slg_mist_play',
     [Parameter(ParameterSetName='Camps', Mandatory)]
     [switch]$Camps,
+    [Parameter(ParameterSetName='Camps')]
+    [ValidateRange(1,255)]
+    [int]$ScoutLimit,
+    [Parameter(ParameterSetName='Camps')]
+    [ValidateRange(1,255)]
+    [int]$AttackLimit,
     [Parameter(ParameterSetName='Local', Mandatory)]
     [switch]$Local3308
 )
@@ -49,7 +55,11 @@ try {
     if ($Camps) {
         if ($ids.world_id -notmatch '^[1-9][0-9]*$') { throw 'Invalid camp world ID.' }
         $mysqlArgs = @('--no-defaults', '--protocol=TCP', '--host=127.0.0.1', '--port=13316', '-u', 'root', $playDatabase)
-        & $mysql @mysqlArgs --execute="UPDATE game_world SET training_enabled=1,march_enabled=1 WHERE id=$($ids.world_id) AND name='mist-camps'"
+        # Unspecified limits keep the saved world policy, including on restart.
+        $limits = ''
+        if ($PSBoundParameters.ContainsKey('ScoutLimit')) { $limits += ",scout_limit=$ScoutLimit" }
+        if ($PSBoundParameters.ContainsKey('AttackLimit')) { $limits += ",attack_limit=$AttackLimit" }
+        & $mysql @mysqlArgs --execute="UPDATE game_world SET training_enabled=1,march_enabled=1$limits WHERE id=$($ids.world_id) AND name='mist-camps'"
         if ($LASTEXITCODE) { throw 'Could not enable camp play.' }
         $clockReady = & $mysql @mysqlArgs --skip-column-names --execute="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='dev_play_clock'"
         if ($LASTEXITCODE) { throw 'Could not check the local game clock.' }

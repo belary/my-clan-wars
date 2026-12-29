@@ -74,7 +74,7 @@ async function syncBattleHint(s){
   badge.hidden=hint.hidden=data.unread==='0'
   badge.textContent=data.unread
   if(hint.hidden){hint.textContent='';hint.onclick=null;return}
-  const result=data.winner===3?'交战平局':data.role==='attacker'
+  const result=data.winner===4?'侦察情报已送达':data.winner===3?'交战平局':data.role==='attacker'
    ?(data.winner===1?'进攻胜利':'进攻失败')
    :(data.winner===2?'防守成功':'防守失败')
   const single=data.unread==='1'
@@ -221,7 +221,7 @@ async function dispatchLoad(route,cursor=''){
    s.next=page.next_cursor
    $('dispatchNext').hidden=!s.next
    const hint=page.items.length?'资源顺序为木、黏土、铁、粮。':moves?'暂无外出队伍或来袭。':'暂无战报。'
-   status.textContent=(attempt?'城市进度已变化，已重新同步。':'')+hint
+   status.textContent=(moves?marchCounts(online.city,page)+' · ':'')+(attempt?'城市进度已变化，已重新同步。':'')+hint
    dispatchRender(s,page,current)
    $('dispatch').scrollTop=0
    return
@@ -247,7 +247,30 @@ function dispatchRender(s,page,current){
    card.append(el)
    return el
   }
-  if(item.battle_at){
+  if(item.intel){
+   const i=item.intel
+   const title=line('侦察 · '+i.name+' ('+i.x+', '+i.y+')','strong')
+   title.dataset.report=item.id
+   s.observer??=watchBattleReports(s,current)
+   s.observer.observe(title)
+   line('侦察时间 '+local(item.battle_at)+' · 抵达时情报')
+   if(i.ready_at)line('当时营地恢复中 · 恢复时间 '+local(i.ready_at))
+   else if(i.stock){
+    line(i.guard+' × '+i.quantity+' · 总防御 '+i.defense+' · 推荐 '+i.recommended+' 人')
+    const total=Object.values(i.stock).reduce((sum,n)=>sum+BigInt(n),0n)
+    line('库存 '+goods(i.stock)+' · 合计 '+trainingAmount(String(total)))
+    line('实际收获取决于幸存者负重和仓容。')
+   }else{
+    line('留守驻军 · '+i.garrison)
+    line('可掠夺资源 · '+i.resources.join(' / '))
+   }
+   line('归队时间 '+local(i.return_at))
+   line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
+   line(i.camp_code?'准备讨伐':'准备攻击','button').onclick=()=>{
+    $('dispatchClose').click()
+    march.openTarget(i.x,i.y,false)
+   }
+  }else if(item.battle_at){
    const side=item.role==='attacker'?'攻方':'守方'
    const result=item.winner===3?'平局':item.winner===1?'攻方胜':'守方胜'
    const title=line(item.camp_name?item.camp_name+' · '+(item.winner===1?'讨伐胜利':item.winner===2?'讨伐失败':'平局'):result+' · 我方为'+side,'strong')
@@ -263,12 +286,13 @@ function dispatchRender(s,page,current){
   }else{
    card.className=item.kind
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
-   line(title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
+   line((item.scout?'侦察 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
    if(item.kind!=='incoming'){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')
    }
-   if(item.received){
+   if(item.scout&&item.kind==='returned')line('归队时间 '+local(item.due_at))
+   else if(item.received){
     line('归队时间 '+local(item.due_at))
     line('实收 '+goods(item.received))
     line('溢出 '+goods(item.overflow))
