@@ -4,9 +4,9 @@
 
 **当前游戏功能开发**　唯一活跃分支为 `feat/w07-world-features-integration`。世界通知与百科 W07～W09 已验收，整体 8/8。[站内战果提醒](docs/VALIDATION.md#battle-notifications)已完成，核心验收 4/4。新战斗在「行军与战报」旁显示我方战果或未读数，点击查看。见[试玩与接手](docs/handoffs/2026-12-27-world-features.md#w07-play)及[分支归档](docs/handoffs/2026-12-28-office.md#branch-status)。
 
-**[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 3/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)已完成，可在保护期内单人讨伐并带战利品归队。见[独立库试玩](docs/STARTUP_AND_UPGRADE.md#g04-play)和[四项核心验收](docs/VALIDATION.md#g04)。当前进入 [G03 侦察](docs/plans/2026-12-29-g03-scouting.md)规则设计。
+**[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 4/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)已完成，可在保护期内单人讨伐并带战利品归队。见[独立库试玩](docs/STARTUP_AND_UPGRADE.md#g04-play)和[四项核心验收](docs/VALIDATION.md#g04)。[G03 侦察](docs/plans/2026-12-29-g03-scouting.md)已完成。每城默认 3 支侦察队和 5 支攻击队，两项[额度可独立配置](docs/STARTUP_AND_UPGRADE.md#g03-play)。
 
-**首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支要求 MySQL 迁移 1–17，main 的 v16 程序不能连接升级后的库，快捷脚本会自动迁移目标库。
+**首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支要求 MySQL 迁移 1–19，main 的 v16 程序不能连接升级后的库，快捷脚本会自动迁移目标库。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
@@ -34,7 +34,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、出征、战报及归队均已完成隔离试玩，两者接单默认关闭。联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.29-camps-v18` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–18，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.29-scout-v19` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。发布程序内嵌迁移 1–19，凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 

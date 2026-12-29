@@ -4,6 +4,7 @@
 - 先读 `docs/SLG_MVP_HANDOFF.md`、`docs/DEVELOPMENT_PLAN.md` 和 `README.md`。
 - 本轮只完成世界初始化、玩家首都、资源惰性结算、建筑升级、持久化事件的可测试经营闭环。军事、联盟、前端和正式登录按后续计划推进。
 - 数值、名称与地图为开发测试配置，不视为玩法定稿。
+- 所有详细设计保存为 Markdown 文档，放在 `docs/plans/`，文件名以设计日期开头，格式为 `YYYY-MM-DD-主题.md`。待确认的设计注明评审状态。
 
 ## 后端框架
 - 参考 `digital-cash` 的 Go 后端组织方式：Gin + GORM/MySQL，`main.go`、`config`、`settings`、`controllers`、`forms`、`responses`、`services`、`models`，YAML 环境配置，统一 JSON 响应，优雅停机。
