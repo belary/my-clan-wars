@@ -78,7 +78,8 @@ async function syncBattleHint(s){
    ?(data.winner===1?'进攻胜利':'进攻失败')
    :(data.winner===2?'防守成功':'防守失败')
   const single=data.unread==='1'
-  hint.textContent=single?result+' · 查看战报':data.unread+' 封未读战报'
+  const label=data.camp_name?data.camp_name+' · '+(data.winner===1?'讨伐胜利':data.winner===2?'讨伐失败':'平局'):result
+  hint.textContent=single?label+' · 查看战报':data.unread+' 封未读战报'
   hint.onclick=()=>{
    if(!battleCurrent(s))return
    $('dispatch').showModal()
@@ -249,19 +250,20 @@ function dispatchRender(s,page,current){
   if(item.battle_at){
    const side=item.role==='attacker'?'攻方':'守方'
    const result=item.winner===3?'平局':item.winner===1?'攻方胜':'守方胜'
-   const title=line(result+' · 我方为'+side,'strong')
+   const title=line(item.camp_name?item.camp_name+' · '+(item.winner===1?'讨伐胜利':item.winner===2?'讨伐失败':'平局'):result+' · 我方为'+side,'strong')
    title.dataset.report=item.id
    s.observer??=watchBattleReports(s,current)
    s.observer.observe(title)
    line('交战时间 '+local(item.battle_at))
    line('攻方参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人')
-   line('守方参战 '+item.defenders+' 人，损失 '+item.defender_loss+' 人')
+   const defender=item.camp_guard||'守方',measure=item.camp_guard?' 名':' 人'
+   line(defender+'参战 '+item.defenders+measure+'，损失 '+item.defender_loss+measure)
    line('战利品 '+goods(item.loot))
    if(item.march_id)line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
   }else{
    card.className=item.kind
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
-   line(title+' · '+(item.kind==='incoming'?'来自':'目标')+' ('+item.x+', '+item.y+')','strong')
+   line(title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
    if(item.kind!=='incoming'){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')

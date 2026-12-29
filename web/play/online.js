@@ -73,6 +73,7 @@ async function connect(){
         if(typeof goldConnect==="function")await goldConnect(city)
         if(typeof trainingConnect==="function")await trainingConnect(city)
         if(typeof marchConnect==="function")marchConnect(city)
+        if(typeof campConnect==="function")campConnect()
         if(typeof dispatchConnect==="function")dispatchConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
@@ -261,6 +262,7 @@ function applyCity(city){
   if(typeof goldCityChanged==='function')goldCityChanged()
   if(typeof trainingCityChanged==='function')trainingCityChanged()
   if(typeof marchCityChanged==="function")marchCityChanged()
+  if(typeof campCityChanged==="function")void campCityChanged()
   if(typeof dispatchChanged==="function")dispatchChanged()
 }
 
@@ -442,6 +444,7 @@ async function syncCity(){
       online.token=''
       clearWorldFeatures()
       if(typeof marchCityChanged==='function')marchCityChanged()
+      if(typeof campCityChanged==='function')void campCityChanged()
       if(typeof dispatchChanged==='function')dispatchChanged()
       liveNotice('身份已失效，请刷新后重新进入。')
       refresh()

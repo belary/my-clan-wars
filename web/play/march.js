@@ -6,9 +6,10 @@ const marchErrors={
  march_target_protected:'目标仍在建城后的 24 小时新手保护期内，请选择其他城市。',
  march_attack_cooldown:'距离上次交战尚未满 2 小时，请稍后再攻此城或选择其他目标。',
  march_disabled:'本世界暂未开放出征。',
+ camp_recovering:'营地正在恢复，请等待倒计时结束或另选一处营地。',
  march_pending:'已有队伍在外，归队后才能再出征。',
  missing_prerequisite:'请先建成 1 级集结点。',
- march_target_unavailable:'目标不可用，请选择其他玩家的村庄。',
+ march_target_unavailable:'目标不可用，请选择可讨伐的营地或其他玩家的村庄。',
  insufficient_troops:'驻军不足，请重新选择人数。',
  quote_changed:'出征条件已变化，请重新预览并确认。',
  request_id_conflict:'原号与已受理的参数不符，请核对城市状态。'
@@ -36,8 +37,11 @@ function marchRead(s){
  if(raw===null)return null
  if(raw.length>2048)throw Error()
  const b=JSON.parse(raw)
- if(!b||Object.keys(b).length!==7||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
-    !['quantity','target_city_id'].every(k=>typeof b[k]==='string'&&/^[1-9]\d{0,18}$/.test(b[k]))||
+ const decimal=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
+ const camp=b?.target_type==='camp'
+ if(!b||Object.keys(b).length!==(camp?8:7)||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+    !decimal(b.quantity)||(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
+       :!decimal(b.target_city_id)||'target_type' in b||'camp_code' in b)||
     typeof b.troop_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.troop_code)||
     typeof b.request_id!=='string'||!/^[a-f0-9-]{36}$/.test(b.request_id)||
     typeof b.quote_version!=='string'||!/^[a-f0-9]{64}$/.test(b.quote_version))throw Error()
@@ -45,7 +49,8 @@ function marchRead(s){
 }
 function marchRender(){
  const s=march,c=online.city
- $('marchOpen').disabled=$('marchMap').disabled=!marchCurrent(s)
+ $('marchOpen').disabled=!marchCurrent(s)
+ marchMapSelection()
  const blocked=s.busy||!!s.pending||s.storageError||!marchCurrent(s)
  $('marchFields').disabled=blocked
  $('marchPreview').hidden=!!s.pending||!!s.quote
@@ -83,6 +88,17 @@ function marchCityChanged(){
  }
  marchRender()
 }
+function marchMapSelection(){
+ const s=march
+ if(!s||!marchCurrent(s)||!focusCell)return
+ const home=online.guide.home
+ const camp=typeof campAt==='function'?campAt(focusCell.x,focusCell.y):null
+ const button=$('marchMap')
+ button.hidden=camp?false:!focusCell.name||(home.x===focusCell.x&&home.y===focusCell.y)
+ button.textContent=camp?'讨伐营地':'选择出征目标'
+ button.disabled=!!camp&&campClock(camp)>0
+}
+
 function marchConnect(city){
  const s=march={key:marchKey(city),serial:0}
  $('marchOpen').hidden=false
@@ -92,16 +108,17 @@ function marchConnect(city){
    marchInvalidate()
    $('marchX').value=focusCell.x
    $('marchY').value=focusCell.y
+   const camp=typeof campAt==='function'?campAt(focusCell.x,focusCell.y):null
+   if(camp){
+    const g=online.city.garrison?.find(g=>g.troop_code===$('marchTroop').value)
+    $('marchQuantity').value=String(Math.max(1,Math.min(camp.recommended,Number(g?.quantity||0))))
+   }
    marchText('')
   }
   $('marchOpen').click()
  }
  // The existing map updates its selection for clicks, keyboard and jumps.
- const updateMap=()=>{
-  const home=online.guide.home
-  $('marchMap').hidden=!marchCurrent(s)||!focusCell?.name||(home.x===focusCell.x&&home.y===focusCell.y)
- }
- new MutationObserver(updateMap).observe($('landPosition'),{childList:true})
+ new MutationObserver(marchMapSelection).observe($('landPosition'),{childList:true})
  $('marchFields').oninput=()=>{marchInvalidate();marchText('');marchRender()}
  $('marchCancel').onclick=()=>$('marchDialog').close()
  $('marchDialog').onclose=()=>{marchInvalidate();marchRender()}
@@ -130,7 +147,11 @@ function marchStorageFailure(s){
 }
 function marchSelection(){
  const coord=id=>/^(0|[1-9]\d{0,2})$/.test($(id).value)?Number($(id).value):NaN
- return {x:coord('marchX'),y:coord('marchY'),troop_code:$('marchTroop').value,quantity:$('marchQuantity').value}
+ const x=coord('marchX'),y=coord('marchY')
+ const sel={x,y,troop_code:$('marchTroop').value,quantity:$('marchQuantity').value}
+ const camp=typeof campAt==='function'?campAt(x,y):null
+ if(camp){sel.target_type='camp';sel.camp_code=camp.code}
+ return sel
 }
 async function marchPreview(){
  const s=march,c=online.city
@@ -149,18 +170,22 @@ async function marchPreview(){
  try{
   const q=await gameAPI(online.path+'/marches/preview?'+new URLSearchParams(selection),null,AbortSignal.any([s.read.signal,AbortSignal.timeout(10000)]))
   if(!marchCurrent(s)||s.serial!==serial)return
-  s.quote={...selection,target_city_id:q.target_city_id,quote_version:q.quote_version}
+  const camp=selection.target_type==='camp'
+  if(q.target_type!==selection.target_type||q.camp_code!==selection.camp_code)throw Error()
+  s.quote={...selection,quote_version:q.quote_version}
+  if(!camp)s.quote.target_city_id=q.target_city_id
   const local=v=>new Date(v).toLocaleString('zh-CN',{hour12:false})
-  const name=online.guide.cells.find(p=>p.x===x&&p.y===y)?.village||'目标城'
+  const point=' ('+x+', '+y+')'
+  const name=camp?q.camp_name:online.guide.cells.find(p=>p.x===x&&p.y===y)?.village||'目标城'
   $('marchTerms').textContent=[
-   name+' ('+x+', '+y+') · 城号 '+q.target_city_id,
+   name+point+(camp?' · 中立营地':' · 城号 '+q.target_city_id),
    '出征 '+quantity+' 人 · 本兵种留守 '+q.remaining+' 人',
    '全军持续耗粮 '+trainingAmount(q.upkeep_per_hour)+' / 小时 · 最大负重 '+trainingAmount(q.max_carry),
    '单程 '+q.seconds+' 秒 · 预计到达 '+local(q.arrival_at),
    '若有幸存者，预计返回 '+local(q.expected_return_at)
   ].join('\n')
   $('marchTerms').hidden=false
-  marchText(q.breaks_protection?'发兵成功将立即解除你的新手保护。确认后不可撤回。':'确认后不可撤回。实际时刻以受理回执为准。')
+  marchText(q.breaks_protection?'发兵成功将立即解除你的新手保护。确认后不可撤回。':camp?'讨伐营地保留新手保护。确认后不可撤回。':'确认后不可撤回。实际时刻以受理回执为准。')
  }catch(e){
   if(marchCurrent(s)&&s.serial===serial)marchText(marchErrors[e.code]||'暂时无法预览，请稍后重试。')
  }finally{
@@ -241,7 +266,7 @@ async function marchResolve(s,send){
  if(!marchCurrent(s))return
  const terms=receipt.terms
  if(receipt.city_id!==online.city.id||receipt.troop_code!==b.troop_code||!terms||
-    !['x','y','quantity','target_city_id','quote_version'].every(k=>terms[k]===b[k])){
+    !['x','y','quantity','target_city_id','target_type','camp_code','quote_version'].every(k=>terms[k]===b[k])){
   marchText('回执与原出征不符，已保留原号，请核对城市状态。')
   return
  }

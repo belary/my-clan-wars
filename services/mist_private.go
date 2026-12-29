@@ -33,6 +33,7 @@ type PrivatePage[T any] struct {
 	Next     string    `json:"next_cursor,omitempty"`
 }
 type MarchView struct {
+	CampName string        `json:"camp_name,omitempty"`
 	Kind     string        `json:"kind"`
 	X        int           `json:"x"`
 	Y        int           `json:"y"`
@@ -45,6 +46,8 @@ type MarchView struct {
 	Overflow *models.Goods `json:"overflow,omitempty"`
 }
 type ReportView struct {
+	CampName    string       `json:"camp_name,omitempty"`
+	CampGuard   string       `json:"camp_guard,omitempty"`
 	ID          int64        `json:"id,string"`
 	MarchID     int64        `json:"march_id,string,omitempty"`
 	Role        string       `json:"role"`
@@ -164,11 +167,11 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 
 // Only one outgoing row exists. Bound the incoming index scan before merging.
 const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
- CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result
+ CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name','')
  FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
  JOIN march_troop mt ON mt.march_id=m.id
  WHERE m.world_id=? AND m.world_player_id=? AND m.source_city_id=?`
-const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL` + incomingFrom
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,''` + incomingFrom
 const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
  WHERE m.world_id=? AND m.target_city_id=? AND m.status=0`
@@ -234,7 +237,7 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 			var qty, code sql.NullString
 			var cargo models.Goods
 			var raw []byte
-			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw); err != nil {
+			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName); err != nil {
 				return nil, last, err
 			}
 			if len(out) < q.Limit {
@@ -276,7 +279,9 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 const reportFields = `SELECT r.id,r.battle_at,r.result,
  r.attacker_snapshot->>'$.quantity',COALESCE(r.defender_snapshot->>'$.troop.quantity',r.defender_snapshot->>'$.quantity'),
  r.casualties->>'$.AttackerLoss',r.casualties->>'$.DefenderLoss',r.loot,
- IF(r.attacker_city_id=?,r.march_id,0) FROM battle_report r `
+ IF(r.attacker_city_id=?,r.march_id,0),
+ IF(r.report_type=4,r.defender_snapshot->>'$.name',''),
+ IF(r.report_type=4,r.defender_snapshot->>'$.guard','') FROM battle_report r `
 
 func reportBranch(role string, start feedAnchor) string {
 	where := "world_id=? AND " + role + "_id=? AND " + role + "_city_id=?"
@@ -313,7 +318,7 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 		for rows.Next() {
 			var v ReportView
 			var loot []byte
-			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID); err != nil {
+			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard); err != nil {
 				return nil, last, err
 			}
 			if err = json.Unmarshal(loot, &v.Loot); err != nil {
