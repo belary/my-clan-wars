@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -197,4 +198,85 @@ func TestMySQLCampLoop(t *testing.T) {
 		}
 		send(t, original.MarchSelection, "camp-after-recovery")
 	})
+}
+
+func TestMySQLCampModeAcceptance(t *testing.T) {
+	const u = models.Unit
+	for _, tc := range []struct {
+		mode            string
+		loss, guardLoss int64
+		loot            models.Goods
+	}{
+		{modeAttack, 1, 4, models.Goods{Wood: 45454546, Clay: 38181818, Iron: 18181818, Crop: 18181818}},
+		{modeRaid, 0, 2, models.Goods{Wood: 50 * u, Clay: 42 * u, Iron: 20 * u, Crop: 20 * u}},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			f, base := trainingFixture(t)
+			home := MarchTarget(base)
+			s, ctx := f.s, t.Context()
+			s.CityActors = true
+			exec(t, s.DB, "UPDATE game_world SET march_enabled=1 WHERE id=?", home.World)
+			seedMarchAttacker(t, f, home.City, 6)
+			exec(t, s.DB, "UPDATE city_mist_stock SET wood=300000000,clay=300000000,iron=300000000,crop=300000000 WHERE city_id=?", home.City)
+			var bandit MarchSelection
+			for _, camp := range scoutCamps(t, f, home) {
+				if camp.CampCode == "bandit" {
+					bandit = camp
+					break
+				}
+			}
+			bandit.Scout, bandit.Quantity, bandit.Mode = false, 6, tc.mode
+			cmd := scoutOrder(t, f, home, 0, bandit, "bandit-comparison")
+			receipt, err := s.March(ctx, home, cmd)
+			hcPrivateOK(t, err)
+			scoutAdvance(t, f, receipt.Preview.ExpectedReturn)
+			reports, err := s.Reports(ctx, home, FeedQuery{Limit: 1})
+			hcPrivateOK(t, err)
+			report := reports.Items[0]
+			if report.Winner != 1 || report.AttackLoss != tc.loss || report.DefenseLoss != tc.guardLoss || report.Loot != tc.loot {
+				t.Fatal(report)
+			}
+			moves, err := s.Marches(ctx, home, FeedQuery{ID: receipt.MarchID})
+			hcPrivateOK(t, err)
+			returned := moves.Items[0]
+			if returned.Kind != "returned" || returned.Quantity != fmt.Sprint(6-tc.loss) || returned.Received == nil || *returned.Received != tc.loot || returned.Overflow == nil || *returned.Overflow != (models.Goods{}) {
+				t.Fatal(returned)
+			}
+			t.Logf("attack losses=%d, guard losses=%d, received=%v, overflow=%v", report.AttackLoss, report.DefenseLoss, *returned.Received, *returned.Overflow)
+			if tc.mode != modeRaid {
+				return
+			}
+
+			// Wait for the same camp to recover, then verify a failed raid
+			// leaves it open for a new request.
+			scoutAdvance(t, f, receipt.Preview.Arrival.Add(campRecovery))
+			bandit.Quantity = 1
+			failed, err := s.March(ctx, home, scoutOrder(t, f, home, 0, bandit, "raid-loss"))
+			hcPrivateOK(t, err)
+			scoutAdvance(t, f, failed.Preview.Arrival)
+			reports, err = s.Reports(ctx, home, FeedQuery{Limit: 1})
+			hcPrivateOK(t, err)
+			if r := reports.Items[0]; r.Winner != 2 || r.AttackLoss != 1 || r.Loot != (models.Goods{}) {
+				t.Fatal(r)
+			}
+
+			bandit.Quantity = 3
+			raid := scoutOrder(t, f, home, 0, bandit, "raid-retry")
+			bandit.Mode = modeAttack
+			attack := scoutOrder(t, f, home, 0, bandit, "attack-retry")
+			start := make(chan struct{})
+			results := make(chan error, 2)
+			for _, retry := range []MarchCommand{raid, attack} {
+				go func() { <-start; _, err := s.March(ctx, home, retry); results <- err }()
+			}
+			close(start)
+			first, second := <-results, <-results
+			if first != nil {
+				first, second = second, first
+			}
+			if first != nil || !errors.Is(second, ErrMarchPending) {
+				t.Fatal(first, second)
+			}
+		})
+	}
 }
