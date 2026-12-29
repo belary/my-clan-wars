@@ -3,6 +3,9 @@
 let campMap
 const campResources={wood:'木材',clay:'黏土',iron:'铁矿',crop:'粮食'}
 
+function resourceAt(x,y){
+ return campMap?.cells.get(x+','+y)?.resource
+}
 function campAt(x,y){
  return campMap?.cells.get(x+','+y)?.camp
 }
@@ -20,9 +23,10 @@ function campSetGuide(s,guide){
  s.clock=Date.parse(guide.server_time)
  s.start=performance.now()
  s.speed=online.city.play_speed||1
- const cells=new Map(guide.cells.filter(cell=>cell.camp).map(cell=>[cell.x+','+cell.y,cell]))
+ const cells=new Map(guide.cells.filter(cell=>cell.camp||cell.resource).map(cell=>[cell.x+','+cell.y,cell]))
  for(const [key,button] of s.markers){
-  if(cells.has(key))continue
+  const next=cells.get(key)
+  if(next&&(next.camp?.code===button.dataset.camp&&next.resource?.code===button.dataset.resource))continue
   button.remove()
   s.markers.delete(key)
  }
@@ -31,8 +35,13 @@ function campSetGuide(s,guide){
   const button=document.createElement('button')
   button.type='button'
   button.className='campMarker'
-  button.textContent='⚑'
-  button.dataset.camp=cell.camp.code
+  if(cell.resource){
+   button.textContent=campResources[cell.resource.code][0]
+   button.dataset.resource=cell.resource.code
+  }else{
+   button.textContent='⚑'
+   button.dataset.camp=cell.camp.code
+  }
   button.onclick=()=>locate(at(cell.x,cell.y),false)
   $('campMarkers').append(button)
   s.markers.set(key,button)
@@ -47,9 +56,22 @@ function campSelectionChanged(){
  const s=campMap
  const camp=online?.token&&!online.expired&&focusCell?campAt(focusCell.x,focusCell.y):null
  const panel=$('campBrief')
- panel.hidden=!camp
- $('landInfo').classList.toggle('campSelected',!!camp)
- if(camp){
+ const site=online?.token&&!online.expired&&focusCell?resourceAt(focusCell.x,focusCell.y):null
+ panel.hidden=!camp&&!site
+ $('landInfo').classList.toggle('campSelected',!!(camp||site))
+ if(site){
+  const left=campClock(site)
+  campText('landName',site.name)
+  campText('landOwner','个人资源点')
+  campText('campDescription','抵达装货后返回，4 游戏小时后恢复。')
+  campText('campProfile',campResources[site.code]+' · 每趟最多 '+trainingAmount(site.cap))
+  campText('campStatus',left?'恢复中 · '+clockLabel(left):'可采集')
+  if($('inspect').open){
+   campText('inspectTitle',site.name+' ('+focusCell.x+', '+focusCell.y+')')
+   campText('landText',$('campProfile').textContent+' · '+$('campStatus').textContent)
+   $('inspectFields').hidden=true
+  }
+ }else if(camp){
   const threat=['','低','中','高'][camp.threat]
   const resources=camp.resources.map(k=>campResources[k]).join('、')
   campText('landName',camp.name)
@@ -71,15 +93,16 @@ function campDraw(){
  if(!s||!campMapVisible()||!focusCell)return
  const {l,t,w,h}=viewBox()
  for(const [key,button] of s.markers){
-  const {x,y,camp}=s.cells.get(key)
+  const {x,y,camp,resource}=s.cells.get(key)
+  const target=camp||resource
   const u=(x+.5)*unit-l,v=(y+.5)*unit-t
   button.hidden=u<0||u>=w||v<0||v>=h
   button.style.left=u/w*100+'%'
   button.style.top=v/h*100+'%'
-  const recovering=campClock(camp)>0
+  const recovering=campClock(target)>0
   button.classList.toggle('recovering',recovering)
   button.setAttribute('aria-pressed',String(focusCell.x===x&&focusCell.y===y))
-  button.title=camp.name+' ('+x+', '+y+') · '+(recovering?'恢复中':'可讨伐')
+  button.title=target.name+' ('+x+', '+y+') · '+(recovering?'恢复中':resource?'可采集':'可讨伐')
   button.setAttribute('aria-label',button.title)
  }
  campSelectionChanged()

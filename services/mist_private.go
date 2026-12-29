@@ -27,6 +27,7 @@ type FeedQuery struct {
 	Cursor string
 }
 type PrivatePage[T any] struct {
+	LastGather  int64     `json:"last_gather_id,string,omitempty"`
 	ScoutReturn time.Time `json:"scout_return_at,omitzero"`
 	ScoutLimit  int       `json:"scout_limit,omitempty"`
 	AttackLimit int       `json:"attack_limit,omitempty"`
@@ -36,19 +37,20 @@ type PrivatePage[T any] struct {
 	Next        string    `json:"next_cursor,omitempty"`
 }
 type MarchView struct {
-	Raid     bool          `json:"raid,omitempty"`
-	Scout    bool          `json:"scout,omitempty"`
-	CampName string        `json:"camp_name,omitempty"`
-	Kind     string        `json:"kind"`
-	X        int           `json:"x"`
-	Y        int           `json:"y"`
-	Due      time.Time     `json:"due_at"`
-	ID       int64         `json:"id,string,omitempty"`
-	Quantity string        `json:"quantity,omitempty"`
-	Troop    string        `json:"troop_code,omitempty"`
-	Cargo    *models.Goods `json:"cargo,omitempty"`
-	Received *models.Goods `json:"received,omitempty"`
-	Overflow *models.Goods `json:"overflow,omitempty"`
+	ResourceCode string        `json:"resource_code,omitempty"`
+	Raid         bool          `json:"raid,omitempty"`
+	Scout        bool          `json:"scout,omitempty"`
+	CampName     string        `json:"camp_name,omitempty"`
+	Kind         string        `json:"kind"`
+	X            int           `json:"x"`
+	Y            int           `json:"y"`
+	Due          time.Time     `json:"due_at"`
+	ID           int64         `json:"id,string,omitempty"`
+	Quantity     string        `json:"quantity,omitempty"`
+	Troop        string        `json:"troop_code,omitempty"`
+	Cargo        *models.Goods `json:"cargo,omitempty"`
+	Received     *models.Goods `json:"received,omitempty"`
+	Overflow     *models.Goods `json:"overflow,omitempty"`
 }
 type ReportView struct {
 	Raid           bool          `json:"raid,omitempty"`
@@ -159,9 +161,10 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 	if kind == "marches" {
 		var next sql.NullTime
 		if err = tx.QueryRowContext(ctx, `SELECT scout_limit,attack_limit,
+ COALESCE((SELECT MAX(id) FROM army_march WHERE world_id=? AND world_player_id=? AND source_city_id=? AND march_type=6 AND status=2),0),
  (SELECT MIN(COALESCE(return_at,TIMESTAMPADD(SECOND,TIMESTAMPDIFF(SECOND,departure_at,arrival_at),arrival_at)))
  FROM army_march WHERE world_id=? AND active_source_city_id=? AND is_scout=1)
- FROM game_world WHERE id=?`, t.World, t.City, t.World).Scan(&page.ScoutLimit, &page.AttackLimit, &next); err != nil {
+ FROM game_world WHERE id=?`, t.World, member, t.City, t.World, t.City, t.World).Scan(&page.ScoutLimit, &page.AttackLimit, &page.LastGather, &next); err != nil {
 			return page, err
 		}
 		page.ScoutReturn = next.Time
@@ -195,11 +198,12 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 
 // Bound the incoming index scan before merging.
 const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
- CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid'
+ CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid',
+ COALESCE(m.terms_snapshot->>'$.gather.code','')
  FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
  JOIN march_troop mt ON mt.march_id=m.id
  WHERE m.world_id=? AND m.world_player_id=? AND m.source_city_id=?`
-const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,'',0,0` + incomingFrom
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,'',0,0,''` + incomingFrom
 const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
  WHERE m.world_id=? AND m.target_city_id=? AND m.status=0 AND m.is_scout=0`
@@ -265,7 +269,7 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 			var qty, code sql.NullString
 			var cargo models.Goods
 			var raw []byte
-			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName, &v.Scout, &v.Raid); err != nil {
+			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName, &v.Scout, &v.Raid, &v.ResourceCode); err != nil {
 				return nil, last, err
 			}
 			if len(out) < q.Limit {

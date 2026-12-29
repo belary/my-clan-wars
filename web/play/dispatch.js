@@ -246,6 +246,12 @@ function dispatchRender(s,page,current){
  const local=t=>new Date(t).toLocaleString('zh-CN',{hour12:false})
  const goods=g=>['wood','clay','iron','crop'].map(k=>trainingAmount(g[k])).join(' / ')
  const timers=[]
+ if(s.route==='marches'&&page.last_gather_id){
+  const result=document.createElement('button')
+  result.textContent='查看最近一次采集实收'
+  result.onclick=()=>dispatchLoad('marches/'+page.last_gather_id)
+  rows.append(result)
+ }
  for(const item of page.items){
   const card=document.createElement('article')
   const line=(text,tag='p')=>{
@@ -300,7 +306,7 @@ function dispatchRender(s,page,current){
   }else{
    card.className=item.kind
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
-   line((item.scout?'侦察 · ':item.raid?'袭掠 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
+   line((item.resource_code?'采集'+campResources[item.resource_code]+' · ':item.scout?'侦察 · ':item.raid?'袭掠 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
    if(item.kind!=='incoming'){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')

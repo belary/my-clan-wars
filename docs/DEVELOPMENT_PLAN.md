@@ -2,7 +2,7 @@
 
 ## 2026-12-30 当前开发顺序
 
-G06.1～3 核心验收及学习检查已完成，办公室按[12-30 接手文档](handoffs/2026-12-30-office.md)继续 G06.4。[G07 资源点与采集设计及实施计划](plans/2026-12-30-g07-resource-points-and-gathering.md)已确认，实施 2/4。首批仍为 5/6，当前开发版要求 v21，G06.4 固定使用历史 v20 构建。
+G06.1～3 核心验收及学习检查已完成，办公室按[12-30 接手文档](handoffs/2026-12-30-office.md)继续 G06.4。[G07 资源点与采集设计及实施计划](plans/2026-12-30-g07-resource-points-and-gathering.md)已确认，实施 3/4。首批仍为 5/6，当前开发版要求 v21，G06.4 固定使用历史 v20 构建。
 
 **[战争决策与地图玩法](#gameplay)首批 5/6。** [G01 来袭预警](VALIDATION.md#g01)和 [G02 新手保护与连续攻击限制](VALIDATION.md#g02)已完成。[G04 中立营地与野怪](plans/2026-12-28-g04-neutral-camps.md)已交付，四项核心验收通过。[G03 侦察](plans/2026-12-29-g03-scouting.md)已通过六项核心验收。[G05 普通攻击与袭掠](VALIDATION.md#g05)已完成 4/4，G06 多兵种与克制设计已确认，[G06.1](VALIDATION.md#g06-1)、[G06.2](VALIDATION.md#g06-2)、[G06.3](VALIDATION.md#g06-3)已完成，实施 3/4。
 
