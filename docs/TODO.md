@@ -1,6 +1,6 @@
 # 研发待办 · 2026-12-29
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [晚间总结与接手](handoffs/2026-12-28-home.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [今日工作与接手](handoffs/2026-12-29-home.md) · [昨日交接](handoffs/2026-12-28-home.md) · [办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
 ## [战争决策与地图玩法](DEVELOPMENT_PLAN.md#gameplay) · 首批 5/6
 
@@ -22,11 +22,11 @@
   - [x] [G05.2 单人营地袭掠](VALIDATION.md#g05-2)。地图及情报发起袭掠，战报展示战损，归队展示实收，和讨伐共用恢复时间。
   - [x] [G05.3 玩家城袭掠](VALIDATION.md#g05-3)。验证双方战报、来袭提醒、保护、共享冷却和资源账。
   - [x] G05.4 完成两类目标的整体验收、试玩说明和进度更新。
-- [ ] **[G06 多兵种与克制](plans/2026-12-29-gameplay-roadmap.md#g06)** · 候选方案，实施 0/4。
-  - [ ] G06.1 确定兵种、建筑前置、训练成本和耗粮。
+- [ ] **[G06 多兵种与克制](plans/2026-12-29-g06-troop-types-and-counters.md)** · 首版详细设计待确认，实施 0/4。
+  - [ ] G06.1 待确认后接入兵种目录、建筑前置、训练成本及耗粮。
   - [ ] G06.2 支持多兵种驻军、训练和分队派遣。
   - [ ] G06.3 接入克制、守军战损分配、战报与旧快照兼容。
-  - [ ] G06.4 对照试玩并完成 B1～B4 验收，更新至 6/6。
+  - [ ] G06.4 对照试玩并完成 B1～B5 验收，更新至 6/6。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
