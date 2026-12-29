@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"time"
 
 	"my-clan-wars/models"
@@ -32,6 +33,25 @@ type MapResource struct {
 var gatherSites = [...]struct{ code, name, kind string }{
 	{"iron", "浅铁矿", "ore"}, {"clay", "黏土坑", "clay"},
 	{"wood", "林场", "wood"}, {"crop", "麦田", "wheat"},
+}
+
+func (m marchAuthority) gatherCargo() (models.Goods, error) {
+	capacity, _, err := mulDivNonnegative(m.Quantity, m.Terms.Carry, 1)
+	if err != nil {
+		return models.Goods{}, err
+	}
+	amount := min(capacity, m.Terms.Gather.Cap)
+	switch m.Terms.Gather.Code {
+	case "wood":
+		return models.Goods{Wood: amount}, nil
+	case "clay":
+		return models.Goods{Clay: amount}, nil
+	case "iron":
+		return models.Goods{Iron: amount}, nil
+	case "crop":
+		return models.Goods{Crop: amount}, nil
+	}
+	return models.Goods{}, fmt.Errorf("unknown gathering resource")
 }
 
 func gatherTerrain(code, kind string) bool {

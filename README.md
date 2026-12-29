@@ -8,7 +8,7 @@
 
 **后续开发**　[G05 普通攻击与袭掠](docs/VALIDATION.md#g05)已验收 4/4，单人营地和玩家城均可从地图或侦察情报出征。见[试玩方法](docs/STARTUP_AND_UPGRADE.md#g05-play)。[G06 多兵种与克制](docs/plans/2026-12-29-g06-troop-types-and-counters.md)实施 3/4，训练、分队、25% 克制、混合驻军及旧战斗快照[核心验证](docs/VALIDATION.md#g06-3)通过，开发版已开放轻骑接单。下一项为[办公室 G06.4 整体验收](docs/handoffs/2026-12-30-office.md)。[G07 资源点与采集详细设计及实施计划](docs/plans/2026-12-30-g07-resource-points-and-gathering.md)已开始实施，进度见[研发待办](docs/TODO.md)。
 
-**首次启动或换机**　先读[12-30 G06.4 接手文档](docs/handoffs/2026-12-30-office.md)和[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支当前开发代码要求 MySQL 迁移 1–20；G06 尚未完成，不要用快捷脚本升级既有 v19/v16 试玩库。快捷脚本会自动迁移目标库，旧版程序不能连接升级后的库。早期 v20 二进制也不能和新 v2 快照的服务混部。
+**首次启动或换机**　先读[12-30 G06.4 接手文档](docs/handoffs/2026-12-30-office.md)和[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支当前开发代码要求 MySQL 迁移 1–21；G06 尚未完成，不要用快捷脚本升级既有 v19/v16 试玩库。快捷脚本会自动迁移目标库，旧版程序不能连接升级后的库。早期 v20 二进制也不能和新 v2 快照的服务混部。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
@@ -36,7 +36,7 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、出征、战报及归队均已完成隔离试玩，两者接单默认关闭。联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.29-g06-dev-v20` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。开发包程序内嵌迁移 1–20（仅独立库验证），凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.30-g07-dev-v21` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。开发包程序内嵌迁移 1–21（仅独立库验证），凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 

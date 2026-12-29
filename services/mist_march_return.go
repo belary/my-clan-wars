@@ -114,7 +114,12 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 	if err != nil {
 		return err
 	}
-	if err = verifyMarchReport(ctx, tx, src, city, e, m); err != nil {
+	if m.Terms.Mode == modeGather {
+		cargo, err := m.gatherCargo()
+		if err != nil || cargo != m.Loot {
+			return fmt.Errorf("gather cargo differs from departure terms")
+		}
+	} else if err = verifyMarchReport(ctx, tx, src, city, e, m); err != nil {
 		return err
 	}
 	settled, err := src.Economy.At(e.Due)

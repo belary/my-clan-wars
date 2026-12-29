@@ -86,7 +86,7 @@ func TestMySQLG06V19CatalogMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if scalar(t, db, "SELECT COUNT(*) FROM schema_migration") != 20 ||
+	if scalar(t, db, "SELECT COUNT(*) FROM schema_migration") != settings.SchemaVersion ||
 		scalar(t, db, "SELECT id FROM cfg_troop WHERE code='obs_shield'") != oldID ||
 		scalar(t, db, "SELECT COUNT(*) FROM cfg_troop WHERE unit_class=3 AND train_seconds=480 AND upkeep_crop_per_hour=2000000") != 2 ||
 		scalar(t, db, "SELECT COUNT(*) FROM cfg_building WHERE code='stable' AND requirements=JSON_OBJECT('main',3,'barracks',1)") != 1 {

@@ -45,12 +45,14 @@ func (s *State) deriveMarch(ctx context.Context, tx *sql.Tx, city int64) error {
  LEFT JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
  LEFT JOIN world_event e ON e.world_id=m.world_id AND e.subject_id=m.id AND e.subject_type=2 AND e.status IN (0,2)
  AND ((m.status=0 AND e.event_type=3 AND e.city_id=m.target_city_id AND e.peer_city_id=m.source_city_id AND e.due_at=m.arrival_at)
- OR (m.status=0 AND e.event_type=5 AND m.march_type IN (3,5) AND e.city_id=m.source_city_id AND e.peer_city_id=0 AND e.due_at=m.arrival_at)
+ OR (m.status=0 AND e.event_type=5 AND m.march_type IN (3,5,6) AND e.city_id=m.source_city_id AND e.peer_city_id=0 AND e.due_at=m.arrival_at)
  OR (m.status=1 AND e.event_type=4 AND e.city_id=m.source_city_id AND e.peer_city_id=0 AND e.due_at=m.return_at))
  AND req.id IS NOT NULL AND m.world_player_id=?
  AND (m.march_type IN (1,2,3) AND target.id IS NOT NULL OR m.march_type IN (3,5) AND m.target_city_id IS NULL
  AND tile.resource_bonus->>'$.kind' IN ('wood','ore','clay','wheat','grain')
- AND JSON_TYPE(m.terms_snapshot->'$.camp')='OBJECT')
+ AND JSON_TYPE(m.terms_snapshot->'$.camp')='OBJECT'
+ OR m.march_type=6 AND m.target_city_id IS NULL AND tile.id IS NOT NULL
+ AND m.terms_snapshot->>'$.mode'='gather' AND JSON_TYPE(m.terms_snapshot->'$.gather')='OBJECT')
  WHERE m.world_id=? AND m.active_source_city_id=? ORDER BY m.id`, s.Rule, s.Faction, s.Member, s.World, city)
 	if err != nil {
 		return err

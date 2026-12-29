@@ -33,6 +33,8 @@ func (q MarchPreview) marchType() int {
 	switch {
 	case q.Scout:
 		return scoutMarchType
+	case q.Mode == modeGather:
+		return gatherMarchType
 	case q.TargetType == "camp":
 		return campMarchType
 	case q.Mode == modeRaid:
@@ -81,7 +83,7 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
 	}
 	var matches bool
 	var targetCity any = saved.Preview.Target
-	if saved.Preview.TargetType == "camp" {
+	if saved.Preview.TargetType == "camp" || saved.Preview.TargetType == "resource" {
 		targetCity = nil
 	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march m
@@ -90,9 +92,10 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
  WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
  AND m.target_city_id <=> ? AND m.march_type=? AND m.departure_at=? AND m.arrival_at=?
  AND (COALESCE(m.terms_snapshot->>'$.mode','')='raid')=?
+ AND COALESCE(m.terms_snapshot->>'$.gather.code','')=?
  AND m.terms_snapshot->>'$.troop_code'=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
 		saved.Preview.Quantity, saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
-		saved.Preview.Arrival, saved.Preview.Mode == modeRaid, saved.Code, saved.Preview.CampCode).Scan(&matches)
+		saved.Preview.Arrival, saved.Preview.Mode == modeRaid, saved.Preview.ResourceCode, saved.Code, saved.Preview.CampCode).Scan(&matches)
 	if err != nil {
 		return false, err
 	}
@@ -123,10 +126,7 @@ func (s *GameService) MarchResult(ctx context.Context, t MarchTarget, request st
 }
 
 func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand) (MarchReceipt, error) {
-	if cmd.Mode == modeGather {
-		return MarchReceipt{}, ErrMarchDisabled
-	}
-	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || (cmd.isCamp() && cmd.Target != 0 || !cmd.isCamp() && (cmd.Target <= 0 || cmd.Target == t.City)) ||
+	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || (cmd.singleCity() && cmd.Target != 0 || !cmd.singleCity() && (cmd.Target <= 0 || cmd.Target == t.City)) ||
 		!cmd.MarchSelection.normalize() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
 		return MarchReceipt{}, ErrInvalid
 	}
@@ -181,7 +181,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 	}
 	var w world
 	var source, target citystate.State
-	if cmd.isCamp() {
+	if cmd.singleCity() {
 		w, err = lockScope(ctx, tx, t.World, t.City)
 		source = w.State
 	} else {
@@ -201,7 +201,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 		return out, event{}, err
 	}
 	cities := []int64{t.City}
-	if !cmd.isCamp() {
+	if !cmd.singleCity() {
 		dest, _, err := loadMarchCity(ctx, tx, t.World, 0, cmd.X, cmd.Y)
 		if err != nil || dest.ID != cmd.Target || !dest.Active || dest.Rule != w.Ruleset {
 			if err != nil && !errors.Is(err, ErrMarchTarget) {
@@ -220,7 +220,7 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 	if err = w.commandAt(at); err != nil {
 		return out, event{}, err
 	}
-	if !cmd.isCamp() && at.Before(target.Economy.SettledAt) {
+	if !cmd.singleCity() && at.Before(target.Economy.SettledAt) {
 		return out, event{}, ErrTime
 	}
 	var due event
@@ -279,7 +279,7 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 	var targetCity any = q.Target
 	arrivalType := 3
 	arrivalCity, arrivalPeer := q.Target, t.City
-	if q.TargetType == "camp" {
+	if q.TargetType == "camp" || q.TargetType == "resource" {
 		targetCity = nil
 		arrivalType = campArrivalEvent
 		arrivalCity, arrivalPeer = t.City, 0
