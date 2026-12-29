@@ -341,7 +341,7 @@ Expand-Archive -LiteralPath $build.Archive -DestinationPath $dir
 
 | 配置 | 运行行为 |
 |---|---|
-| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–20。成功退出后才能启动服务 |
+| [migrate.yaml](../deploy/migrate.yaml) | 先执行一次，校验版本 1–21。成功退出后才能启动服务 |
 | [api.yaml](../deploy/api.yaml) | 只提供内部 HTTP，默认 127.0.0.1:18081。[Nginx 样例](../deploy/nginx.conf) 在 127.0.0.1:18443 终止 TLS |
 | [worker.yaml](../deploy/worker.yaml) | 独立进程处理到期事件，不提供 HTTP。Redis 与扫描协调均关闭，未提供 Broker 时用 MySQL 扫描 |
 

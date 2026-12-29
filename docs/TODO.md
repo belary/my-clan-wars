@@ -28,14 +28,14 @@
   - [x] [G06.3](VALIDATION.md#g06-3) 接入 25% 克制、守军战损分配、战报与旧快照兼容，删除临时轻骑接单限制。
   - [ ] G06.4 对照试玩并完成 B1～B5 验收，通过后更新至 6/6。G06.1～3 学习检查已结束，按[办公室交接](handoffs/2026-12-30-office.md)复用已有验收证据，只补缺失核心业务。
 
-## 后续玩法 · G07 资源点与采集 · 实施 3/4
+## 后续玩法 · G07 资源点与采集 · 实施 4/4
 
 - [x] 编写[详细设计、数值推演与实施计划](plans/2026-12-30-g07-resource-points-and-gathering.md)。
 - [x] 已按个人点、共用攻击名额、上限 96、恢复 4 游戏小时推进。
 - [x] [G07.1 地图与报价](VALIDATION.md#g07-1)
 - [x] [G07.2 接单与往返](VALIDATION.md#g07-2)
 - [x] [G07.3 私人行军与试玩](VALIDATION.md#g07-3)
-- [ ] G07.4 恢复与收尾
+- [x] [G07.4 恢复与收尾](VALIDATION.md#g07-4) · [试玩步骤](STARTUP_AND_UPGRADE.md#g07-play)。下一项仍为 G06.4，G08 未启动。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
