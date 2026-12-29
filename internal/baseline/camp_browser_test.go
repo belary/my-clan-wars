@@ -16,8 +16,9 @@ import (
 	"my-clan-wars/services"
 )
 
-func TestCampBrowser(t *testing.T)  { runCampBrowser(t, "attack") }
-func TestScoutBrowser(t *testing.T) { runCampBrowser(t, "scout") }
+func TestCampBrowser(t *testing.T)     { runCampBrowser(t, "attack") }
+func TestScoutBrowser(t *testing.T)    { runCampBrowser(t, "scout") }
+func TestCampRaidBrowser(t *testing.T) { runCampBrowser(t, "raid") }
 
 func runCampBrowser(t *testing.T, mission string) {
 	if os.Getenv("SLG_TEST_BROWSER") != "1" {

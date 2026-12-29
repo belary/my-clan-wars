@@ -70,7 +70,15 @@ async function main(){
   await login()
   await pick('goblin')
   await detail('#landName','哥布林营地')
-  if(mission==='scout'){
+  if(mission==='raid'){
+   await page.click('#raidMap')
+   assert.equal(await page.inputValue('#marchMission'),'raid')
+   await page.click('#marchPreview')
+   await visible('#marchConfirm')
+   await detail('#marchTerms','最多带走营地库存的一半')
+   await page.click('#marchCancel')
+  }
+  if(mission==='scout'||mission==='raid'){
    await page.click('#scoutMap')
    await detail('#marchSlots','侦察队 0/3 · 攻击队 0/5')
    assert.equal(await page.inputValue('#marchQuantity'),'1')
@@ -91,20 +99,54 @@ async function main(){
    await page.click('#battleHint')
    await detail('#dispatchRows','哥布林斥候 × 2 · 总防御 20')
    await detail('#dispatchRows','库存 30 / 10 / 8 / 24 · 合计 72')
-   await page.getByRole('button',{name:'准备讨伐'}).click()
+   const raid=mission==='raid'
+   await page.getByRole('button',{name:raid?'准备袭掠':'准备讨伐'}).click()
    await detail('#marchSlots','侦察队 1/3 · 攻击队 0/5')
    await page.click('#marchPreview')
    await visible('#marchConfirm')
    await detail('#marchTerms','攻击队已用 0/5')
+   const battleSent=page.waitForResponse(r=>r.url().endsWith(path+'/marches')&&r.request().method()==='POST')
    await page.click('#marchConfirm')
+   const battleResponse=await battleSent
+   assert.equal(battleResponse.status(),200)
+   const battle=(await battleResponse.json()).data
+   assert.equal(battle.terms.mode,raid?'raid':'attack')
    await detail('#marchMessage','已受理行军')
    await page.waitForFunction(()=>!march.busy)
    await page.click('#marchCancel')
    await detail('#marchActive','侦察队 1/3 · 攻击队 1/5')
    await advance(seconds(receipt.terms.expected_return_at))
    await detail('#marchActive','侦察队 0/3 · 攻击队 1/5')
+   if(raid){
+    await advance(seconds(battle.terms.arrival_at))
+    await detail('#battleHint','哥布林营地 · 袭掠胜利')
+    await page.click('#battleHint')
+    await detail('#dispatchRows','哥布林营地 · 袭掠胜利')
+    await detail('#dispatchRows','哥布林斥候参战 2 名，损失 1 名')
+    await detail('#dispatchRows','战利品 15 / 5 / 4 / 12')
+    await page.getByRole('button',{name:'查看本队去向'}).click()
+    await detail('#dispatchRows','袭掠 · 返程')
+    await detail('#dispatchRows','携带 15 / 5 / 4 / 12')
+    await advance(seconds(battle.terms.expected_return_at))
+    await detail('#dispatchRows','袭掠 · 已归队')
+    await detail('#dispatchRows','实收 15 / 5 / 4 / 12')
+    await detail('#dispatchRows','溢出 0 / 0 / 0 / 0')
+    await page.click('#dispatchClose')
+    await page.click('#worldTab')
+    await pick('goblin',battle.terms.x,battle.terms.y)
+    await detail('#campStatus','恢复中')
+    assert.equal(await page.locator('#marchMap').isDisabled(),true)
+    assert.equal(await page.locator('#raidMap').isDisabled(),true)
+    await advance(seconds(battle.terms.arrival_at)+4*3600)
+    await login()
+    await pick('goblin',battle.terms.x,battle.terms.y)
+    await detail('#campStatus','可讨伐')
+    await send(3)
+    console.log('camp raid from scouting, loot received and shared recovery passed')
+   }else{
+    console.log('scout report, independent attack and return passed')
+   }
    assert.deepEqual(errors,[])
-   console.log('scout report, independent attack and return passed')
    return
   }
   const win=await send(3)

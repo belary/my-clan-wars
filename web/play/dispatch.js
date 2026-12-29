@@ -78,7 +78,7 @@ async function syncBattleHint(s){
    ?(data.winner===1?'进攻胜利':'进攻失败')
    :(data.winner===2?'防守成功':'防守失败')
   const single=data.unread==='1'
-  const label=data.camp_name?data.camp_name+' · '+(data.winner===1?'讨伐胜利':data.winner===2?'讨伐失败':'平局'):result
+  const label=data.camp_name?data.camp_name+' · '+campBattleResult(data):result
   hint.textContent=single?label+' · 查看战报':data.unread+' 封未读战报'
   hint.onclick=()=>{
    if(!battleCurrent(s))return
@@ -233,6 +233,10 @@ async function dispatchLoad(route,cursor=''){
   if(s.seq===seq)s.read=null
  }
 }
+function campBattleResult(report){
+ const action=report.raid?'袭掠':'讨伐'
+ return action+(report.winner===1?'胜利':report.winner===2?'失败':'平局')
+}
 function dispatchRender(s,page,current){
  const rows=$('dispatchRows')
  const start=performance.now(),now=Date.parse(page.server_time),speed=online.city.play_speed||1
@@ -268,12 +272,16 @@ function dispatchRender(s,page,current){
    line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
    line(i.camp_code?'准备讨伐':'准备攻击','button').onclick=()=>{
     $('dispatchClose').click()
-    march.openTarget(i.x,i.y,false)
+    march.openTarget(i.x,i.y)
+   }
+   if(i.camp_code)line('准备袭掠','button').onclick=()=>{
+    $('dispatchClose').click()
+    march.openTarget(i.x,i.y,'raid')
    }
   }else if(item.battle_at){
    const side=item.role==='attacker'?'攻方':'守方'
    const result=item.winner===3?'平局':item.winner===1?'攻方胜':'守方胜'
-   const title=line(item.camp_name?item.camp_name+' · '+(item.winner===1?'讨伐胜利':item.winner===2?'讨伐失败':'平局'):result+' · 我方为'+side,'strong')
+   const title=line(item.camp_name?item.camp_name+' · '+campBattleResult(item):result+' · 我方为'+side,'strong')
    title.dataset.report=item.id
    s.observer??=watchBattleReports(s,current)
    s.observer.observe(title)
@@ -286,7 +294,7 @@ function dispatchRender(s,page,current){
   }else{
    card.className=item.kind
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
-   line((item.scout?'侦察 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
+   line((item.scout?'侦察 · ':item.raid?'袭掠 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
    if(item.kind!=='incoming'){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')

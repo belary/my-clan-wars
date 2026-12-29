@@ -395,6 +395,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <div id="profileBox"><small id="profileTitle">资源田分布</small><div id="composition" class="prices"></div></div>
   <div id="distanceBox"><small>距我的村庄</small><strong id="landDistance"></strong></div>
   <button id="marchMap" hidden>选择出征目标</button>
+  <button id="raidMap" type="button" hidden>袭掠营地</button>
   <button id="scoutMap" hidden>侦察</button>
   <button id="landAction">地块详情</button>
   <div id="campBrief" hidden>
@@ -431,9 +432,9 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #marchDialog h2{margin:0 0 12px;font-size:21px}
 #marchFields{display:grid;grid-template-columns:1fr 1fr;gap:12px;padding:0;border:0;min-width:0}
 #marchFields input,#marchFields select{display:block;box-sizing:border-box;width:100%;min-width:0;padding:7px;margin-top:4px;font:inherit}
-#marchDialog button,#marchMap,#scoutMap{padding:8px 12px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
+#marchDialog button,#marchMap,#raidMap,#scoutMap{padding:8px 12px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
 #marchDialog button:disabled{opacity:.55}
-#marchDialog [hidden],#marchMap[hidden],#scoutMap[hidden]{display:none}
+#marchDialog [hidden],#marchMap[hidden],#raidMap[hidden],#scoutMap[hidden]{display:none}
 #marchDialog footer{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 #marchTerms,#marchMessage{white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}
 #marchTerms{border-top:1px solid #bda87c;padding-top:10px}
@@ -474,7 +475,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <h2 id="marchTitle">集结点 · 出征</h2>
  <p id="marchSlots"></p>
  <fieldset id="marchFields">
-  <label style="grid-column:1/-1">行军任务<select id="marchMission"><option value="attack">攻击 / 讨伐</option><option value="scout">侦察 · 1 人</option></select></label>
+  <label style="grid-column:1/-1">行军任务<select id="marchMission"><option value="attack">攻击 / 讨伐</option><option id="marchRaid" value="raid" hidden>袭掠 · 中立营地</option><option value="scout">侦察 · 1 人</option></select></label>
   <label>目标 X<input id="marchX" type="number" min="0" max="127" step="1"></label>
   <label>目标 Y<input id="marchY" type="number" min="0" max="127" step="1"></label>
   <label>驻军<select id="marchTroop"></select></label>
