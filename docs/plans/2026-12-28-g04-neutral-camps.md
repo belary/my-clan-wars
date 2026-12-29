@@ -1,6 +1,6 @@
 # G04 中立营地与野怪
 
-2026-12-28 · **实施 1/4，四项业务验收待完成**。设计基线 `7b8431e`，集成分支使用 MySQL v18。[开发顺序](../DEVELOPMENT_PLAN.md#gameplay) · [研发待办](../TODO.md) · [晚间总结](../handoffs/2026-12-28-home.md)
+2026-12-28 · **实施 2/4，试玩页面待接入**。设计基线 `7b8431e`，集成分支使用 MySQL v18。[开发顺序](../DEVELOPMENT_PLAN.md#gameplay) · [研发待办](../TODO.md) · [晚间总结](../handoffs/2026-12-28-home.md)
 
 ## 单人首战
 
@@ -69,6 +69,12 @@
 | `world_event` | 区分营地单城到达与玩家双城到达，沿用现有返程事件 |
 | `battle_report`、`battle_notification` | 营地战报允许防守玩家和城市同时为空，守方快照记录营地及野怪。仅写攻方提醒 |
 | `city_mist_stock` | 复用外出部队摘要，适配单城事件和无目标城的行军重建 |
+
+## 接口与结算
+
+营地使用现有 `/marches/preview`、`/marches`、`/marches/result`。预览查询和确认请求均提供 `target_type=camp`、`camp_code`、`x`、`y`、`troop_code`、`quantity`。确认另带 `quote_version`、`request_id`。营地不填 `target_city_id`，回执的 `terms` 包含营地编号及名称。恢复中的新请求返回 `camp_recovering`，原号仍可查询。
+
+`/guide` 返回服务端游戏时间和营地摘要，只有恢复中的营地提供 `ready_at`。营地到达使用出发城队列，Actor 和持久化事件复用现有通路。新手保护、胜利入库、败后重试和 4 小时边界的服务层测试已在单玩家的独立 MySQL 世界通过，页面验收见 G04.4。
 
 ## 实施与验收
 

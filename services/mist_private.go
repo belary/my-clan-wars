@@ -274,7 +274,7 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 // Each role scans its own ordered index. Join the bounded IDs back to fetch
 // public battle terms only. Return accounting is never part of a report.
 const reportFields = `SELECT r.id,r.battle_at,r.result,
- r.attacker_snapshot->>'$.quantity',r.defender_snapshot->>'$.troop.quantity',
+ r.attacker_snapshot->>'$.quantity',COALESCE(r.defender_snapshot->>'$.troop.quantity',r.defender_snapshot->>'$.quantity'),
  r.casualties->>'$.AttackerLoss',r.casualties->>'$.DefenderLoss',r.loot,
  IF(r.attacker_city_id=?,r.march_id,0) FROM battle_report r `
 

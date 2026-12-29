@@ -1,8 +1,11 @@
 package services
 
 import (
+	"context"
+	"database/sql"
 	"math"
 	"sort"
+	"strings"
 	"time"
 
 	"my-clan-wars/models"
@@ -41,12 +44,22 @@ var mistCamps = [...]struct {
 }
 
 type MapCamp struct {
+	ReadyAt     time.Time `json:"ready_at,omitzero"`
 	Code        string    `json:"code"`
 	Name        string    `json:"name"`
 	Description string    `json:"description"`
 	Threat      int       `json:"threat"`
 	Recommended int       `json:"recommended"`
 	Resources   [2]string `json:"resources"`
+}
+
+func campTerrain(kind string) bool {
+	switch kind {
+	case "wood", "ore", "clay", "wheat", "grain":
+		return true
+	default:
+		return false
+	}
 }
 
 type placedCamp struct {
@@ -65,7 +78,7 @@ func placeMistCamps(seed int64, x, y int, tiles []mapTile) []placedCamp {
 	}
 	var pool []candidate
 	for _, tile := range tiles {
-		if tile.occupied || tile.Kind == "meadow" || tile.Kind == "sea" || tile.Kind == "peak" || tile.X == x && tile.Y == y {
+		if tile.occupied || !campTerrain(tile.Kind) || tile.X == x && tile.Y == y {
 			continue
 		}
 		rank := uint64(seed) ^ uint64(tile.X)*73856093 ^ uint64(tile.Y)*19349663
@@ -91,4 +104,58 @@ func placeMistCamps(seed int64, x, y int, tiles []mapTile) []placedCamp {
 		pool = pool[n:]
 	}
 	return camps
+}
+
+func resolveMistCamp(ctx context.Context, tx *sql.Tx, t MarchTarget, source mistMarchCity, sel MarchSelection) (placedCamp, error) {
+	var seed int64
+	var capital bool
+	err := tx.QueryRowContext(ctx, `SELECT w.map_seed,c.is_capital FROM city c
+ JOIN game_world w ON w.id=c.world_id WHERE c.id=? AND c.world_id=?`, t.City, t.World).Scan(&seed, &capital)
+	if err != nil {
+		return placedCamp{}, err
+	}
+	if !capital {
+		return placedCamp{}, ErrMarchTarget
+	}
+	tiles, err := mistMapTiles(ctx, tx, t.World, source.X, source.Y)
+	if err != nil {
+		return placedCamp{}, err
+	}
+	for _, c := range placeMistCamps(seed, source.X, source.Y, tiles) {
+		if c.tile.X == sel.X && c.tile.Y == sel.Y && c.def.Code == sel.CampCode {
+			return c, nil
+		}
+	}
+	return placedCamp{}, ErrMarchTarget
+}
+
+// Recovery is a view of the player's last victory, at the battle second.
+// Only active cooldowns need to be returned to the guide.
+func campReadyTimes(ctx context.Context, tx *sql.Tx, world, member int64, tiles []int64, at time.Time) (map[int64]time.Time, error) {
+	out := make(map[int64]time.Time)
+	if len(tiles) == 0 {
+		return out, nil
+	}
+	args := []any{campReportType, at.Add(-campRecovery), world, member, campMarchType}
+	for _, tile := range tiles {
+		args = append(args, tile)
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT m.target_tile_id,MAX(b.battle_at)
+ FROM army_march m JOIN battle_report b ON b.march_id=m.id AND b.world_id=m.world_id AND b.attacker_id=m.world_player_id
+ AND b.report_type=? AND b.result=1 AND b.battle_at>?
+ WHERE m.world_id=? AND m.world_player_id=? AND m.march_type=? AND m.target_tile_id IN (?`+
+		strings.Repeat(",?", len(tiles)-1)+`) GROUP BY m.target_tile_id`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var tile int64
+		var battle time.Time
+		if err = rows.Scan(&tile, &battle); err != nil {
+			return nil, err
+		}
+		out[tile] = battle.Add(campRecovery)
+	}
+	return out, rows.Err()
 }

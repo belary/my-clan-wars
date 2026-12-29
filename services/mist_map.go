@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"math"
+	"time"
 
 	"my-clan-wars/internal/sqlstats"
 	"my-clan-wars/models"
@@ -73,9 +74,10 @@ type MistBlueprint struct {
 	Levels       []MistLevelInfo `json:"levels"`
 }
 type MistGuide struct {
-	Home    MapCell                   `json:"home"`
-	Cells   []MapCell                 `json:"cells"`
-	Catalog map[string]*MistBlueprint `json:"catalog"`
+	ServerTime time.Time                 `json:"server_time,omitzero"`
+	Home       MapCell                   `json:"home"`
+	Cells      []MapCell                 `json:"cells"`
+	Catalog    map[string]*MistBlueprint `json:"catalog"`
 }
 
 type mapTile struct {
@@ -116,7 +118,7 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, err
 	}
 	defer tx.Rollback()
-	_, faction, err := authorize(sqlstats.Stage(ctx, "owner"), tx, worldID, playerID, cityID)
+	member, faction, err := authorize(sqlstats.Stage(ctx, "owner"), tx, worldID, playerID, cityID)
 	if err != nil {
 		return out, err
 	}
@@ -138,9 +140,26 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	}
 	camps := make(map[int64]MapCamp)
 	if capital {
-		for _, c := range placeMistCamps(seed, x, y, tiles) {
+		placed := placeMistCamps(seed, x, y, tiles)
+		ids := make([]int64, 0, len(placed))
+		for _, c := range placed {
+			ids = append(ids, c.tile.id)
+		}
+		now, err := s.businessTime(ctx, tx)
+		if err != nil {
+			return out, err
+		}
+		out.ServerTime = now.Truncate(time.Second)
+		recovery, err := campReadyTimes(ctx, tx, worldID, member, ids, out.ServerTime)
+		if err != nil {
+			return out, err
+		}
+		for _, c := range placed {
 			d := c.def
-			camps[c.tile.id] = MapCamp{d.Code, d.Name, d.Description, d.Threat, d.Recommended, d.Resources}
+			camps[c.tile.id] = MapCamp{
+				Code: d.Code, Name: d.Name, Description: d.Description, Threat: d.Threat,
+				Recommended: d.Recommended, Resources: d.Resources, ReadyAt: recovery[c.tile.id],
+			}
 		}
 	}
 	for _, tile := range tiles {

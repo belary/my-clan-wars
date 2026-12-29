@@ -122,6 +122,7 @@ var gameErrors = []struct {
 	{services.ErrFeedChanged, 409, "feed_changed", true},
 	{services.ErrMarchDisabled, 409, "march_disabled", false},
 	{services.ErrMarchProtected, 409, "march_target_protected", false},
+	{services.ErrCampRecovering, 409, "camp_recovering", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},
 	{services.ErrMarchPending, 409, "march_pending", false},
 	{services.ErrMarchTroops, 409, "insufficient_troops", false},

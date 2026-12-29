@@ -13,6 +13,7 @@ import (
 var (
 	ErrMarchDisabled  = errors.New("march intake is closed")
 	ErrMarchProtected = errors.New("destination has beginner protection")
+	ErrCampRecovering = errors.New("neutral camp is recovering")
 	ErrMarchCooldown  = errors.New("repeat attack cooldown is active")
 	ErrMarchPending   = errors.New("source already has a march")
 	ErrMarchTarget    = errors.New("destination is unavailable")
@@ -24,19 +25,27 @@ var (
 type MarchTarget struct{ World, Player, City int64 }
 
 type MarchSelection struct {
-	X, Y     int
-	Code     string
-	Quantity int64
+	X, Y       int
+	Code       string
+	Quantity   int64
+	TargetType string `json:"target_type,omitempty"`
+	CampCode   string `json:"camp_code,omitempty"`
 }
+
+func (c MarchSelection) isCamp() bool { return c.TargetType == "camp" }
 
 func (c MarchSelection) valid() bool {
 	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
-		validTrainingCode(c.Code) && c.Quantity > 0
+		validTrainingCode(c.Code) && c.Quantity > 0 &&
+		(c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
 }
 
 type MarchPreview struct {
 	BreaksProtection bool      `json:"breaks_protection,omitempty"`
-	Target           int64     `json:"target_city_id,string"`
+	Target           int64     `json:"target_city_id,string,omitempty"`
+	TargetType       string    `json:"target_type,omitempty"`
+	CampCode         string    `json:"camp_code,omitempty"`
+	CampName         string    `json:"camp_name,omitempty"`
 	X                int       `json:"x"`
 	Y                int       `json:"y"`
 	Quantity         int64     `json:"quantity,string"`
@@ -50,16 +59,17 @@ type MarchPreview struct {
 }
 
 type marchSnapshot struct {
-	Formula   string    `json:"formula"`
-	Published time.Time `json:"published_at"`
-	Troop     int64     `json:"troop_id,string"`
-	Code      string    `json:"troop_code"`
-	Attack    int       `json:"attack"`
-	Defense   int       `json:"defense"`
-	Speed     int64     `json:"speed_milli"`
-	Carry     int64     `json:"carry_per_troop,string"`
-	Upkeep    int64     `json:"upkeep_per_troop,string"`
-	Seconds   int64     `json:"seconds"`
+	Formula   string         `json:"formula"`
+	Published time.Time      `json:"published_at"`
+	Troop     int64          `json:"troop_id,string"`
+	Code      string         `json:"troop_code"`
+	Attack    int            `json:"attack"`
+	Defense   int            `json:"defense"`
+	Speed     int64          `json:"speed_milli"`
+	Carry     int64          `json:"carry_per_troop,string"`
+	Upkeep    int64          `json:"upkeep_per_troop,string"`
+	Seconds   int64          `json:"seconds"`
+	Camp      campDefinition `json:"camp,omitzero"`
 }
 
 type marchPlan struct {
@@ -144,16 +154,34 @@ func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, tar
 
 func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
 	var out marchPlan
-	target, tile, err := loadMarchCity(ctx, tx, t.World, 0, selection.X, selection.Y)
-	if err != nil {
-		return out, err
-	}
-	if !target.Active || target.ID == t.City || target.Rule != w.Ruleset || target.Player == t.Player {
-		return out, ErrMarchTarget
-	}
 	source, _, err := loadMarchCity(ctx, tx, t.World, t.City, 0, 0)
 	if err != nil {
 		return out, err
+	}
+	var target mistMarchCity
+	var tile int64
+	var camp campDefinition
+	if selection.isCamp() {
+		placed, err := resolveMistCamp(ctx, tx, t, source, selection)
+		if err != nil {
+			return out, err
+		}
+		tile, camp = placed.tile.id, placed.def
+		recovery, err := campReadyTimes(ctx, tx, t.World, state.Member, []int64{tile}, at)
+		if err != nil {
+			return out, err
+		}
+		if at.Before(recovery[tile]) {
+			return out, ErrCampRecovering
+		}
+	} else {
+		target, tile, err = loadMarchCity(ctx, tx, t.World, 0, selection.X, selection.Y)
+		if err != nil {
+			return out, err
+		}
+		if !target.Active || target.ID == t.City || target.Rule != w.Ruleset || target.Player == t.Player {
+			return out, ErrMarchTarget
+		}
 	}
 	var active bool
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march
@@ -211,12 +239,17 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if selection.Quantity > available {
 		return out, ErrMarchTroops
 	}
-	terms, err := prepareMistMarch(t.World, t.Player, mistMarchSource{source, troop.Faction, rally, available, false},
-		target, troop, selection.Quantity, at, w.End.Time)
-	if err != nil {
-		return out, err
+	departure := mistMarchSource{source, troop.Faction, rally, available, false}
+	var terms mistMarchTerms
+	var breaksProtection bool
+	if selection.isCamp() {
+		terms, err = prepareMistDeparture(t.World, t.Player, departure, selection.X, selection.Y, troop, selection.Quantity, at, w.End.Time)
+	} else {
+		terms, err = prepareMistMarch(t.World, t.Player, departure, target, troop, selection.Quantity, at, w.End.Time)
+		if err == nil {
+			breaksProtection, err = marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at)
+		}
 	}
-	breaksProtection, err := marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at)
 	if err != nil {
 		return out, err
 	}
@@ -225,14 +258,17 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		return out, err
 	}
 	out.tile = tile
-	out.snapshot = marchSnapshot{mistBattleVersion, state.Published, troopID, troop.Code, troop.Attack, troop.Defense, speed, troop.Carry, troop.Upkeep, terms.Seconds}
+	out.snapshot = marchSnapshot{mistBattleVersion, state.Published, troopID, troop.Code, troop.Attack, troop.Defense, speed, troop.Carry, troop.Upkeep, terms.Seconds, camp}
 	key, err := commandKey("", struct {
 		World, Member, Source, Tile, Target int64
 		Selection                           MarchSelection
 		Terms                               marchSnapshot
 	}{t.World, state.Member, t.City, tile, target.ID, selection, out.snapshot})
-	out.preview = MarchPreview{breaksProtection, target.ID, selection.X, selection.Y, selection.Quantity, terms.Remaining, terms.Seconds, terms.MaxCarry,
-		upkeep, terms.Arrival, terms.ExpectedReturn, key.hash}
+	out.preview = MarchPreview{
+		BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
+		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
+		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
+	}
 	return out, err
 }
 
@@ -280,6 +316,9 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 	p, err := makeMarchPlan(ctx, tx, t, w, row.State, selection, now)
 	if err != nil {
 		return MarchPreview{}, err
+	}
+	if selection.isCamp() {
+		return p.preview, nil
 	}
 	h, err := head(ctx, tx, t.World, p.preview.Target, w.Code)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

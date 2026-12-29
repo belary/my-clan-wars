@@ -24,14 +24,21 @@ func marchCoordinate(s string) (int, bool) {
 }
 
 func marchSelection(query url.Values) (services.MarchSelection, bool) {
-	if len(query) != 4 || len(query["x"]) != 1 || len(query["y"]) != 1 ||
+	if len(query["x"]) != 1 || len(query["y"]) != 1 ||
 		len(query["troop_code"]) != 1 || len(query["quantity"]) != 1 {
 		return services.MarchSelection{}, false
 	}
 	x, okX := marchCoordinate(query.Get("x"))
 	y, okY := marchCoordinate(query.Get("y"))
 	quantity, okQ := decimal(query.Get("quantity"))
-	return services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}, okX && okY && okQ
+	sel := services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}
+	if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "camp" &&
+		len(query["camp_code"]) == 1 && query.Get("camp_code") != "" {
+		sel.TargetType, sel.CampCode = "camp", query.Get("camp_code")
+	} else if len(query) != 4 {
+		return sel, false
+	}
+	return sel, okX && okY && okQ
 }
 
 func (ctl Controller) MarchPreview(c *gin.Context) {
@@ -58,7 +65,7 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 	if err != nil || open != json.Delim('{') {
 		return cmd, false
 	}
-	fields := make(map[string]bool, 7)
+	fields := make(map[string]bool, 8)
 	var target, quantity string
 	var x, y *int
 	for dec.More() {
@@ -76,6 +83,10 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			receiver = &y
 		case "target_city_id":
 			receiver = &target
+		case "target_type":
+			receiver = &cmd.TargetType
+		case "camp_code":
+			receiver = &cmd.CampCode
 		case "troop_code":
 			receiver = &cmd.Code
 		case "quantity":
@@ -91,17 +102,21 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			return cmd, false
 		}
 	}
-	if close, err := dec.Token(); err != nil || close != json.Delim('}') || len(fields) != 7 || dec.Decode(new(any)) != io.EOF {
+	if close, err := dec.Token(); err != nil || close != json.Delim('}') || dec.Decode(new(any)) != io.EOF {
 		return cmd, false
 	}
 	if x == nil || y == nil {
 		return cmd, false
 	}
 	cmd.X, cmd.Y = *x, *y
-	var okTarget, okQuantity bool
-	cmd.Target, okTarget = decimal(target)
+	var okQuantity bool
 	cmd.Quantity, okQuantity = decimal(quantity)
-	return cmd, okTarget && okQuantity
+	if cmd.TargetType == "camp" {
+		return cmd, okQuantity && len(fields) == 8 && !fields["target_city_id"] && cmd.CampCode != ""
+	}
+	var okTarget bool
+	cmd.Target, okTarget = decimal(target)
+	return cmd, okTarget && okQuantity && len(fields) == 7 && !fields["target_type"] && !fields["camp_code"]
 }
 
 func (ctl Controller) March(c *gin.Context) {

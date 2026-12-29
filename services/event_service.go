@@ -152,6 +152,8 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	} else {
 		if e.Type == 4 {
 			err = s.completeMarchReturn(ctx, tx, worldID, scope, w, e, now)
+		} else if e.Type == campArrivalEvent {
+			err = s.completeCampArrival(ctx, tx, w, e, now)
 		} else if e.Type == 2 {
 			err = s.completeTraining(ctx, tx, worldID, scope, w, e, now)
 		} else {

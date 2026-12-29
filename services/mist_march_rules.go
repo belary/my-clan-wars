@@ -22,6 +22,10 @@ type mistMarchSource struct {
 	Occupied   bool
 }
 
+func (s mistMarchSource) authorized(worldID, playerID int64) bool {
+	return playerID > 0 && s.City.Active && s.City.Player == playerID && s.City.World == worldID
+}
+
 type mistMarchTerms struct {
 	Seconds, Remaining, MaxCarry int64
 	Arrival, ExpectedReturn      time.Time
@@ -32,14 +36,25 @@ type mistMarchTerms struct {
 func prepareMistMarch(worldID, playerID int64, source mistMarchSource, target mistMarchCity,
 	troop mistTroopDefinition, quantity int64, departure, end time.Time,
 ) (mistMarchTerms, error) {
+	if !source.authorized(worldID, playerID) {
+		return mistMarchTerms{}, ErrForbidden
+	}
+	if target.ID <= 0 || !target.Active || target.Player <= 0 || target.Player == playerID ||
+		target.ID == source.City.ID || target.World != worldID || target.Rule != source.City.Rule {
+		return mistMarchTerms{}, ErrInvalid
+	}
+	return prepareMistDeparture(worldID, playerID, source, target.X, target.Y, troop, quantity, departure, end)
+}
+
+func prepareMistDeparture(worldID, playerID int64, source mistMarchSource, x, y int,
+	troop mistTroopDefinition, quantity int64, departure, end time.Time,
+) (mistMarchTerms, error) {
 	var out mistMarchTerms
 	city := source.City
-	if playerID <= 0 || !city.Active || city.Player != playerID || city.World != worldID {
+	if !source.authorized(worldID, playerID) {
 		return out, ErrForbidden
 	}
-	if worldID <= 0 || city.ID <= 0 || city.Rule <= 0 || target.ID <= 0 ||
-		!target.Active || target.Player <= 0 || target.Player == playerID ||
-		target.ID == city.ID || target.World != worldID || target.Rule != city.Rule ||
+	if worldID <= 0 || city.ID <= 0 || city.Rule <= 0 ||
 		source.RallyLevel < 1 || source.Occupied || quantity < 1 || quantity > source.Available ||
 		!validTrainingCode(troop.Code) || troop.Faction == "" || troop.Faction != source.Faction ||
 		troop.Speed <= 0 || int64(troop.Speed) > 9_999_999 || troop.Carry < 0 ||
@@ -47,7 +62,7 @@ func prepareMistMarch(worldID, playerID int64, source mistMarchSource, target mi
 		troop.Upkeep <= 0 || troop.Upkeep > math.MaxInt64/quantity || troop.Carry > math.MaxInt64/quantity {
 		return out, ErrInvalid
 	}
-	seconds, err := mistMarchSeconds(city.X, city.Y, target.X, target.Y, int64(troop.Speed)*1000)
+	seconds, err := mistMarchSeconds(city.X, city.Y, x, y, int64(troop.Speed)*1000)
 	if err != nil {
 		return out, err
 	}
