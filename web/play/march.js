@@ -42,7 +42,7 @@ function marchRead(s){
  const decimal=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
  const camp=b?.target_type==='camp'
  const raid=b?.mode==='raid'
- if(!b||Object.keys(b).length!==(camp?8:7)+(b.scout===true?1:0)+(raid?1:0)||('mode' in b&&(!raid||!camp||'scout' in b))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+ if(!b||Object.keys(b).length!==(camp?8:7)+(b.scout===true?1:0)+(raid?1:0)||('mode' in b&&(!raid||'scout' in b))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
     !decimal(b.quantity)||(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
        :!decimal(b.target_city_id)||'target_type' in b||'camp_code' in b)||
     typeof b.troop_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.troop_code)||
@@ -71,9 +71,6 @@ function marchRender(){
  $('marchCheck').disabled=$('marchRetry').disabled=s.busy||!marchCurrent(s)
  $('marchCancel').textContent=s.pending||s.busy?'关闭':'取消'
  const mission=$('marchMission')
- const canRaid=!!campAt(Number($('marchX').value),Number($('marchY').value))
- $('marchRaid').hidden=$('marchRaid').disabled=!canRaid
- if(!canRaid&&mission.value==='raid')mission.value='attack'
  const scout=mission.value==='scout'
  $('marchConfirm').textContent=scout?'确认侦察':mission.value==='raid'?'确认袭掠':'确认出征'
  $('marchQuantity').readOnly=scout
@@ -115,7 +112,8 @@ function marchMapSelection(){
  button.hidden=camp?false:!focusCell.name||(home.x===focusCell.x&&home.y===focusCell.y)
  button.textContent=camp?'讨伐营地':'选择出征目标'
  button.disabled=!!camp&&campClock(camp)>0
- $('raidMap').hidden=!camp
+ $('raidMap').hidden=button.hidden
+ $('raidMap').textContent=camp?'袭掠营地':'袭掠城镇'
  $('raidMap').disabled=button.disabled
  $('scoutMap').hidden=button.hidden
  $('scoutMap').disabled=button.disabled
@@ -184,7 +182,7 @@ function marchSelection(){
  const sel={x,y,troop_code:$('marchTroop').value,quantity:$('marchQuantity').value}
  const camp=typeof campAt==='function'?campAt(x,y):null
  if($('marchMission').value==='scout')sel.scout=true
- if(camp&&$('marchMission').value==='raid')sel.mode='raid'
+ if($('marchMission').value==='raid')sel.mode='raid'
  if(camp){sel.target_type='camp';sel.camp_code=camp.code}
  return sel
 }
@@ -216,7 +214,7 @@ async function marchPreview(){
    (q.scout?'侦察队':'攻击队')+'已用 '+q.used+'/'+q.limit,
    (q.scout?'侦察 ':q.mode==='raid'?'袭掠 ':'出征 ')+quantity+' 人 · 本兵种留守 '+q.remaining+' 人',
    '全军持续耗粮 '+trainingAmount(q.upkeep_per_hour)+' / 小时'+(q.scout?'': ' · 最大负重 '+trainingAmount(q.max_carry)),
-   ...(q.mode==='raid'?['获胜时攻方战损减半，最多带走营地库存的一半。']:[]),
+   ...(q.mode==='raid'?[camp?'获胜时攻方战损减半，最多带走营地库存的一半。':'获胜时攻方战损减半，最多带走山洞保护后剩余资源的一半。']:[]),
    '单程 '+q.seconds+' 秒 · 预计到达 '+local(q.arrival_at),
    (q.scout?'预计归队 ':'若有幸存者，预计返回 ')+local(q.expected_return_at)
   ].join('\n')
