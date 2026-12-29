@@ -26,8 +26,16 @@ var (
 
 type MarchTarget struct{ World, Player, City int64 }
 
+const (
+	modeAttack    = "attack"
+	modeRaid      = "raid"
+	modeScout     = "scout"
+	raidMarchType = 2
+)
+
 type MarchSelection struct {
-	Scout      bool `json:"scout,omitempty"`
+	Mode       string `json:"mode,omitempty"`
+	Scout      bool   `json:"scout,omitempty"`
 	X, Y       int
 	Code       string
 	Quantity   int64
@@ -37,13 +45,31 @@ type MarchSelection struct {
 
 func (c MarchSelection) isCamp() bool { return c.TargetType == "camp" }
 
-func (c MarchSelection) valid() bool {
+// Preserve the v19 JSON used for both quote and command hashes. Explicit
+// attack and scout requests map to their historical representation.
+func (c *MarchSelection) normalize() bool {
+	switch c.Mode {
+	case "":
+	case modeScout:
+		c.Scout = true
+		c.Mode = ""
+	case modeAttack, modeRaid:
+		if c.Scout {
+			return false
+		}
+		if c.Mode == modeAttack {
+			c.Mode = ""
+		}
+	default:
+		return false
+	}
 	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
 		validTrainingCode(c.Code) && c.Quantity > 0 && (!c.Scout || c.Quantity == 1) &&
 		(c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
 }
 
 type MarchPreview struct {
+	Mode             string    `json:"mode,omitempty"`
 	Scout            bool      `json:"scout,omitempty"`
 	Used             int       `json:"used"`
 	Limit            int       `json:"limit"`
@@ -65,6 +91,7 @@ type MarchPreview struct {
 }
 
 type marchSnapshot struct {
+	Mode      string         `json:"mode,omitempty"`
 	Formula   string         `json:"formula"`
 	Published time.Time      `json:"published_at"`
 	Troop     int64          `json:"troop_id,string"`
@@ -268,13 +295,24 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		terms.MaxCarry = 0
 	}
 	out.tile = tile
-	out.snapshot = marchSnapshot{mistBattleVersion, state.Published, troopID, troop.Code, troop.Attack, troop.Defense, speed, troop.Carry, troop.Upkeep, terms.Seconds, camp}
+	out.snapshot = marchSnapshot{
+		Mode: selection.Mode, Formula: mistBattleVersion, Published: state.Published,
+		Troop: troopID, Code: troop.Code, Attack: troop.Attack, Defense: troop.Defense,
+		Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep, Seconds: terms.Seconds, Camp: camp,
+	}
 	key, err := commandKey("", struct {
 		World, Member, Source, Tile, Target int64
 		Selection                           MarchSelection
 		Terms                               marchSnapshot
 	}{t.World, state.Member, t.City, tile, target.ID, selection, out.snapshot})
+	mode := modeAttack
+	if selection.Scout {
+		mode = modeScout
+	} else if selection.Mode == modeRaid {
+		mode = modeRaid
+	}
 	out.preview = MarchPreview{
+		Mode:  mode,
 		Scout: selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
 		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
 		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
@@ -283,7 +321,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 }
 
 func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection MarchSelection) (MarchPreview, error) {
-	if t.World <= 0 || t.Player <= 0 || t.City <= 0 || !selection.valid() {
+	if t.World <= 0 || t.Player <= 0 || t.City <= 0 || !selection.normalize() {
 		return MarchPreview{}, ErrInvalid
 	}
 	ctx, cancel := s.databaseContext(ctx)

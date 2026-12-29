@@ -6,6 +6,8 @@
 
 **[战争决策与地图玩法](docs/DEVELOPMENT_PLAN.md#gameplay) · 4/6**　[G01 敌军来袭预警](docs/VALIDATION.md#g01)已完成。打开城镇或地图即可看到来袭队数、最近一队的来源和倒计时，点击「查看来袭」或「查看驻军」应对。[G02 新手保护与连续攻击限制](docs/VALIDATION.md#g02)已完成。建城后保护 24 小时，向其他玩家成功发兵即解除自身保护。同一攻击方需在上次交战满 2 小时后才能再次攻打同一城。[G04 中立营地与野怪](docs/plans/2026-12-28-g04-neutral-camps.md)已完成，可在保护期内单人讨伐并带战利品归队。见[独立库试玩](docs/STARTUP_AND_UPGRADE.md#g04-play)和[四项核心验收](docs/VALIDATION.md#g04)。[G03 侦察](docs/plans/2026-12-29-g03-scouting.md)已完成。每城默认 3 支侦察队和 5 支攻击队，两项[额度可独立配置](docs/STARTUP_AND_UPGRADE.md#g03-play)。
 
+**后续开发**　G05 普通攻击与袭掠已完成 [G05.1 后端任务选择和兼容](docs/VALIDATION.md#g05-1)。单人 60× 试玩当前使用 G03 页面，袭掠入口安排在 G05.2。G06 将评估多兵种与克制。见[详细计划、收益推演与验收清单](docs/plans/2026-12-29-gameplay-roadmap.md)。
+
 **首次启动或换机**　先读[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。本分支要求 MySQL 迁移 1–19，main 的 v16 程序不能连接升级后的库，快捷脚本会自动迁移目标库。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。

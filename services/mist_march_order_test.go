@@ -195,3 +195,63 @@ func TestMySQLMarchRollback(t *testing.T) {
 		t.Fatal(got, err)
 	}
 }
+
+func TestMySQLMarchMode(t *testing.T) {
+	f, base := trainingFixture(t)
+	home := MarchTarget(base)
+	ctx, s := t.Context(), f.s
+	s.CityActors = true
+	exec(t, s.DB, "UPDATE game_world SET march_enabled=1 WHERE id=?", home.World)
+	seedMarchAttacker(t, f, home.City, 6)
+	peer := addMarchAttacker(t, f, home.City, 2)
+
+	var camp MarchSelection
+	for _, c := range scoutCamps(t, f, home) {
+		if c.CampCode == "bandit" {
+			camp = c
+			break
+		}
+	}
+	camp.Scout, camp.Quantity = false, 6
+	ordinary, err := s.MarchPreview(ctx, home, camp)
+	hcPrivateOK(t, err)
+	camp.Mode = modeRaid
+	raid, err := s.MarchPreview(ctx, home, camp)
+	hcPrivateOK(t, err)
+	if ordinary.Mode != modeAttack || raid.Mode != modeRaid || raid.Version == ordinary.Version || raid.Limit != ordinary.Limit || raid.BreaksProtection {
+		t.Fatal(ordinary, raid)
+	}
+	cmd := MarchCommand{MarchSelection: camp, Request: "raid-camp", Version: ordinary.Version}
+	if _, err = s.March(ctx, home, cmd); !errors.Is(err, ErrQuoteChanged) {
+		t.Fatal("raid with ordinary quote", err)
+	}
+	cmd.Version = raid.Version
+	sent, err := s.March(ctx, home, cmd)
+	hcPrivateOK(t, err)
+	if got, err := s.MarchResult(ctx, home, cmd.Request); err != nil || got != sent || got.Preview != raid {
+		t.Fatal(got, err)
+	}
+	cmd.Mode = modeAttack
+	if _, err = s.March(ctx, home, cmd); !errors.Is(err, ErrConflict) {
+		t.Fatal("different mode replayed", err)
+	}
+	scoutAdvance(t, f, raid.ExpectedReturn)
+	page, err := s.Reports(ctx, home, FeedQuery{Limit: 1})
+	hcPrivateOK(t, err)
+	report := page.Items[0]
+	if report.AttackLoss != 0 || report.DefenseLoss != 2 || report.Loot != (models.Goods{Wood: 50 * models.Unit, Clay: 42 * models.Unit, Iron: 20 * models.Unit, Crop: 20 * models.Unit}) {
+		t.Fatal(report)
+	}
+
+	f.clock.Add(24 * 3600)
+	city := marchSelectionFor(t, f, peer.City, 6)
+	city.Mode = modeRaid
+	q, err := s.MarchPreview(ctx, home, city)
+	hcPrivateOK(t, err)
+	r, err := s.March(ctx, home, MarchCommand{MarchSelection: city, Target: peer.City, Request: "raid-city", Version: q.Version})
+	hcPrivateOK(t, err)
+	scoutAdvance(t, f, q.ExpectedReturn)
+	if scalar(t, s.DB, "SELECT report_type FROM battle_report WHERE march_id=?", r.MarchID) != 2 || f.city(t).ActiveMarch != nil {
+		t.Fatal("player city raid did not finish")
+	}
+}

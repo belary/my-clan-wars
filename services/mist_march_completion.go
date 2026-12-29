@@ -44,6 +44,7 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
  JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
  JOIN cfg_ruleset r ON r.id=t.ruleset_id AND r.status=1
  JOIN command_request req ON req.id=m.command_request_id AND req.world_id=m.world_id AND req.world_player_id=m.world_player_id AND req.command_type=4 AND req.effective_at=m.departure_at
+ AND (COALESCE(req.result->>'$.terms.mode','')='raid')=(COALESCE(m.terms_snapshot->>'$.mode','')='raid')
  JOIN city origin ON origin.id=m.source_city_id AND origin.world_id=m.world_id
  JOIN map_tile fs ON fs.id=origin.tile_id AND fs.world_id=m.world_id
  JOIN map_tile ts ON ts.id=m.target_tile_id AND ts.world_id=m.world_id
@@ -52,7 +53,7 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
  LEFT JOIN city dest ON dest.id=m.target_city_id AND dest.world_id=m.world_id AND dest.tile_id=m.target_tile_id AND dest.world_player_id<>m.world_player_id
  LEFT JOIN world_player tp ON tp.id=dest.world_player_id AND tp.world_id=m.world_id
  LEFT JOIN player target_player ON target_player.id=tp.player_id
- WHERE m.id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=? AND (m.march_type IN (3,5) AND m.target_city_id IS NULL OR m.march_type IN (1,3) AND target_player.id IS NOT NULL) AND m.status=? AND m.completed_at IS NULL AND m.return_result IS NULL FOR UPDATE OF m,mt`,
+ WHERE m.id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=? AND (m.march_type IN (3,5) AND m.target_city_id IS NULL OR m.march_type IN (1,2,3) AND target_player.id IS NOT NULL) AND m.status=? AND m.completed_at IS NULL AND m.return_result IS NULL FOR UPDATE OF m,mt`,
 		src.Rule, src.Faction, e.Subject, src.World, src.Member, source, status).Scan(&from.X, &from.Y, &to.X, &to.Y, &from.Player, &to.Player, &from.Rule, &to.Rule, &m.Tile, &m.Name, &target, &kind, &capital, &terrain, &m.Departure, &m.Arrival, &m.Returning, &raw, &m.Initial, &m.Quantity, &m.Loot.Wood, &m.Loot.Clay, &m.Loot.Iron, &m.Loot.Crop, &oldLoot, &detailCount,
 		&expected.Formula, &expected.Published, &expected.Troop, &expected.Code, &expected.Attack, &expected.Defense, &expected.Speed, &expected.Carry, &expected.Upkeep)
 	if err != nil {
@@ -64,6 +65,9 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 	m.Scout = kind == scoutMarchType
 	m.X, m.Y = to.X, to.Y
 	camp := target == 0
+	if kind == raidMarchType || kind == campMarchType && m.Terms.Mode == modeRaid {
+		expected.Mode = modeRaid
+	}
 	if camp {
 		d := m.Terms.Camp
 		if !capital || !campTerrain(terrain) || !validTrainingCode(d.Code) || d.Name == "" || d.Guard == "" ||
@@ -209,7 +213,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 		defenderSnapshot = cityIntel(m, troop.Quantity, d.Balance, protection)
 	} else {
 		defenderSnapshot = battleDefenderSnapshot{troop, defense, wall, protection, d.Balance}
-		result, err = resolveMistBattle(m.Quantity, int64(m.Terms.Attack), troop.Quantity, defense, wall)
+		result, err = m.Terms.resolveBattle(m.Quantity, troop.Quantity, defense, wall)
 	}
 	if err != nil {
 		return err
@@ -217,7 +221,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	survivors := m.Quantity - result.AttackerLoss
 	var loot models.Goods
 	if result.Winner == 1 {
-		loot, err = allocateMistLoot(d.Balance, protection, survivors, m.Terms.Carry)
+		loot, err = m.Terms.allocateLoot(d.Balance, protection, survivors)
 		if err != nil {
 			return err
 		}
@@ -332,6 +336,9 @@ func saveMarchBattle(ctx context.Context, tx *sql.Tx, e event, src citystate.Sta
 	var defenderID, defenderCity any
 	if destination != 0 {
 		reportType, defenderID, defenderCity = 1, defender, destination
+		if m.Terms.Mode == modeRaid {
+			reportType = 2
+		}
 	}
 	if m.Scout {
 		reportType = scoutReportType
@@ -385,14 +392,14 @@ func (s *GameService) completeCampArrival(ctx context.Context, tx *sql.Tx, w wor
 		}
 		snapshot = campIntel(m, recovery[m.Tile])
 	} else {
-		result, err = resolveMistBattle(m.Quantity, int64(m.Terms.Attack), camp.Quantity, camp.Defense, mistWallEffect{})
+		result, err = m.Terms.resolveBattle(m.Quantity, camp.Quantity, camp.Defense, mistWallEffect{})
 	}
 	if err != nil {
 		return err
 	}
 	var loot models.Goods
 	if result.Winner == 1 {
-		loot, err = allocateMistLoot(camp.Loot, 0, m.Quantity-result.AttackerLoss, m.Terms.Carry)
+		loot, err = m.Terms.allocateLoot(camp.Loot, 0, m.Quantity-result.AttackerLoss)
 		if err != nil {
 			return err
 		}

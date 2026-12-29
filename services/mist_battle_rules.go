@@ -132,11 +132,28 @@ func resolveMistBattle(attackers, attackPerTroop, defenders, defensePerTroop int
 	return out, err
 }
 
+// Arrival and return verification use the same immutable departure terms.
+func (terms marchSnapshot) resolveBattle(attackers, defenders, defense int64, wall mistWallEffect) (mistBattleResult, error) {
+	result, err := resolveMistBattle(attackers, int64(terms.Attack), defenders, defense, wall)
+	if err != nil || terms.Mode != modeRaid {
+		return result, err
+	}
+	if result.Winner == 1 {
+		result.AttackerLoss /= 2
+	}
+	result.DefenderLoss /= 2
+	return result, nil
+}
+
 func allocateMistLoot(stock models.Goods, protection, survivors, carry int64) (models.Goods, error) {
+	return (marchSnapshot{Carry: carry}).allocateLoot(stock, protection, survivors)
+}
+
+func (terms marchSnapshot) allocateLoot(stock models.Goods, protection, survivors int64) (models.Goods, error) {
 	if protection < 0 {
 		return models.Goods{}, ErrInvalid
 	}
-	capacity, _, err := mulDivNonnegative(survivors, carry, 1)
+	capacity, _, err := mulDivNonnegative(survivors, terms.Carry, 1)
 	if err != nil {
 		return models.Goods{}, err
 	}
@@ -147,6 +164,9 @@ func allocateMistLoot(stock models.Goods, protection, survivors, carry int64) (m
 			return models.Goods{}, ErrInvalid
 		}
 		exposed[i] = max(n-protection, 0)
+		if terms.Mode == modeRaid {
+			exposed[i] /= 2
+		}
 		if exposed[i] > math.MaxInt64-total {
 			return models.Goods{}, ErrInvalid
 		}

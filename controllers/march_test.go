@@ -16,6 +16,8 @@ func TestMarchRequestBoundary(t *testing.T) {
 		name, method, url, body, token string
 		status                         int
 	}{
+		{"scout-raid", "POST", path, strings.TrimSuffix(body, "}") + `,"scout":true,"mode":"raid"}`, "march-test", 400},
+		{"scout-raid-preview", "GET", path + "/preview?x=0&y=1&troop_code=obs_shield&quantity=1&scout=true&mode=raid", "", "march-test", 400},
 		{"unauthenticated", "POST", path, body, "", 401},
 		{"duplicate-troop", "POST", path, strings.Replace(body, `"troop_code":"obs_shield"`, `"troop_code":"for_spear","troop_code":"obs_shield"`, 1), "march-test", 400},
 		{"forged-time", "POST", path, strings.TrimSuffix(body, "}") + `,"arrival_at":"2026-12-23T00:00:00Z"}`, "march-test", 400},

@@ -32,6 +32,13 @@ func marchSelection(query url.Values) (services.MarchSelection, bool) {
 	y, okY := marchCoordinate(query.Get("y"))
 	quantity, okQ := decimal(query.Get("quantity"))
 	sel := services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}
+	if values, ok := query["mode"]; ok {
+		if len(values) != 1 || values[0] == "" {
+			return sel, false
+		}
+		sel.Mode = values[0]
+		delete(query, "mode")
+	}
 	if values, ok := query["scout"]; ok {
 		if len(values) != 1 || values[0] != "true" || quantity != 1 {
 			return sel, false
@@ -92,6 +99,8 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			receiver = &target
 		case "target_type":
 			receiver = &cmd.TargetType
+		case "mode":
+			receiver = &cmd.Mode
 		case "scout":
 			receiver = &cmd.Scout
 		case "camp_code":
@@ -120,6 +129,12 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 	cmd.X, cmd.Y = *x, *y
 	var okQuantity bool
 	cmd.Quantity, okQuantity = decimal(quantity)
+	if fields["mode"] {
+		if cmd.Mode == "" {
+			return cmd, false
+		}
+		delete(fields, "mode")
+	}
 	if fields["scout"] {
 		if !cmd.Scout || cmd.Quantity != 1 {
 			return cmd, false

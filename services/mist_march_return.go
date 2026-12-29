@@ -29,7 +29,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
  LEFT JOIN city dest ON dest.id=b.defender_city_id AND dest.id=m.target_city_id AND dest.world_id=b.world_id AND dest.world_player_id=b.defender_id
  WHERE b.march_id=? AND b.world_id=? AND b.attacker_city_id=? AND b.attacker_id=? AND b.ruleset_id=? AND b.random_seed=0 AND b.battle_at=?
  AND ((b.report_type=3 AND m.march_type=3 AND (dest.id IS NOT NULL OR (m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL)))
- OR (b.report_type=1 AND m.march_type=1 AND dest.id IS NOT NULL)
+ OR (b.report_type=m.march_type AND m.march_type IN (1,2) AND dest.id IS NOT NULL)
  OR (b.report_type=? AND m.march_type=? AND m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL))`,
 		e.Subject, src.World, source, src.Member, src.Rule, m.Arrival, campReportType, campMarchType).Scan(&attacker, &defender, &losses, &loot, &log, &winner)
 	if err != nil {
@@ -72,7 +72,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	if a.Terms != m.Terms || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
 		return fmt.Errorf("invalid battle snapshot")
 	}
-	expected, err := resolveMistBattle(a.Quantity, int64(a.Terms.Attack), d.Troop.Quantity, d.Defense, d.Wall)
+	expected, err := a.Terms.resolveBattle(a.Quantity, d.Troop.Quantity, d.Defense, d.Wall)
 	if err != nil {
 		return err
 	}
@@ -81,7 +81,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	}
 	var expectedLoot models.Goods
 	if winner == 1 {
-		expectedLoot, err = allocateMistLoot(d.Stock, d.Protection, m.Quantity, m.Terms.Carry)
+		expectedLoot, err = m.Terms.allocateLoot(d.Stock, d.Protection, m.Quantity)
 		if err != nil {
 			return err
 		}

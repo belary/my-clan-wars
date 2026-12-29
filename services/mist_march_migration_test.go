@@ -171,10 +171,11 @@ func TestMySQLScoutMigration(t *testing.T) {
 	old, err := s.March(ctx, home, cmd)
 	hcPrivateOK(t, err)
 	restoreMistV18(t, f)
-	exec(t, s.DB, "UPDATE command_request SET result=JSON_REMOVE(result,'$.terms.used','$.terms.limit') WHERE id=(SELECT command_request_id FROM army_march WHERE id=?)", old.MarchID)
+	exec(t, s.DB, "UPDATE command_request SET result=JSON_REMOVE(result,'$.terms.used','$.terms.limit','$.terms.mode') WHERE id=(SELECT command_request_id FROM army_march WHERE id=?)", old.MarchID)
 	for range 2 {
 		hcPrivateOK(t, settings.MigrateMist(ctx, s.DB, "../migrations"))
 	}
+	cmd.Mode = modeAttack // An explicit attack replays the original pre-mode command.
 	if got, err := s.March(ctx, home, cmd); err != nil || got.MarchID != old.MarchID {
 		t.Fatal(got, err)
 	}

@@ -27,6 +27,21 @@ type MarchReceipt struct {
 	Preview   MarchPreview `json:"terms"`
 }
 
+// Camps always use the single-city arrival route. Their attack mode is
+// carried in the terms snapshot, even when the DB type stays 5.
+func (q MarchPreview) marchType() int {
+	switch {
+	case q.Scout:
+		return scoutMarchType
+	case q.TargetType == "camp":
+		return campMarchType
+	case q.Mode == modeRaid:
+		return raidMarchType
+	default:
+		return 1
+	}
+}
+
 func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out *MarchReceipt) (bool, error) {
 	// Read authority, intake and the original receipt in one consistent
 	// statement. Closed new requests need neither city lock. An open result
@@ -66,21 +81,18 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
 	}
 	var matches bool
 	var targetCity any = saved.Preview.Target
-	marchType := 1
 	if saved.Preview.TargetType == "camp" {
-		marchType, targetCity = campMarchType, nil
-	}
-	if saved.Preview.Scout {
-		marchType = scoutMarchType
+		targetCity = nil
 	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march m
  JOIN march_troop d ON d.march_id=m.id AND d.initial_quantity=?
  JOIN map_tile tile ON tile.id=m.target_tile_id AND tile.world_id=m.world_id AND tile.x=? AND tile.y=?
  WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
  AND m.target_city_id <=> ? AND m.march_type=? AND m.departure_at=? AND m.arrival_at=?
+ AND (COALESCE(m.terms_snapshot->>'$.mode','')='raid')=?
  AND m.terms_snapshot->>'$.troop_code'=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
-		saved.Preview.Quantity, saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, marchType, saved.Departure,
-		saved.Preview.Arrival, saved.Code, saved.Preview.CampCode).Scan(&matches)
+		saved.Preview.Quantity, saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
+		saved.Preview.Arrival, saved.Preview.Mode == modeRaid, saved.Code, saved.Preview.CampCode).Scan(&matches)
 	if err != nil {
 		return false, err
 	}
@@ -112,7 +124,7 @@ func (s *GameService) MarchResult(ctx context.Context, t MarchTarget, request st
 
 func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand) (MarchReceipt, error) {
 	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || (cmd.isCamp() && cmd.Target != 0 || !cmd.isCamp() && (cmd.Target <= 0 || cmd.Target == t.City)) ||
-		!cmd.MarchSelection.valid() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
+		!cmd.MarchSelection.normalize() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
 		return MarchReceipt{}, ErrInvalid
 	}
 	key, err := commandKey(cmd.Request, struct {
@@ -262,19 +274,16 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 	}
 	q := p.preview
 	var targetCity any = q.Target
-	marchType, arrivalType := 1, 3
+	arrivalType := 3
 	arrivalCity, arrivalPeer := q.Target, t.City
 	if q.TargetType == "camp" {
 		targetCity = nil
-		marchType, arrivalType = campMarchType, campArrivalEvent
+		arrivalType = campArrivalEvent
 		arrivalCity, arrivalPeer = t.City, 0
-	}
-	if q.Scout {
-		marchType = scoutMarchType
 	}
 	row, err := tx.ExecContext(ctx, `INSERT INTO army_march
  (world_id,world_player_id,source_city_id,target_city_id,target_tile_id,march_type,march_slot,departure_at,arrival_at,command_request_id,terms_snapshot)
- VALUES(?,?,?,?,?,?,?,?,?,?,?)`, t.World, source.Member, t.City, targetCity, p.tile, marchType, p.slot, at, q.Arrival, request, snapshot)
+ VALUES(?,?,?,?,?,?,?,?,?,?,?)`, t.World, source.Member, t.City, targetCity, p.tile, q.marchType(), p.slot, at, q.Arrival, request, snapshot)
 	if err != nil {
 		return out, err
 	}

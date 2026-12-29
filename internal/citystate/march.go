@@ -48,7 +48,7 @@ func (s *State) deriveMarch(ctx context.Context, tx *sql.Tx, city int64) error {
  OR (m.status=0 AND e.event_type=5 AND m.march_type IN (3,5) AND e.city_id=m.source_city_id AND e.peer_city_id=0 AND e.due_at=m.arrival_at)
  OR (m.status=1 AND e.event_type=4 AND e.city_id=m.source_city_id AND e.peer_city_id=0 AND e.due_at=m.return_at))
  AND req.id IS NOT NULL AND m.world_player_id=?
- AND (m.march_type IN (1,3) AND target.id IS NOT NULL OR m.march_type IN (3,5) AND m.target_city_id IS NULL
+ AND (m.march_type IN (1,2,3) AND target.id IS NOT NULL OR m.march_type IN (3,5) AND m.target_city_id IS NULL
  AND tile.resource_bonus->>'$.kind' IN ('wood','ore','clay','wheat','grain')
  AND JSON_TYPE(m.terms_snapshot->'$.camp')='OBJECT')
  WHERE m.world_id=? AND m.active_source_city_id=? ORDER BY m.id`, s.Rule, s.Faction, s.Member, s.World, city)
