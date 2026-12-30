@@ -2,7 +2,7 @@
 
 ## 2026-12-30 当前开发顺序
 
-[G06.4 B1～B5](VALIDATION.md#g06-4)通过，实施 4/4，含独立 v19 → v20 真实旧存档迁移和 Chrome 试玩。见[12-30 收尾记录](handoffs/2026-12-30-office.md)。[G07 资源点与采集](plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](VALIDATION.md#g07-4)。功能分支当前要求 v21，G08 等待用户确认设计。
+[G06.4 B1～B5](VALIDATION.md#g06-4)通过，实施 4/4，含独立 v19 → v20 真实旧存档迁移和 Chrome 试玩。见[12-30 收尾记录](handoffs/2026-12-30-office.md)。[G07 资源点与采集](plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](VALIDATION.md#g07-4)。[G08 雾海探索](plans/2026-12-30-g08-fog-exploration.md)实施 3/3，[D1～D3 通过](VALIDATION.md#g08)，功能分支当前要求 v22。
 
 **[战争决策与地图玩法](#gameplay)首批 6/6。** [G01 来袭预警](VALIDATION.md#g01)和 [G02 新手保护与连续攻击限制](VALIDATION.md#g02)已完成。[G04 中立营地与野怪](plans/2026-12-28-g04-neutral-camps.md)已交付，四项核心验收通过。[G03 侦察](plans/2026-12-29-g03-scouting.md)已通过六项核心验收。[G05 普通攻击与袭掠](VALIDATION.md#g05)已完成 4/4，[G06 多兵种与克制](VALIDATION.md#g06-4)已完成 4/4。
 
@@ -27,7 +27,7 @@
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
 | [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](VALIDATION.md#w09) |
 | [站内战果提醒](VALIDATION.md#battle-notifications) | 4/4。战报与双方提醒同事务落库，按本城显示未读数，双方独立已读。与 S12、W07～W09 分开计数 |
-| [下一阶段玩法](#gameplay) | G06 与 G07 已验收，G08 雾海探索与世界事件等待用户确认设计。见[后续开发计划](plans/2026-12-29-gameplay-roadmap.md) |
+| [下一阶段玩法](#gameplay) | G06、G07、G08 已验收，后续按[开发路线图](plans/2026-12-29-gameplay-roadmap.md)确认玩法细则 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 
 <a id="gameplay"></a>
@@ -45,7 +45,7 @@
 | 5 | [G05 普通攻击与袭掠](plans/2026-12-29-gameplay-roadmap.md#g05) · [已完成](VALIDATION.md#g05) | 实施 4/4，营地和玩家城两种打法均已通过验收 |
 | 6 | [G06 多兵种与克制](plans/2026-12-29-g06-troop-types-and-counters.md) · [已完成](VALIDATION.md#g06-4) | 轻骑训练、分队与归队、步兵侦察、克制及混合驻军战报已验收。实际 v19 旧任务经 v20 迁移后履约 |
 
-试玩反馈用于校准战利品、训练和耗粮。当前首批为 6/6。G07 已独立交付，[试玩步骤](STARTUP_AND_UPGRADE.md#g07-play)可查。后续依次评估 G08 雾海探索与世界事件、G09 城市治理与君主能力、G10 联盟与援军、G11 拓荒与分城、G12 攻城占领与世界目标。各项开工前确认玩法细则。
+试玩反馈用于校准战利品、训练和耗粮。当前首批为 6/6，G07 与 G08 已独立交付。[采集试玩](STARTUP_AND_UPGRADE.md#g07-play) · [雾海探索试玩](STARTUP_AND_UPGRADE.md#g08-play)。后续依次评估 G09 城市治理与君主能力、G10 联盟与援军、G11 拓荒与分城、G12 攻城占领与世界目标。各项开工前确认玩法细则。
 
 **后续战斗数值优化备选（待评审）**　参考历史社区研究，先收集试玩反馈并做代表性数值对照，再确认是否实施。当前沿用 G05/G06 规则、Actor、双城事务和事件调度。[步骑混编加权、非线性伤亡、独立袭掠曲线及混编损失取整](plans/2026-12-29-gameplay-roadmap.md#combat-number-candidates)
 

@@ -36,7 +36,12 @@
 - [x] [G07.2 接单与往返](VALIDATION.md#g07-2)
 - [x] [G07.3 私人行军与试玩](VALIDATION.md#g07-3)
 - [x] [G07.4 恢复与收尾](VALIDATION.md#g07-4) · [试玩步骤](STARTUP_AND_UPGRADE.md#g07-play)。
-- [ ] G08 雾海探索与世界事件，等待用户确认设计。
+
+## 后续玩法 · G08 雾海探索与世界事件 · 实施 3/3
+
+- [x] D1 地图、私人发现和并发接单。
+- [x] D2 停服跨发现时刻、重登与离开。
+- [x] D3 回收入库、并发选择和原号重放。[设计与清单](plans/2026-12-30-g08-fog-exploration.md) · [实测](VALIDATION.md#g08)
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 

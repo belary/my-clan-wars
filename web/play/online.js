@@ -74,6 +74,7 @@ async function connect(){
         if(typeof trainingConnect==="function")await trainingConnect(city)
         if(typeof marchConnect==="function")marchConnect(city)
         if(typeof campConnect==="function")campConnect()
+        if(typeof explorationConnect==="function")explorationConnect()
         if(typeof dispatchConnect==="function")dispatchConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)

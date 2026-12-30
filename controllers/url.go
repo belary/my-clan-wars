@@ -71,6 +71,9 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city", ctl.City)
 	g.GET("/worlds/:world/cities/:city/orders", ctl.History)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
+	g.GET("/worlds/:world/cities/:city/exploration", ctl.Exploration)
+	g.POST("/worlds/:world/cities/:city/exploration", ctl.StartExploration)
+	g.POST("/worlds/:world/cities/:city/exploration/:discovery/choice", ctl.ChooseExploration)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
@@ -125,6 +128,10 @@ var gameErrors = []struct {
 	{services.ErrGatherBusy, 409, "gather_busy", false},
 	{services.ErrGatherRecovering, 409, "gather_recovering", false},
 	{services.ErrCampRecovering, 409, "camp_recovering", false},
+	{services.ErrExplorationUsed, 409, "exploration_used", false},
+	{services.ErrExplorationTarget, 404, "exploration_target_unavailable", false},
+	{services.ErrExplorationNotReady, 409, "exploration_not_ready", false},
+	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},
 	{services.ErrMarchFull, 409, "march_full", false},
 	{services.ErrScoutProtected, 409, "scout_source_protected", false},

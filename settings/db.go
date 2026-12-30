@@ -91,7 +91,7 @@ func MigrateMist(ctx context.Context, db *sql.DB, dir string) error {
 	return MigrateFS(ctx, db, os.DirFS(dir))
 }
 
-const SchemaVersion = 21
+const SchemaVersion = 22
 
 // MigrateFS uses the same version order and checksums for disk and embedded SQL.
 func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
@@ -117,6 +117,7 @@ func MigrateFS(ctx context.Context, db *sql.DB, source fs.FS) error {
 		"000019_scouting.up.sql",
 		"000020_mist_cavalry.up.sql",
 		"000021_mist_gather.up.sql",
+		"000022_mist_exploration.up.sql",
 	} {
 		if err := applyMigration(ctx, db, source, name, i+1); err != nil {
 			return err

@@ -75,10 +75,11 @@ type MistBlueprint struct {
 	Levels       []MistLevelInfo `json:"levels"`
 }
 type MistGuide struct {
-	ServerTime time.Time                 `json:"server_time,omitzero"`
-	Home       MapCell                   `json:"home"`
-	Cells      []MapCell                 `json:"cells"`
-	Catalog    map[string]*MistBlueprint `json:"catalog"`
+	ServerTime  time.Time                 `json:"server_time,omitzero"`
+	Home        MapCell                   `json:"home"`
+	Cells       []MapCell                 `json:"cells"`
+	Catalog     map[string]*MistBlueprint `json:"catalog"`
+	Exploration *ExplorationView          `json:"exploration,omitempty"`
 }
 
 type mapTile struct {
@@ -127,7 +128,10 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	var capital bool
 	var code string
 	var published sql.NullTime
-	err = tx.QueryRowContext(sqlstats.Stage(ctx, "home"), `SELECT r.id,r.code,IF(r.status=1,r.published_at,NULL),t.x,t.y,c.name,w.map_seed,c.is_capital FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &published, &out.Home.X, &out.Home.Y, &out.Home.Village, &seed, &capital)
+	var start time.Time
+	var end sql.NullTime
+	var status int
+	err = tx.QueryRowContext(sqlstats.Stage(ctx, "home"), `SELECT r.id,r.code,IF(r.status=1,r.published_at,NULL),t.x,t.y,c.name,w.map_seed,c.is_capital,w.start_at,w.end_at,w.status FROM city c JOIN map_tile t ON t.id=c.tile_id JOIN game_world w ON w.id=c.world_id JOIN cfg_ruleset r ON r.id=w.ruleset_id WHERE c.id=?`, cityID).Scan(&ruleset, &code, &published, &out.Home.X, &out.Home.Y, &out.Home.Village, &seed, &capital, &start, &end, &status)
 	if err != nil {
 		return out, err
 	}
@@ -152,6 +156,12 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 			return out, err
 		}
 		out.ServerTime = now.Truncate(time.Second)
+		open, canStart := explorationOpen(start, end, status, out.ServerTime)
+		exploration, err := explorationView(ctx, tx, worldID, member, cityID, x, y, out.ServerTime, open, canStart)
+		if err != nil {
+			return out, err
+		}
+		out.Exploration = &exploration
 		recovery, err := campReadyTimes(ctx, tx, worldID, member, ids, out.ServerTime)
 		if err != nil {
 			return out, err
