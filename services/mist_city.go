@@ -362,6 +362,9 @@ func settleMistEvent(ctx context.Context, tx *sql.Tx, w *world, city, building i
 		return err
 	}
 	r.Rate.Crop -= upkeep
+	if err := s.Governance.ApplyProduction(&r); err != nil {
+		return err
+	}
 	settled, err := r.At(effective)
 	if err != nil {
 		return err

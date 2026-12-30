@@ -14,6 +14,7 @@ type City struct {
 	ID             int64           `json:"id,string"`
 	WorldPlayerID  int64           `json:"world_player_id,string"`
 	Resources      Resources       `json:"resources,omitzero"`
+	Governance     *GovernanceView `json:"governance,omitempty"`
 	Economy        *MistEconomy    `json:"economy,omitempty"`
 	Buildings      []Building      `json:"buildings"`
 	Orders         []Order         `json:"orders,omitzero"`

@@ -21,7 +21,7 @@ func allowedQuery(c *gin.Context) bool {
 			if key != "troop_code" && key != "quantity" {
 				return false
 			}
-		case trainingRoute + "/result":
+		case trainingRoute + "/result", governanceRoute + "/result":
 			if key != "request_id" {
 				return false
 			}
@@ -38,5 +38,5 @@ func allowedQuery(c *gin.Context) bool {
 		}
 	}
 	return c.FullPath() == trainingRoute+"/preview" || c.FullPath() == trainingRoute+"/result" ||
-		c.FullPath() == marchRoute+"/preview" || c.FullPath() == marchRoute+"/result"
+		c.FullPath() == marchRoute+"/preview" || c.FullPath() == marchRoute+"/result" || c.FullPath() == governanceRoute+"/result"
 }

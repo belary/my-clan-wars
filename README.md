@@ -8,7 +8,11 @@
 
 **多兵种与采集**　[G05 普通攻击与袭掠](docs/VALIDATION.md#g05)已验收 4/4，单人营地和玩家城均可从地图或侦察情报出征。见[试玩方法](docs/STARTUP_AND_UPGRADE.md#g05-play)。[G06 多兵种与克制](docs/plans/2026-12-29-g06-troop-types-and-counters.md)实施 4/4，[B1～B5 通过](docs/VALIDATION.md#g06-4)，覆盖轻骑训练、分队、克制、混合驻军战报及真实 v19 → v20 迁移。见[多兵种试玩步骤](docs/STARTUP_AND_UPGRADE.md#g06-play)。[G07 资源点与采集详细设计及实施计划](docs/plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](docs/VALIDATION.md#g07-4)。从地图选择个人资源点，派一支步兵或轻骑队，归队后从行军列表查看实收和溢出。见[采集试玩步骤](docs/STARTUP_AND_UPGRADE.md#g07-play)。[G08 雾海探索](docs/plans/2026-12-30-g08-fog-exploration.md)实施 3/3，[D1～D3 通过](docs/VALIDATION.md#g08)。从首都地图上的雾海信号发现幽灵商船，回收或离开一次。见[探索试玩步骤](docs/STARTUP_AND_UPGRADE.md#g08-play)。
 
-**首次启动或换机**　先读[办公室工作树交接](docs/handoffs/2026-12-30-office.md#office-worktrees)和[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前开发使用独立 v22 库。原 v16、v19 存档继续使用对应版本的构建。
+**城市治理**　[G09 设计与验收](docs/plans/2026-12-30-g09-city-governance.md) · [独立库试玩](docs/STARTUP_AND_UPGRADE.md#g09-play)。商业提高建材自然产出，军事缩短新训练耗时。每城选择一项，等待 1 游戏小时后免费切换，已开放消费的世界可付 1 枚金币提前切换。
+
+**下一项**　G10 联盟与援军首版设计待确认，范围为两人结盟、派驻一队援军、协防和归队。[详细设计与验收清单](docs/plans/2026-12-30-g10-alliance-and-reinforcements.md)
+
+**首次启动或换机**　先读[办公室工作树交接](docs/handoffs/2026-12-30-office.md#office-worktrees)和[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前开发分支使用独立 v23 库。原 v16、v19 存档继续使用对应版本的构建。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
@@ -36,11 +40,11 @@ Go 模块化单体，采用 Gin、GORM/MySQL 和 YAML。API 与 Worker 可以合
 
 两套规则共用 128×128 世界、建城、惰性结算、施工队列、持久化事件、幂等与流水。四资源版使用 `mist-economy-v1`。旧版 `dev-economy-v1` 保留原五资源和升级规则。训练、出征、战报及归队均已完成隔离试玩，两者接单默认关闭。联盟和正式登录暂未开放。
 
-在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.30-g08-dev-v22` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。开发包程序内嵌迁移 1–22（仅独立库验证），凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
+在 Windows amd64 上执行 `.\scripts\package.ps1 -Version 2026.12.30-g09-dev-v23` 可生成隔离测试 ZIP。按[包内清单](deploy/START.md)用同一份 `slg.exe` 依次运行迁移、API 和 Worker。开发包程序内嵌迁移 1–23（仅独立库验证），凭据由环境注入，HTTPS 在 Nginx 入口终止。[D3 配置](docs/STARTUP_AND_UPGRADE.md#扩容-d3-数据库连接预算)限制连接池、操作期限和滚动发布预算。[D4 健康接口](docs/STARTUP_AND_UPGRADE.md#扩容-d4-健康与退出)区分存活、就绪及降级，支持限时排空退出。Worker 的监控端默认只监听回环。源码开发与试玩仍按下方步骤运行。
 
 [系统架构](docs/CITY_DELIVERY.md#系统架构) · [消息分发图例](docs/CITY_DELIVERY.md#消息分发图例) · [延迟消息泳道图](docs/CITY_DELIVERY.md#延迟消息泳道图) · [启动与升级](docs/STARTUP_AND_UPGRADE.md)
 
-本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。当前版本运行服务前需核对数据库已应用迁移 1–22。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。消费尚未开放。
+本机 Pulsar 使用 `.\scripts\local-pulsar.ps1 -Action Start` 启动，详见[启动本机 Broker](docs/STARTUP_AND_UPGRADE.md#启动本机-broker)。当前版本运行服务前需核对数据库已应用迁移 1–23。[金币实施计划](docs/plans/2026-12-13-gold-instant-completion.md)已完成钱包、建城赠送、补发、对账和提前完工结算逻辑。发放默认关闭，详见[试玩金币操作手册](docs/STARTUP_AND_UPGRADE.md#试玩金币发放与对账)。世界金币消费须通过管理命令开启。
 
 Worker 支持[可选 Redis 探测](docs/STARTUP_AND_UPGRADE.md#可选-redis-探测)与[城市扫描协调](docs/STARTUP_AND_UPGRADE.md#启用与关闭城市扫描协调)，两项默认关闭。启用协调后，多实例按轮次共享分页进度。Redis 协调不可用时，各实例可继续本地扫描。启用[城市 Actor 与归属围栏](docs/STARTUP_AND_UPGRADE.md#actor-switches)后，MySQL 仍负责归属校验、事件顺序和双城提交。
 

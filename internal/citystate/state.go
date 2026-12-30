@@ -62,24 +62,28 @@ type Building struct {
 }
 
 type State struct {
-	World     int64 `json:"World,string"`
-	Member    int64 `json:"Member,string"`
-	Player    int64 `json:"Player,string"`
-	Faction   int64 `json:"Faction,string"`
-	Rule      int64 `json:"Rule,string"`
-	Published time.Time
-	Economy   models.MistEconomy
-	Buildings []Building
-	Training  *models.TrainingOrder  `json:"training,omitempty"`
-	March     *models.MarchGroup     `json:"active_march,omitempty"`
-	Garrison  []models.GarrisonTroop `json:"garrison,omitempty"`
-	Active    *models.Order
-	Due       sql.NullTime
-	Revision  int64 `json:"Revision,string"`
+	World      int64 `json:"World,string"`
+	Member     int64 `json:"Member,string"`
+	Player     int64 `json:"Player,string"`
+	Faction    int64 `json:"Faction,string"`
+	Rule       int64 `json:"Rule,string"`
+	Published  time.Time
+	Economy    models.MistEconomy
+	Governance models.Governance
+	Buildings  []Building
+	Training   *models.TrainingOrder  `json:"training,omitempty"`
+	March      *models.MarchGroup     `json:"active_march,omitempty"`
+	Garrison   []models.GarrisonTroop `json:"garrison,omitempty"`
+	Active     *models.Order
+	Due        sql.NullTime
+	Revision   int64 `json:"Revision,string"`
 }
 
 // No HTTP projection here: balances and carries always belong to SettledAt.
 func (s *State) Validate() error {
+	if !s.Governance.Valid() || s.Governance.Effective.Valid && s.Governance.Effective.Time.After(s.Economy.SettledAt) {
+		return errors.New("invalid city governance")
+	}
 	if s.World <= 0 || s.Member <= 0 || s.Player <= 0 || s.Faction <= 0 || s.Rule <= 0 || s.Published.IsZero() || s.Revision < 1 || len(s.Buildings) < 18 || len(s.Buildings) > 40 {
 		return errors.New("incomplete city state")
 	}
@@ -183,6 +187,9 @@ func (s *State) setSites(sites []models.Site, m *Memory) error {
 		return fmt.Errorf("invalid city crop upkeep")
 	}
 	r.Rate.Crop -= upkeep
+	if err := s.Governance.ApplyProduction(&r); err != nil {
+		return err
+	}
 	s.Economy = r
 	s.Buildings = make([]Building, len(sites))
 	for i, p := range sites {
@@ -217,11 +224,15 @@ func (s *State) readDue(ctx context.Context, tx *sql.Tx, city int64, paired bool
 // Derive reads validated relations, not the redundant columns. The caller owns
 // the city's locks or runs a quiesced backfill.
 func Derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) (State, error) {
-	return derive(ctx, tx, city, r, true)
+	var g models.Governance
+	if err := tx.QueryRowContext(ctx, "SELECT governance_mode,governance_effective_at,governance_version FROM city_mist_stock WHERE city_id=?", city).Scan(&g.Mode, &g.Effective, &g.Version); err != nil {
+		return State{}, err
+	}
+	return derive(ctx, tx, city, r, true, g)
 }
 
-func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool) (State, error) {
-	s := State{Revision: 1, Economy: r}
+func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, training bool, g models.Governance) (State, error) {
+	s := State{Revision: 1, Economy: r, Governance: g}
 	err := tx.QueryRowContext(ctx, `SELECT c.world_id,wp.id,p.id,f.id,r.id,r.published_at
  FROM city c JOIN game_world w ON w.id=c.world_id
  JOIN cfg_ruleset r ON r.id=w.ruleset_id AND r.status=1 AND r.code=?
@@ -238,7 +249,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 // proof that this arrival is the first event for both queues in this tx.
 // Reconstruct all mutable details independently of the stock projection.
 func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
-	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Due: sql.NullTime{Time: arrival, Valid: true}}
+	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Governance: locked.Governance, Due: sql.NullTime{Time: arrival, Valid: true}}
 	empty := m != nil && !m.warmAssets() && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
 	if empty {
 		// A single indexed authority read proves the absence of all dynamic

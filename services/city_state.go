@@ -77,6 +77,7 @@ func projectState(city int64, row citystate.State, due sql.NullTime, ref time.Ti
 		return out, err
 	}
 	out.Economy = &current
+	out.Governance = row.Governance.View()
 	out.Projection.Carry = current.Carry
 	out.ActiveTraining, out.Garrison, out.TroopReserved = row.Training, row.Garrison, row.Reserved()
 	out.ActiveMarch = row.March

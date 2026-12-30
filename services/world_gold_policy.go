@@ -29,7 +29,7 @@ func (s *GameService) SetGoldSpending(ctx context.Context, worldID, expected int
 		if preview.Revision != expected {
 			return 0, ErrConflict
 		}
-		if !preview.Grant || preview.PendingCoins != 0 || audit.Mismatches != 0 || audit.OrderMismatches != 0 {
+		if !preview.Grant || preview.PendingCoins != 0 || audit.Mismatches != 0 || audit.OrderMismatches != 0 || audit.GovernanceMismatches != 0 {
 			return 0, ErrGoldRollout
 		}
 	} else {

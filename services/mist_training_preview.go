@@ -192,7 +192,8 @@ func makeTrainingPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, s citys
 	if err := decode(raw, &effect); err != nil {
 		return p, err
 	}
-	if p.terms, err = prepareMistTrainingTerms(p.config.definition, effect.TrainPermille, quantity); err != nil {
+	permille := s.Governance.TrainingPermille(effect.TrainPermille)
+	if p.terms, err = prepareMistTrainingTerms(p.config.definition, permille, quantity); err != nil {
 		return p, err
 	}
 	crop, err := trainingCrop(ctx, tx, s, t.City)
@@ -219,7 +220,7 @@ func makeTrainingPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, s citys
 	}
 	p.preview.Finish = &finish
 	p.snapshot = models.TrainingSnapshot{Version: 1, Rules: s.Published, Facility: p.config.facility,
-		Level: p.preview.Facility, Permille: effect.TrainPermille, UnitSeconds: p.terms.UnitSeconds, Upkeep: p.config.definition.Upkeep}
+		Level: p.preview.Facility, Permille: permille, UnitSeconds: p.terms.UnitSeconds, Upkeep: p.config.definition.Upkeep}
 	key, err := commandKey("", struct {
 		World, City, Rule, Troop, Quantity int64
 		Snapshot                           models.TrainingSnapshot

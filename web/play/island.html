@@ -345,10 +345,11 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </section>
 <style>
 #trainingBar{padding:14px 2cqw;background:#f4e8c9;color:#493220;border-top:2px solid #805339;font-size:14px}
-#trainingBar[hidden],.chart #trainingBar{display:none}
+#governanceBar{padding:10px 2cqw;background:#f4e8c9;color:#493220;border-top:2px solid #805339;display:flex;gap:12px;align-items:center;font-size:14px}
+#trainingBar[hidden],.chart #trainingBar,#governanceBar[hidden],.chart #governanceBar{display:none}
 #trainingBar nav,#trainingRecruit{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-#trainingBar button,#trainingDialog button{padding:9px 14px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
-#trainingBar button:disabled,#trainingDialog button:disabled{opacity:.55}
+#trainingBar button,#trainingDialog button,#governanceBar button,#governanceDialog button{padding:9px 14px;border:2px solid #795d26;border-radius:5px;background:#f4d279;color:#352b1c;font-weight:bold}
+#trainingBar button:disabled,#trainingDialog button:disabled,#governanceDialog button:disabled{opacity:.55}
 #trainingBar dl{width:100%;display:grid;grid-template-columns:minmax(150px,1fr) 2fr;gap:6px;margin:6px 0}
 #trainingBar dd{margin:0}
 #trainingQuantity{width:75px}
@@ -356,8 +357,17 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #trainingBar table{width:100%;text-align:left;border-collapse:collapse}
 #trainingBar th,#trainingBar td{padding:7px;border-bottom:1px solid #bda87c}
 #trainingDialog{max-width:min(520px,92vw);border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220}
-#trainingDialog::backdrop{background:#0c2d3b88}
+#trainingDialog::backdrop,#governanceDialog::backdrop{background:#0c2d3b88}
+#governanceDialog{box-sizing:border-box;width:min(490px,94vw);max-height:90dvh;border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220;padding:20px}
+#governanceDialog h2{margin:0 0 14px}
+#governanceDialog select{margin-left:6px;padding:4px 8px;border:1px solid #795d26;border-radius:4px;background:#fff8e7;color:inherit}
+#governanceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+#governanceDialog [hidden]{display:none}
 </style>
+<section id="governanceBar" aria-label="城市治理" hidden>
+ <button type="button" id="governanceOpen">城市治理</button>
+ <span>当前方针 · <strong id="governanceMode"></strong></span>
+</section>
 <section id="trainingBar" aria-label="训练与驻军" hidden>
  <nav><button id="trainingOpen" type="button">兵营训练</button><button id="stableOpen" type="button" hidden>马厩训练</button><button id="garrisonOpen" type="button">驻军总览</button><button id="marchOpen" type="button" hidden>集结点出征</button><button id="dispatchOpen" type="button">行军与战报<span id="battleBadge" hidden></span></button><button type="button" id="battleHint" aria-live="polite" hidden></button><span id="marchActive"></span></nav>
  <div id="marchNotice" role="status"></div>
@@ -433,6 +443,20 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <header><b id="listTitle">选择建筑</b><button id="closeList" aria-label="关闭">×</button></header>
   <nav id="categories"></nav>
   <div id="options"></div>
+</dialog>
+<dialog id="governanceDialog" aria-labelledby="governanceTitle">
+ <h2 id="governanceTitle">城市治理</h2>
+ <label for="governanceTarget">目标方针</label>
+ <select id="governanceTarget"></select>
+ <p id="governanceEffects"></p>
+ <p id="governanceTerms"></p>
+ <p id="governanceMessage" role="status"></p>
+ <div class="actions">
+  <button type="button" id="governanceConfirm" disabled>确认切换</button>
+  <button type="button" id="governanceCheck" hidden>查询原请求</button>
+  <button type="button" id="governanceRetry" hidden>重试原请求</button>
+  <form method="dialog"><button>关闭</button></form>
+ </div>
 </dialog>
 <dialog id="finishDialog" aria-labelledby="finishTitle">
  <h2 id="finishTitle">确认立即完工</h2>
@@ -531,6 +555,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </dialog>
 <script src="online.js"></script>
 <script src="gold.js"></script>
+<script src="governance.js"></script>
 <script src="training.js"></script>
 <script src="march.js"></script>
 <script src="dispatch.js"></script>

@@ -106,7 +106,7 @@ func TestMySQLMarchPublication(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
 	if scalar(t, db, "SELECT COUNT(*) FROM schema_migration") != settings.SchemaVersion ||
-		scalar(t, db, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'") != 31 ||
+		scalar(t, db, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'") != 32 ||
 		scalar(t, db, "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE()") != 0 ||
 		scalar(t, db, "SELECT COUNT(*) FROM game_world WHERE march_enabled<>0") != 0 ||
 		scalar(t, db, "SELECT COUNT(*) FROM cfg_ruleset WHERE combat_formula_version=?", mistBattleVersion) != 1 ||

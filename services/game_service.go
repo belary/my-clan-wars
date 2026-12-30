@@ -211,10 +211,14 @@ func watermark(ctx context.Context, tx *sql.Tx, id int64, at time.Time) error {
 
 // mutate drains one event per transaction, then rechecks under the world lock.
 func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), apply func(*sql.Tx, world, time.Time) error) error {
+	return s.mutatePrepared(ctx, id, city, replay, nil, apply)
+}
+
+func (s *GameService) mutatePrepared(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), prepare func(*sql.Tx, world) error, apply func(*sql.Tx, world, time.Time) error) error {
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
 	for n := 0; n <= s.MaxCatchup; n++ {
-		e, now, err := s.mutateAttempt(ctx, id, city, replay, apply)
+		e, now, err := s.mutateAttempt(ctx, id, city, replay, prepare, apply)
 		if err != nil || e.ID == 0 {
 			return err
 		}
@@ -238,7 +242,7 @@ func (s *GameService) mutate(ctx context.Context, id, city int64, replay func(*s
 
 // One actor turn per transaction. The caller resolves earlier work only
 // after the turn and its DB locks have been released.
-func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), apply func(*sql.Tx, world, time.Time) error) (event, time.Time, error) {
+func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay func(*sql.Tx) (bool, error), prepare func(*sql.Tx, world) error, apply func(*sql.Tx, world, time.Time) error) (event, time.Time, error) {
 	turn, err := s.enterCities(ctx, id, city, 0)
 	if err != nil {
 		return event{}, time.Time{}, err
@@ -265,6 +269,11 @@ func (s *GameService) mutateAttempt(ctx context.Context, id, city int64, replay 
 				s.count("request_conflict")
 			}
 			return event{}, time.Time{}, e
+		}
+	}
+	if prepare != nil {
+		if err := prepare(tx, w); err != nil {
+			return event{}, time.Time{}, err
 		}
 	}
 	ref, err := s.businessTime(ctx, tx)
@@ -529,6 +538,7 @@ func (s *GameService) cityDetails(ctx context.Context, worldID, playerID, cityID
 			return out, err
 		}
 		out.Economy = &settled
+		out.Governance = state.Governance.View()
 		out.Projection.Carry = settled.Carry
 		for _, p := range sites {
 			out.Buildings = append(out.Buildings, p.Building)

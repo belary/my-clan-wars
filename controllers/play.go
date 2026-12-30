@@ -43,6 +43,7 @@ func mountPlay(r *gin.Engine, notices, encyclopedia bool) {
 		mountPlayModule(r, "encyclopedia.mjs")
 	}
 	r.StaticFile("/play/gold.js", "web/play/gold.js")
+	r.StaticFile("/play/governance.js", "web/play/governance.js")
 	r.StaticFile("/play/march.js", "web/play/march.js")
 	r.StaticFile("/play/camps.js", "web/play/camps.js")
 	r.StaticFile("/play/exploration.js", "web/play/exploration.js")

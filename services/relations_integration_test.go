@@ -10,7 +10,7 @@ import (
 func TestMySQLServiceRelations(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
-	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 45} {
+	for kind, want := range map[string]int64{"FOREIGN KEY": 0, "CHECK": 51} {
 		if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_type=?", kind); n != want {
 			t.Fatalf("%s: %d", kind, n)
 		}
@@ -20,6 +20,9 @@ func TestMySQLServiceRelations(t *testing.T) {
 	}
 	if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND table_name='world_gold_policy' AND constraint_type='CHECK'"); n != 2 {
 		t.Fatalf("expected two gold policy checks, got %d policy checks", n)
+	}
+	if n := scalar(t, db, "SELECT COUNT(*) FROM information_schema.table_constraints WHERE constraint_schema=DATABASE() AND constraint_name IN ('ck_city_governance','ck_gold_ledger_source') AND constraint_type='CHECK'"); n != 2 {
+		t.Fatal("missing governance checks")
 	}
 	city := f.joined.CityID
 	wrongTile := scalar(t, db, "SELECT MAX(id) FROM map_tile WHERE world_id<>?", f.world)

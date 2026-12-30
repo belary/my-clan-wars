@@ -19,7 +19,7 @@ const baseColumns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.rul
  s.wood_rate,s.clay_rate,s.iron_rate,s.crop_rate,s.population,s.base_crop,s.warehouse_capacity,s.granary_capacity,
  s.buildings,s.active_order,s.next_event_at,s.read_rev`
 
-const Columns = baseColumns + ",s.active_training,s.garrison,s.active_march"
+const Columns = baseColumns + ",s.active_training,s.garrison,s.active_march,s.governance_mode,s.governance_effective_at,s.governance_version"
 
 type Record struct {
 	State
@@ -27,7 +27,7 @@ type Record struct {
 }
 
 func (s *Record) Dest() []any {
-	return append(s.baseDest(), &s.training, &s.garrison, &s.march)
+	return append(s.baseDest(), &s.training, &s.garrison, &s.march, &s.Governance.Mode, &s.Governance.Effective, &s.Governance.Version)
 }
 
 func (s *Record) baseDest() []any {
@@ -86,7 +86,7 @@ func (s State) params() ([]any, error) {
 
 // Insert constructs a new city only after its building IDs are known.
 func Insert(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy) error {
-	s, err := Derive(ctx, tx, city, r)
+	s, err := derive(ctx, tx, city, r, true, models.Governance{})
 	if err != nil {
 		return err
 	}
@@ -141,6 +141,10 @@ func (s State) Save(ctx context.Context, tx *sql.Tx, city int64, sitesChanged bo
 	}
 	q += ",active_training=?,garrison=?,active_march=?"
 	args = append(args, training, string(raw), march)
+	if s.Governance.Version > 0 {
+		q += ",governance_mode=?,governance_effective_at=?,governance_version=?"
+		args = append(args, s.Governance.Mode, s.Governance.Effective, s.Governance.Version)
+	}
 	if sitesChanged {
 		q += ",buildings=?"
 		args = append(args, b)
@@ -214,7 +218,7 @@ func backfillCity(ctx context.Context, tx *sql.Tx, id int64) error {
 	if err != nil {
 		return err
 	}
-	s, err := derive(ctx, tx, id, r, false)
+	s, err := derive(ctx, tx, id, r, false, models.Governance{})
 	if err != nil {
 		return err
 	}

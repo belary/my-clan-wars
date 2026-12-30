@@ -74,6 +74,9 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city/exploration", ctl.Exploration)
 	g.POST("/worlds/:world/cities/:city/exploration", ctl.StartExploration)
 	g.POST("/worlds/:world/cities/:city/exploration/:discovery/choice", ctl.ChooseExploration)
+	g.GET("/worlds/:world/cities/:city/governance/quote", ctl.GovernanceQuote)
+	g.GET("/worlds/:world/cities/:city/governance/result", ctl.GovernanceResult)
+	g.POST("/worlds/:world/cities/:city/governance", ctl.SwitchGovernance)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
@@ -128,6 +131,9 @@ var gameErrors = []struct {
 	{services.ErrGatherBusy, 409, "gather_busy", false},
 	{services.ErrGatherRecovering, 409, "gather_recovering", false},
 	{services.ErrCampRecovering, 409, "camp_recovering", false},
+	{services.ErrGovernanceWaiting, 409, "governance_waiting", false},
+	{services.ErrGovernanceGoldDisabled, 409, "governance_gold_disabled", false},
+	{services.ErrGovernanceReceiptMissing, 404, "governance_receipt_unavailable", true},
 	{services.ErrExplorationUsed, 409, "exploration_used", false},
 	{services.ErrExplorationTarget, 404, "exploration_target_unavailable", false},
 	{services.ErrExplorationNotReady, 409, "exploration_not_ready", false},

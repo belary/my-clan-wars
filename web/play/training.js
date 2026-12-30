@@ -88,6 +88,20 @@ async function trainingOpen(mode){
 function trainingCityChanged(){
  if(!training)return
  const s=training
+ const mode=online.city.governance?.mode
+ const changed=s.governanceMode!==undefined&&s.governanceMode!==mode
+ const reprice=changed&&s.quote&&!$('trainingPanel').hidden
+ if(changed){
+   s.serial++
+   s.quote=null
+   if(s.confirmed){
+     s.confirmed=null
+     $('trainingDialog').close()
+   }
+   $('trainingDuration').textContent=$('trainingFinish').textContent='—'
+   trainingText('城市方针已变化，请重新预览。')
+ }
+ s.governanceMode=mode
  if(s.quote&&s.speed!==online.base.speed){
    s.quote=null
    $('trainingDuration').textContent=$('trainingFinish').textContent='—'
@@ -97,6 +111,7 @@ function trainingCityChanged(){
   s.confirmed=null;$('trainingDialog').close()
  }
  trainingRender()
+ if(reprice)void trainingPreview()
 }
 function trainingRender(){
  const s=training

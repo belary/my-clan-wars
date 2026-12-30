@@ -260,6 +260,7 @@ function applyCity(city){
   }
   $('liveStatus').hidden=false
   $('liveStatus').textContent='人口 '+e.population+' · '+(city.pending_events?'结算中':'实时')
+  if(typeof governanceCityChanged==='function')governanceCityChanged()
   if(typeof goldCityChanged==='function')goldCityChanged()
   if(typeof trainingCityChanged==='function')trainingCityChanged()
   if(typeof marchCityChanged==="function")marchCityChanged()
