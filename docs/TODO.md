@@ -1,8 +1,8 @@
 # 研发待办 · 2026-12-30
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [12-30 接手及 B1～B5 补验](handoffs/2026-12-30-office.md) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [12-30 B1～B5 收尾](handoffs/2026-12-30-office.md) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
-## [战争决策与地图玩法](DEVELOPMENT_PLAN.md#gameplay) · 首批 5/6
+## [战争决策与地图玩法](DEVELOPMENT_PLAN.md#gameplay) · 首批 6/6
 
 - [x] [G01 敌军来袭预警](VALIDATION.md#g01)。单队提示、多队合并、查看来袭与驻军、战后切换战果提醒。
 - [x] [G02 新手保护与连续攻击限制](VALIDATION.md#g02)。建城后保护 24 小时，向玩家成功发兵即解除自身保护。同一攻击方自上次交战起 2 小时内不能向同一城再次发兵。
@@ -22,11 +22,11 @@
   - [x] [G05.2 单人营地袭掠](VALIDATION.md#g05-2)。地图及情报发起袭掠，战报展示战损，归队展示实收，和讨伐共用恢复时间。
   - [x] [G05.3 玩家城袭掠](VALIDATION.md#g05-3)。验证双方战报、来袭提醒、保护、共享冷却和资源账。
   - [x] G05.4 完成两类目标的整体验收、试玩说明和进度更新。
-- [ ] **[G06 多兵种与克制](plans/2026-12-29-g06-troop-types-and-counters.md)** · 设计已确认，实施 3/4，首批仍 5/6。
+- [x] **[G06 多兵种与克制](plans/2026-12-29-g06-troop-types-and-counters.md)** · 实施 4/4，B1～B5 通过。
   - [x] [G06.1](VALIDATION.md#g06-1) 接入两阵营轻骑目录、马厩前置、训练报价与耗粮；v20 独立库验证。轻骑接单暂不开放。
   - [x] [G06.2](VALIDATION.md#g06-2) 多兵种训练、驻军、分队派遣和归队通过独立库验证；正式开放待 G06.3。
   - [x] [G06.3](VALIDATION.md#g06-3) 接入 25% 克制、守军战损分配、战报与旧快照兼容，删除临时轻骑接单限制。
-  - [ ] G06.4 对照试玩并完成 B1～B5 验收，通过后更新至 6/6。G06.1～3 学习检查已结束，按[办公室交接](handoffs/2026-12-30-office.md)复用已有验收证据，只补缺失核心业务。
+  - [x] [G06.4](VALIDATION.md#g06-4) 复用分步实测，补完真实 v19 → v20 迁移、轻骑分队路线、双账户混合驻军战报和归队恢复。
 
 ## 后续玩法 · G07 资源点与采集 · 实施 4/4
 
@@ -35,7 +35,8 @@
 - [x] [G07.1 地图与报价](VALIDATION.md#g07-1)
 - [x] [G07.2 接单与往返](VALIDATION.md#g07-2)
 - [x] [G07.3 私人行军与试玩](VALIDATION.md#g07-3)
-- [x] [G07.4 恢复与收尾](VALIDATION.md#g07-4) · [试玩步骤](STARTUP_AND_UPGRADE.md#g07-play)。下一项仍为 G06.4，G08 未启动。
+- [x] [G07.4 恢复与收尾](VALIDATION.md#g07-4) · [试玩步骤](STARTUP_AND_UPGRADE.md#g07-play)。
+- [ ] G08 雾海探索与世界事件，等待用户确认设计。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
