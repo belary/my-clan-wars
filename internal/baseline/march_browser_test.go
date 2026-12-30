@@ -2,6 +2,7 @@
 package baseline
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -22,7 +23,7 @@ func TestMarchBrowser(t *testing.T) {
 	if os.Getenv("SLG_TEST_BROWSER") != "1" {
 		t.Skip("requires local Chrome and Playwright")
 	}
-	d := newDataset(t, 4, time.Now().UTC().Truncate(time.Second).Add(-time.Minute))
+	d := newDataset(t, 4, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 	d.game.Now = time.Now
 	db, ctx := d.game.DB, t.Context()
 	run := func(q string, args ...any) { _, err := db.Exec(q, args...); must(t, err) }
@@ -59,6 +60,9 @@ func TestMarchBrowser(t *testing.T) {
 			must(t, tx.Commit())
 		}()
 	}
+	reader, err := services.NewNoticeReader(db, bytes.Repeat([]byte{1}, 32))
+	must(t, err)
+	d.game.WorldNotices, d.game.EncyclopediaEnabled = reader, true
 	t.Chdir("../..")
 	handlers := map[string]http.Handler{}
 	var cities []map[string]any

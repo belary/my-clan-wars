@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"time"
 
 	"my-clan-wars/internal/citystate"
@@ -25,9 +26,13 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	var attacker, defender, losses, loot, log []byte
 	var winner int
 	err := tx.QueryRowContext(ctx, `SELECT b.attacker_snapshot,b.defender_snapshot,b.casualties,b.loot,b.combat_log,b.result
- FROM battle_report b JOIN army_march m ON m.id=b.march_id AND m.world_id=b.world_id AND m.source_city_id=b.attacker_city_id AND m.target_city_id=b.defender_city_id AND m.world_player_id=b.attacker_id AND m.arrival_at=b.battle_at
- JOIN city dest ON dest.id=b.defender_city_id AND dest.world_id=b.world_id AND dest.world_player_id=b.defender_id
- WHERE b.march_id=? AND b.world_id=? AND b.attacker_city_id=? AND b.attacker_id=? AND b.ruleset_id=? AND b.report_type=1 AND b.random_seed=0 AND b.battle_at=?`, e.Subject, src.World, source, src.Member, src.Rule, m.Arrival).Scan(&attacker, &defender, &losses, &loot, &log, &winner)
+ FROM battle_report b JOIN army_march m ON m.id=b.march_id AND m.world_id=b.world_id AND m.source_city_id=b.attacker_city_id AND m.world_player_id=b.attacker_id AND m.arrival_at=b.battle_at
+ LEFT JOIN city dest ON dest.id=b.defender_city_id AND dest.id=m.target_city_id AND dest.world_id=b.world_id AND dest.world_player_id=b.defender_id
+ WHERE b.march_id=? AND b.world_id=? AND b.attacker_city_id=? AND b.attacker_id=? AND b.ruleset_id=? AND b.random_seed=0 AND b.battle_at=?
+ AND ((b.report_type=3 AND m.march_type=3 AND (dest.id IS NOT NULL OR (m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL)))
+ OR (b.report_type=m.march_type AND m.march_type IN (1,2) AND dest.id IS NOT NULL)
+ OR (b.report_type=? AND m.march_type=? AND m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL))`,
+		e.Subject, src.World, source, src.Member, src.Rule, m.Arrival, campReportType, campMarchType).Scan(&attacker, &defender, &losses, &loot, &log, &winner)
 	if err != nil {
 		return err
 	}
@@ -38,15 +43,46 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	for _, v := range []struct {
 		raw []byte
 		out any
-	}{{attacker, &a}, {defender, &d}, {losses, &result}, {loot, &taken}, {log, &combatLog}} {
+	}{{attacker, &a}, {losses, &result}, {loot, &taken}, {log, &combatLog}} {
 		if err = decode(v.raw, v.out); err != nil {
 			return err
 		}
 	}
+	if m.Scout {
+		var intel ScoutIntel
+		if err = decode(defender, &intel); err != nil {
+			return err
+		}
+		if a.Terms != m.Terms || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
+			return fmt.Errorf("invalid scout report")
+		}
+		return nil
+	}
+	if m.Terms.Camp.Code != "" {
+		var camp campDefinition
+		if err = decode(defender, &camp); err != nil {
+			return err
+		}
+		if camp != m.Terms.Camp {
+			return fmt.Errorf("camp report differs from departure terms")
+		}
+		d.Troop.Quantity, d.Defense, d.Stock = camp.Quantity, camp.Defense, camp.Loot
+	} else if err = decode(defender, &d); err != nil {
+		return err
+	}
 	if a.Terms != m.Terms || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
 		return fmt.Errorf("invalid battle snapshot")
 	}
-	expected, err := resolveMistBattle(a.Quantity, int64(a.Terms.Attack), d.Troop.Quantity, d.Defense, d.Wall)
+	var expected mistBattleResult
+	if m.Terms.Camp.Code != "" {
+		expected, err = a.Terms.resolveBattle(a.Quantity, d.Troop.Quantity, d.Defense, d.Wall)
+	} else {
+		var groups []battleDefenderTroop
+		expected, groups, err = d.resolve(a.Terms, a.Quantity)
+		if err == nil && len(d.Troops) > 0 && !slices.Equal(groups, d.Troops) {
+			return fmt.Errorf("defender losses differ from snapshot")
+		}
+	}
 	if err != nil {
 		return err
 	}
@@ -55,7 +91,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	}
 	var expectedLoot models.Goods
 	if winner == 1 {
-		expectedLoot, err = allocateMistLoot(d.Stock, d.Protection, m.Quantity, m.Terms.Carry)
+		expectedLoot, err = m.Terms.allocateLoot(d.Stock, d.Protection, m.Quantity)
 		if err != nil {
 			return err
 		}
@@ -78,7 +114,12 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 	if err != nil {
 		return err
 	}
-	if err = verifyMarchReport(ctx, tx, src, city, e, m); err != nil {
+	if m.Terms.Mode == modeGather {
+		cargo, err := m.gatherCargo()
+		if err != nil || cargo != m.Loot {
+			return fmt.Errorf("gather cargo differs from departure terms")
+		}
+	} else if err = verifyMarchReport(ctx, tx, src, city, e, m); err != nil {
 		return err
 	}
 	settled, err := src.Economy.At(e.Due)

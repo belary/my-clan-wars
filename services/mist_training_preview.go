@@ -101,7 +101,7 @@ func trainingConfigs(ctx context.Context, tx *sql.Tx, s citystate.State) ([]trai
 			return nil, err
 		}
 		d.RequiredLevel = config.option.Requirements[d.Facility]
-		if d.Facility != "barracks" || d.RequiredLevel != 1 || d.UnitClass != 1 || len(config.option.Requirements) != 1 ||
+		if !mistTrainingFacility(d.UnitClass, d.Facility) || d.RequiredLevel != 1 || len(config.option.Requirements) != 1 ||
 			!validTrainingCode(d.Code) || d.Name == "" || d.Upkeep <= 0 {
 			return nil, fmt.Errorf("invalid published training configuration")
 		}

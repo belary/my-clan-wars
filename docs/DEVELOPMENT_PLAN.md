@@ -1,8 +1,16 @@
 # MVP 研发计划与接手检查
 
-## 2026-12-28 当前开发顺序
+## 2026-12-30 当前开发顺序
 
-[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心验收 12/12，最终验收提交 `c5fd184` 已快进合入 `main`。Actor 专项已结束，真实两机、网络分区和长稳列入上线前核对。后续游戏功能在 `feat/w07-world-features-integration` 接续，世界通知与百科 W07～W09 已验收。见[分支与工作树交接](handoffs/2026-12-28-office.md#branch-status)。
+[G06.4 B1～B5](VALIDATION.md#g06-4)通过，实施 4/4，含独立 v19 → v20 真实旧存档迁移和 Chrome 试玩。见[12-30 收尾记录](handoffs/2026-12-30-office.md)。[G07 资源点与采集](plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](VALIDATION.md#g07-4)。[G08 雾海探索](plans/2026-12-30-g08-fog-exploration.md)实施 3/3，[D1～D3 通过](VALIDATION.md#g08)，G08 已合入 main，两棵工作树的当前源码均要求 v22。
+
+**[战争决策与地图玩法](#gameplay)首批 6/6。** [G01 来袭预警](VALIDATION.md#g01)和 [G02 新手保护与连续攻击限制](VALIDATION.md#g02)已完成。[G04 中立营地与野怪](plans/2026-12-28-g04-neutral-camps.md)已交付，四项核心验收通过。[G03 侦察](plans/2026-12-29-g03-scouting.md)已通过六项核心验收。[G05 普通攻击与袭掠](VALIDATION.md#g05)已完成 4/4，[G06 多兵种与克制](VALIDATION.md#g06-4)已完成 4/4。
+
+[12 月 29 日工作总结与接手](handoffs/2026-12-29-home.md)记录 G06.1～3 提交、实测与试玩状态。
+
+**站内战果提醒已完成，核心验收 4/4。** 在集成分支接入 [v17](DATABASE_SCHEMA.md#battle-notification)。到达结算、双方私有提醒、离线未读和查看战报形成闭环。出征回执、返程入库及公开世界动态沿用原规则。独立 outbox 暂缓，待出现跨服务投递需求再评估。
+
+[城市 Actor S12 容量与撤回](plans/2026-12-27-march-settlement-implementation.md#s12)核心验收 12/12，最终验收提交 `c5fd184` 已快进合入 `main`。Actor 专项已结束，真实两机、网络分区和长稳列入上线前核对。后续游戏功能在 `feat/w07-world-features-integration` 接续，世界通知与百科 W07～W09 已验收。见[办公室工作树交接](handoffs/2026-12-30-office.md#office-worktrees)。
 
 **行军 M01～M16 已完成并合入 main。** 合并提交 `bfc73a3`，见[主线复核](VALIDATION.md#march-merge)。[多城攻守专项](plans/2026-12-25-march-concurrency.md#checks) 6/6，[热点优化](plans/2026-12-26-march-hotspot-implementation.md#checks) 5/5。保留本地扫描和现有 Worker 数量。接单默认关闭，单机验收不代表正式容量。
 
@@ -17,9 +25,29 @@
 | [出征、行军、战斗与返程](#march) | A～D 阶段 16/16。[地图出征](VALIDATION.md#m13)、[私有战报](VALIDATION.md#m14)、[双人首战](VALIDATION.md#m15)及[关停与履约](VALIDATION.md#m16)均已通过 |
 | [多城攻守高并发](plans/2026-12-25-march-concurrency.md) | HC01～HC06 单独计数，6/6。单机突发至 100 路，热点争用和持续积压仍需跟踪 |
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
-| [世界通知与游戏百科](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](https://github.com/belary/my-clan-wars/blob/feat/w07-world-features-integration/docs/VALIDATION.md#w09) |
-| 后续玩法 | 侦察、援军、进阶兵、拓荒、联盟与进一步的地图交互另行评估 |
+| [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](VALIDATION.md#w09) |
+| [站内战果提醒](VALIDATION.md#battle-notifications) | 4/4。战报与双方提醒同事务落库，按本城显示未读数，双方独立已读。与 S12、W07～W09 分开计数 |
+| [下一阶段玩法](#gameplay) | G06、G07、G08 已验收，后续按[开发路线图](plans/2026-12-29-gameplay-roadmap.md)确认玩法细则 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
+
+<a id="gameplay"></a>
+
+### 战争决策与地图玩法 · 2026-12-29
+
+首批六项已交付。[G05 整体验收](VALIDATION.md#g05)涵盖单人营地、玩家城双方、兼容性和重启恢复。真人双人试玩反馈继续用于平衡数值。[详细步骤和验收清单](plans/2026-12-29-gameplay-roadmap.md) · [研发待办](TODO.md)
+
+| 顺序 | 玩法 | 计划范围 |
+|---|---|---|
+| 1 | [G01 敌军来袭预警](VALIDATION.md#g01) ✓ | 城镇和地图共用私有横幅。显示来袭队数、最近一队来源坐标及倒计时，可查看来袭和驻军。兵种、人数和战力保密 |
+| 2 | [G02 新手保护与连续攻击限制](VALIDATION.md#g02) ✓ | 建城后保护 24 小时，成功向其他玩家发兵立即解除自身保护，预览与拒单不解除。同一攻击方对同一城从上次交战起冷却 2 小时。已出发部队按原规则结算，沿用山洞保护 |
+| 3 | [G04 中立营地与野怪](plans/2026-12-28-g04-neutral-camps.md) · [已完成](VALIDATION.md#g04) | 每座主城周围固定 5 处营地。按玩家和地块独立恢复，胜利后等待 4 个游戏小时。按幸存者负重带回资源，保留新手保护 |
+| 4 | [G03 侦察](plans/2026-12-29-g03-scouting.md) · [已完成](VALIDATION.md#g03) | 每城默认 3 支侦察队、5 支攻击队，额度独立可配。抵达时生成私人情报，归队时释放对应名额 |
+| 5 | [G05 普通攻击与袭掠](plans/2026-12-29-gameplay-roadmap.md#g05) · [已完成](VALIDATION.md#g05) | 实施 4/4，营地和玩家城两种打法均已通过验收 |
+| 6 | [G06 多兵种与克制](plans/2026-12-29-g06-troop-types-and-counters.md) · [已完成](VALIDATION.md#g06-4) | 轻骑训练、分队与归队、步兵侦察、克制及混合驻军战报已验收。实际 v19 旧任务经 v20 迁移后履约 |
+
+试玩反馈用于校准战利品、训练和耗粮。当前首批为 6/6，G07 与 G08 已独立交付。[采集试玩](STARTUP_AND_UPGRADE.md#g07-play) · [雾海探索试玩](STARTUP_AND_UPGRADE.md#g08-play)。后续依次评估 G09 城市治理与君主能力、G10 联盟与援军、G11 拓荒与分城、G12 攻城占领与世界目标。各项开工前确认玩法细则。
+
+**后续战斗数值优化备选（待评审）**　参考历史社区研究，先收集试玩反馈并做代表性数值对照，再确认是否实施。当前沿用 G05/G06 规则、Actor、双城事务和事件调度。[步骑混编加权、非线性伤亡、独立袭掠曲线及混编损失取整](plans/2026-12-29-gameplay-roadmap.md#combat-number-candidates)
 
 <a id="gold"></a>
 
@@ -63,7 +91,7 @@
 
 [2026-12-23 方案与五项选择](plans/2026-12-23-march-combat.md) · [唯一验收清单](plans/2026-12-23-march-combat.md#checks) · [数据库 v13](DATABASE_SCHEMA.md#march-proposal)
 
-首轮一城一支外出队伍，按出发城核算在家、去程、返程和阵亡。外出活兵仍由出发城供粮，战斗在原定到达秒同时改变双方兵力和粮速。战利品由幸存者携回，实际入库和溢出分别记账。行军在 v13 引入，当前服务要求 [v16](DATABASE_SCHEMA.md#actor-schema)，世界接单默认关闭。B 阶段在独立 DB_ONLY 实例验证出征；C 阶段已验证到达、返程及纯库、专用 Redis 和真实 Pulsar 故障恢复。
+G03 起每城侦察与攻击队可分别多队并行，按出发城核算在家、去程、返程和阵亡。外出活兵仍由出发城供粮，战斗在原定到达秒同时改变双方兵力和粮速。战利品由幸存者携回，实际入库和溢出分别记账。行军在 v13 引入，当前开发服务要求 [v20](DATABASE_SCHEMA.md#cavalry-catalog)，世界接单默认关闭。B 阶段在独立 DB_ONLY 实例验证出征；C 阶段已验证到达、返程及纯库、专用 Redis 和真实 Pulsar 故障恢复。
 
 | 阶段 | 进度 | 交付与判定 |
 |---|---:|---|

@@ -47,6 +47,9 @@ type GameService struct {
 	Now             func() time.Time
 	MaxCatchup      int
 	Observer        Observer
+
+	WorldNotices        *NoticeReader
+	EncyclopediaEnabled bool
 }
 
 func New(db *gorm.DB) (*GameService, error) {

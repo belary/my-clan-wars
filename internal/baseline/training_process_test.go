@@ -19,7 +19,12 @@ import (
 
 func trainingDataset(t *testing.T, n int) *dataset {
 	t.Helper()
-	d := newDataset(t, n, time.Now().UTC().Truncate(time.Second).Add(-3*time.Hour))
+	return trainingDatasetAt(t, n, time.Now().UTC().Truncate(time.Second).Add(-3*time.Hour))
+}
+
+func trainingDatasetAt(t *testing.T, n int, start time.Time) *dataset {
+	t.Helper()
+	d := newDataset(t, n, start)
 	ctx, opening := t.Context(), d.game.Now
 	_, err := d.game.DB.Exec("UPDATE game_world SET training_enabled=1 WHERE id=?", d.world)
 	must(t, err)

@@ -19,7 +19,7 @@ func TestTrainingRolloutNodes(t *testing.T) {
 	path := fmt.Sprintf("/api/v1/worlds/%d/cities/%d", d.world, actor.city)
 	var options services.TrainingOptions
 	a.check(t, path+"/training/options", "", 200, &options)
-	if options.Enabled || len(options.Options) != 1 {
+	if options.Enabled || len(options.Options) != 2 {
 		t.Fatal(options)
 	}
 	must(t, d.game.SetTrainingIntake(ctx, d.world, true))

@@ -26,6 +26,9 @@ type Config struct {
 	IdentitiesFile   string           `yaml:"-"`
 	Redis            RedisConfig      `yaml:"redis"`
 
+	WorldNoticesEnabled bool `yaml:"world_notices_enabled"`
+	EncyclopediaEnabled bool `yaml:"encyclopedia_enabled"`
+
 	Consumers          int    `yaml:"consumers"`
 	Prefetch           int    `yaml:"prefetch"`
 	Direct             bool   `yaml:"direct_consume"`

@@ -59,3 +59,46 @@ func (ctl Controller) PrivateFeed(c *gin.Context) {
 		respond(c, out, err)
 	}
 }
+
+func (ctl Controller) IncomingMarches(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	out, err := ctl.Game.IncomingMarches(c.Request.Context(), t)
+	respond(c, out, err)
+}
+
+func (ctl Controller) BattleNotifications(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	out, err := ctl.Game.BattleNotifications(c.Request.Context(), t)
+	respond(c, out, err)
+}
+
+func (ctl Controller) ReadBattleNotifications(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		IDs []string `json:"report_ids" binding:"required,min=1,max=50"`
+	}
+	if !validBody(c, &body) {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	ids := make([]int64, 0, len(body.IDs))
+	for _, raw := range body.IDs {
+		id, valid := decimal(raw)
+		if !valid || id == 0 {
+			respond(c, nil, services.ErrInvalid)
+			return
+		}
+		ids = append(ids, id)
+	}
+	err := ctl.Game.ReadBattleNotifications(c.Request.Context(), t, ids)
+	respond(c, gin.H{"ok": err == nil}, err)
+}

@@ -103,16 +103,17 @@ func TestMySQLMarchReturnRollback(t *testing.T) {
 func TestMySQLMarchThreeCityDependency(t *testing.T) {
 	f, _, to, _, r, wake := marchBattleFixture(t)
 	db, ctx := f.s.DB, t.Context()
-	third := addMarchCity(t, f, "dependency-third")
+	// Use the established neighbor from mistFixture. A newly founded third city is protected.
+	third := scalar(t, db, "SELECT id FROM city WHERE world_id=? AND id NOT IN (?,?) ORDER BY id LIMIT 1", f.world, r.City, to.City)
 	tile := scalar(t, db, `SELECT t.id FROM map_tile t JOIN city src ON src.id=? JOIN map_tile a ON a.id=src.tile_id WHERE t.world_id=src.world_id AND t.can_found_city=1 AND (CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))*(CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))+(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))*(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))=25 AND NOT EXISTS(SELECT 1 FROM city c WHERE c.tile_id=t.id) LIMIT 1`, to.City)
-	exec(t, db, "UPDATE city SET tile_id=? WHERE id=?", tile, third.City)
-	sel := marchSelectionFor(t, f, third.City, 1)
+	exec(t, db, "UPDATE city SET tile_id=? WHERE id=?", tile, third)
+	sel := marchSelectionFor(t, f, third, 1)
 	sel.Code = "for_spear"
 	p, err := f.s.MarchPreview(ctx, to, sel)
 	if err != nil || !p.Arrival.Before(r.Preview.Arrival) {
 		t.Fatal(p, err)
 	}
-	next, err := f.s.March(ctx, to, MarchCommand{MarchSelection: sel, Target: third.City, Request: "third-city-dependency", Version: p.Version})
+	next, err := f.s.March(ctx, to, MarchCommand{MarchSelection: sel, Target: third, Request: "third-city-dependency", Version: p.Version})
 	if err != nil {
 		t.Fatal(err)
 	}

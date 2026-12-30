@@ -1,8 +1,12 @@
 # 数据库表与字段说明
 
-本字典对应迁移 1～16。现有 30 张业务与协调表，另有 `schema_migration`，合计 31 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
+本字典对应迁移 1～19。现有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前程序要求 [v16](#actor-schema)。[行军 v13 差异](#march-proposal)在文末。出征、战斗、归队及独立重建已验收。[私有列表与战报查询](VALIDATION.md#m14)已通过，见[D 阶段详细实施计划](plans/2026-12-24-march-d.md)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前开发程序要求 [v22](../migrations/000022_mist_exploration.up.sql)。[v21](../migrations/000021_mist_gather.up.sql)新增采集行军类型 6，共用攻击槽，沿用事件 5 到达和事件 4 归队。[行军 v13 差异](#march-proposal)在文末，见[私有列表与战报查询](VALIDATION.md#m14)。
+
+### v22 雾海探索
+
+`mist_exploration` 用 `(world_id, world_player_id)` 唯一键约束每人每世界一次。保存出发首都、目标地块、出发及发现时刻、发现类型、木粮条款及最终选择结果。`command_request.command_type` 5 为探索出发，6 为探索选择。回收选择的生产流水为来源 1、原因 1、行号 1。补给奖励流水为来源 1、原因 6、行号 2，共用同一请求记录 ID。到期只改变读取时可见内容，`world_event` 不新增类型。[迁移与验收](VALIDATION.md#g08)
 
 ## 通用约定
 
@@ -36,6 +40,7 @@
 | [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
 | [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
 | [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，[参与方查询已通过](VALIDATION.md#m14) |
+| [battle_notification](#battle-notification) | 站内战果提醒 | v17，接收方独立已读 |
 | [cfg_building](#cfg_building) | 建筑类型 | 当前使用 |
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
@@ -612,3 +617,51 @@ Redis 城市快照使用 `format=2`，包含在训和驻军信息。旧格式回
 | [16](../migrations/000016_actor_fence.up.sql) · city_actor_fence | world_id、owner VARCHAR(96)、epoch、lease_until DATETIME(6) | 既有城市回填，新城自动初始化。按数据库时间和持有代次校验，两城按 ID 顺序一起领取。旧持有者不能继续通过服务写入 |
 
 库存、水位、余数、队头和活跃行军关联仍由事务核实。单凭同秒或相同 `read_rev` 不能复用明细。候选在双城事务成功后才发布。提交不明、接管或代次不匹配时丢弃或重读。围栏由服务执行，禁止旧程序混写、手工改代次或通过 DDL 绕过触发器。见[停写升级](STARTUP_AND_UPGRADE.md#升级已有数据库)及[开关撤回](STARTUP_AND_UPGRADE.md#actor-switches)。
+
+<a id="battle-notification"></a>
+
+## 站内战果提醒 · 迁移 17
+
+[迁移 17](../migrations/000017_battle_notification.up.sql) 新增 battle_notification。到达结算取得新战报 ID 后，在原双城事务中一次写入攻守双方。触发点只有战报生成，出征回执和返程结算不生成提醒。旧战报不补发。
+
+| 字段 | 类型 | 含义 |
+|---|---|---|
+| report_id | BIGINT UNSIGNED | 关联 battle_report，胜负及详情仍取原战报 |
+| world_player_id | BIGINT UNSIGNED | 收件世界成员，与 report_id 构成主键 |
+| city_id | BIGINT UNSIGNED | 收件方参战城市 |
+| read_at | DATETIME(3) NULL | 首次阅读的 UTC 时间，NULL 表示未读 |
+
+索引 idx_battle_unread 按 world_player_id、city_id、read_at、report_id 排列。接口从认证玩家、世界与城市解析收件人。阅读只更新本人本城指定记录，不推进城市版本，不改战报、战利品和订单。无新增触发器、外键或消息中间件依赖。
+
+<a id="neutral-camps"></a>
+
+## v18 中立营地
+
+[迁移 18](../migrations/000018_neutral_camps.up.sql)保留已有地形及玩家战斗记录。营地使用 `army_march.march_type=5`，关联已有地块，目标城市为空。出征条款保存营地配置。索引 `idx_march_camp` 支持按世界、进攻方世界成员和地块查询恢复时间。
+
+营地到达使用 `world_event.event_type=5`，优先级 40，事件归出发城，`peer_city_id=0`。玩家到达仍为类型 3，要求两座不同的城。归队仍使用类型 4。营地战报为 `report_type=4`，防守成员和城市均为空，玩家战报仍要求两者存在。迁移无新表或外键。
+
+独立 MySQL 8.4.7 实测空库迁移成功。使用 `d616127` 初始化的 v17 独立库升级并重复执行成功，保留 1 个世界和 16,384 个地块。
+
+<a id="scouting"></a>
+
+## v19 侦察与独立队伍名额
+
+[迁移 19](../migrations/000019_scouting.up.sql)支持[侦察和多队行军](plans/2026-12-29-g03-scouting.md)。不新增表、外键或队列。
+
+| 表 | 变更与约束 |
+|---|---|
+| `game_world` | `scout_limit` 默认 3，`attack_limit` 默认 5，均为 1～255 的无符号整数。每座城市分别适用这两个额度 |
+| `army_march` | `march_type=3` 为侦察，玩家城有目标城 ID，营地仅关联目标地块。`march_slot` 从 1 起，旧队伍使用 1。以世界、活动出发城、`is_scout`、编号唯一替换 v13 单队限制。归队或全灭后活动出发城为 NULL。`outbound_attack_tile` 对同一世界成员同一目标只允许一支去程攻击队 |
+| `city_mist_stock` | `active_march` 保留原对象格式，首队之外的行军放入 `others` 数组，按 ID 排序。读取、校验和耗粮涵盖全部在途队伍 |
+| `battle_report` | `report_type=3` 和 `result=4` 表示已获得情报，`defender_snapshot` 保存目标快照。营地允许空防守方。仅侦察者可查看和接收提醒 |
+
+服务端在出发城事务内核对在途数和额度，分配最小空闲编号。额度下调后已有编号继续有效。供粮、队伍状态和事件随同一事务提交。见[独立库验证](VALIDATION.md#g03)。
+
+<a id="cavalry-catalog"></a>
+
+## v20 轻骑兵目录与马厩前置
+
+[迁移 20](../migrations/000020_mist_cavalry.up.sql)仅新增雾海配置数据、不新增字段或表。在 `mist-economy-v1` 将 `cfg_building.requirements` 的马厩前置设置为 `main:3,barracks:1`；已有步兵目录的两个阵营分别追加轻骑 `cfg_troop`（`unit_class=3`）。保留旧步兵 ID、价格及现有训练/行军快照。历史 CSV 不改；新发布规则由代码应用相同的 v20 覆盖。迁移重复执行不会重建已有骑兵。见 [G06.1 独立库实测](VALIDATION.md#g06-1)。G06.3 已在开发版开放轻骑训练、出征，当前阶段不向已有试玩存档发布 v20。
+
+G06.3 不增加 DDL。`army_march.terms_snapshot.formula` 新记录为 `mist-battle-v2`，关联回执 `command_request.result.terms.formula` 一致；缺少公式字段的旧回执按 v1。`battle_report.defender_snapshot` 单兵种仍为旧 `troop`/`defense`，混合守军新增 `troops` JSON 数组（参战兵种、单兵基础防御、损失），总人数仍在 `troop.quantity`。`casualties` 与 `combat_log` 保持原有有效攻防及总战损字段。旧报告不改，归队按当场快照及原公式复算。见 [G06.3 实测](VALIDATION.md#g06-3)。

@@ -12,6 +12,11 @@ import (
 // empty city. Verify the rows independently of the HTTP projection.
 func checkMarchStage(t *testing.T, d *dataset, id int64, stage int) {
 	t.Helper()
+	checkMarchStageAt(t, d, id, stage, d.cities[1].city)
+}
+
+func checkMarchStageAt(t *testing.T, d *dataset, id int64, stage int, target int64) {
+	t.Helper()
 	tx, err := d.game.DB.BeginTx(t.Context(), &sql.TxOptions{Isolation: sql.LevelRepeatableRead, ReadOnly: true})
 	must(t, err)
 	defer tx.Rollback()
@@ -28,7 +33,7 @@ func checkMarchStage(t *testing.T, d *dataset, id int64, stage int) {
  (SELECT COUNT(*) FROM world_event WHERE subject_id=m.id AND event_type=4 AND status=1),
  (SELECT COUNT(*) FROM world_event WHERE world_id=m.world_id AND event_type IN (3,4) AND status<>1)
  FROM army_march m JOIN march_troop mt ON m.id=mt.march_id LEFT JOIN battle_report b ON b.march_id=m.id
- WHERE m.id=? AND m.source_city_id=? AND m.target_city_id=?`, id, d.cities[0].city, d.cities[1].city).Scan(&state, &sent, &live, &carried.Wood, &carried.Clay, &carried.Iron, &carried.Crop, &result, &loss, &loot, &accepted, &trained, &home, &reports, &arrivals, &returns, &pending))
+ WHERE m.id=? AND m.source_city_id=? AND m.target_city_id=?`, id, d.cities[0].city, target).Scan(&state, &sent, &live, &carried.Wood, &carried.Clay, &carried.Iron, &carried.Crop, &result, &loss, &loot, &accepted, &trained, &home, &reports, &arrivals, &returns, &pending))
 	var losses struct{ AttackerLoss, DefenderLoss int }
 	var taken models.Goods
 	var ret struct {

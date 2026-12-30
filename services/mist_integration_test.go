@@ -74,7 +74,7 @@ func mistFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	guide, err := f.s.MistGuide(testContext, world, other, joined.CityID)
-	if err != nil || guide.Home != (MapCell{56, 62, "meadow", "邻村"}) {
+	if err != nil || guide.Home != (MapCell{X: 56, Y: 62, Kind: "meadow", Village: "邻村"}) {
 		t.Fatal(guide.Home, err)
 	}
 	return f
@@ -163,7 +163,7 @@ func TestMySQLMistOpening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(guide.Catalog) != 25 || guide.Home != (MapCell{61, 63, "meadow", "新城"}) || len(guide.Cells) < 80 || guide.Catalog["crop"].Levels[0].Seconds[0] != 150 || guide.Catalog["market"].Requirements["main"] != 3 {
+	if len(guide.Catalog) != 25 || guide.Home != (MapCell{X: 61, Y: 63, Kind: "meadow", Village: "新城"}) || len(guide.Cells) < 80 || guide.Catalog["crop"].Levels[0].Seconds[0] != 150 || guide.Catalog["market"].Requirements["main"] != 3 {
 		t.Fatal(guide.Home, len(guide.Cells), len(guide.Catalog))
 	}
 	var neighbour bool

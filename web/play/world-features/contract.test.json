@@ -1,0 +1,18 @@
+{
+  "worlds": [101,102],
+  "members": [
+    [101,11,"甲","obsidian","2026-12-31T15:59:58Z"],
+    [101,12,"晨星","forest","2026-12-31T16:00:00Z"],
+    [102,13,"晨星","obsidian","2026-12-31T16:00:00Z"],
+    [101,14,"<b>寒星</b>","obsidian","2026-12-31T16:00:00Z"]
+  ],
+  "historyFor11": [14,12],
+  "deltaFor11": [12,14],
+  "dates": [["2026-12-31T15:59:59Z","2026-12-31"],["2026-12-31T16:00:00Z","2027-01-01"],["2028-02-28T16:00:00Z","2028-02-29"],[null,null]],
+  "invalid": ["after=", "after=self&after=self", "offset=1", "after=%zz", "after=1+2"],
+  "troops": [
+    {"code":"obs_shield","name":"岩盾卫","attack":26,"defense":42,"speed_milli":6000,"carry_per_troop":"24000000","base_train_seconds":300},
+    {"code":"for_spear","name":"枝矛手","attack":32,"defense":34,"speed_milli":7000,"carry_per_troop":"28000000","base_train_seconds":300}
+  ],
+  "legacy":{"catalog_version":"fixture-v1","buildings":[],"troops":[]}
+}

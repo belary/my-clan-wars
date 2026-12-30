@@ -1,6 +1,117 @@
 'use strict'
 // Keep private data out of the public chart, persistent storage and hidden tabs.
 let dispatchState
+
+function battleCurrent(s){
+ return s===dispatchState&&!document.hidden&&online.token&&!online.expired&&s.key===marchKey(online.city)
+}
+function clearIncoming(s){
+ s.incoming?.abort()
+ s.incoming=null
+ clearInterval(s.incomingClock)
+ $('incomingAlert').hidden=true
+ $('incomingSource').textContent=''
+ $('incomingTime').textContent=''
+}
+async function syncIncoming(s){
+ if(!battleCurrent(s))return
+ s.incoming?.abort()
+ const request=s.incoming=new AbortController()
+ try{
+  const page=await gameAPI(online.path+'/marches/incoming',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
+  if(!battleCurrent(s)||s.incoming!==request)return
+  const wave=page.items[0]
+  if(!wave){clearIncoming(s);return}
+  const origin='来自 ('+wave.x+', '+wave.y+')'
+  $('incomingSource').textContent=wave.count==='1'?origin:wave.count+' 支敌军，最近一支'+origin
+  $('incomingAlert').hidden=false
+  const speed=online.city.play_speed||1
+  const until=performance.now()+(Date.parse(wave.due_at)-Date.parse(page.server_time))/speed
+  const tick=()=>{
+   const remaining=Math.ceil((until-performance.now())/1000)
+   if(remaining<=0){
+    clearInterval(s.incomingClock)
+    $('incomingTime').textContent='已抵达，等待结算'
+    return
+   }
+   $('incomingTime').textContent=clockLabel(remaining)+' 后抵达'
+  }
+  clearInterval(s.incomingClock)
+  s.incomingClock=setInterval(tick,1000)
+  tick()
+ }catch(error){
+  if(s.incoming!==request)return
+  if(error.status===401||error.status===403||error.status===404)clearIncoming(s)
+  else if(!$('incomingAlert').hidden){
+   clearInterval(s.incomingClock)
+   $('incomingTime').textContent='等待重新同步'
+  }
+ }finally{
+  if(s.incoming===request)s.incoming=null
+ }
+}
+function clearDispatchHints(s){
+ clearIncoming(s)
+ s.summary?.abort()
+ s.summary=null
+ s.summaryRev=null
+ for(const id of ['battleBadge','battleHint']){
+  $(id).hidden=true
+  $(id).textContent=''
+ }
+ $('battleHint').onclick=null
+}
+async function syncBattleHint(s){
+ if(!battleCurrent(s))return
+ const rev=online.city.read_rev
+ s.summary?.abort()
+ const request=s.summary=new AbortController()
+ try{
+  const data=await gameAPI(online.path+'/battle-notifications',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
+  if(!battleCurrent(s)||s.summary!==request)return
+  const badge=$('battleBadge'),hint=$('battleHint')
+  s.summaryRev=rev
+  badge.hidden=hint.hidden=data.unread==='0'
+  badge.textContent=data.unread
+  if(hint.hidden){hint.textContent='';hint.onclick=null;return}
+  const result=data.winner===4?'侦察情报已送达':data.winner===3?'交战平局':data.role==='attacker'
+   ?(data.winner===1?'进攻胜利':'进攻失败')
+   :(data.winner===2?'防守成功':'防守失败')
+  const single=data.unread==='1'
+  const label=data.camp_name?data.camp_name+' · '+campBattleResult(data):data.raid?'袭掠 · '+result:result
+  hint.textContent=single?label+' · 查看战报':data.unread+' 封未读战报'
+  hint.onclick=()=>{
+   if(!battleCurrent(s))return
+   $('dispatch').showModal()
+   dispatchLoad(single?'reports/'+data.report_id:'reports')
+  }
+ }catch{
+  if(s.summary===request)s.summaryRev=null // Retry on the next city sync.
+ }finally{
+  if(s.summary===request)s.summary=null
+ }
+}
+
+// Only acknowledge headings the player actually sees, including after scrolling.
+function watchBattleReports(s,current){
+ const observer=new IntersectionObserver(async entries=>{
+  if(!current())return
+  const ids=[]
+  for(const entry of entries){
+   if(!entry.isIntersecting)continue
+   observer.unobserve(entry.target)
+   ids.push(entry.target.dataset.report)
+  }
+  if(!ids.length)return
+  try{
+   await gameAPI(online.path+'/battle-notifications/read',{report_ids:ids})
+   if(battleCurrent(s))void syncBattleHint(s)
+  }catch{
+   if(current())$('dispatchStatus').textContent='已读状态未同步，请刷新战报重试。'
+  }
+ },{root:$('dispatch')})
+ return observer
+}
 function dispatchConnect(city){
  const s=dispatchState={key:marchKey(city),route:'marches',seq:0}
  $('dispatchOpen').disabled=false
@@ -8,25 +119,43 @@ function dispatchConnect(city){
   $('dispatch').showModal()
   dispatchLoad('marches')
  }
+ $('incomingView').onclick=()=>$('dispatchOpen').click()
+ $('incomingGarrison').onclick=()=>{
+  const show=()=>{
+   if(!battleCurrent(s))return
+   $('garrisonOpen').click()
+   $('trainingPanel').scrollIntoView({block:'nearest'})
+  }
+  if(!document.querySelector('main').classList.contains('chart'))return show()
+  window.addEventListener('hashchange',show,{once:true})
+  $('fieldsTab').click()
+ }
  $('dispatchClose').onclick=()=>{dispatchReset();$('dispatch').close()}
  $('dispatch').onclose=()=>{if(!$('dispatch').open)dispatchReset()}
  $('dispatchMoves').onclick=()=>dispatchLoad('marches')
  $('dispatchReports').onclick=()=>dispatchLoad('reports')
  $('dispatchReload').onclick=()=>dispatchLoad(s.route)
  $('dispatchNext').onclick=()=>{if(s.next&&!s.read)dispatchLoad(s.route,s.next)}
+ void syncBattleHint(s)
+ void syncIncoming(s)
  const resume=()=>{
-  if(s!==dispatchState||!$('dispatch').open)return
+  if(s!==dispatchState)return
+  if(document.hidden)clearDispatchHints(s)
+  else void syncBattleHint(s)
+  if(!$('dispatch').open)return
   if(document.hidden)dispatchReset()
   else if(!s.read)dispatchLoad(s.route)
  }
  document.addEventListener('visibilitychange',resume)
  window.addEventListener('online',resume)
- window.addEventListener('pageshow',e=>{if(e.persisted)resume()})
- window.addEventListener('pagehide',()=>{if(s===dispatchState)dispatchReset()})
+ window.addEventListener('pageshow',e=>{if(e.persisted){resume();void syncIncoming(s)}})
+ window.addEventListener('pagehide',()=>{if(s===dispatchState){clearDispatchHints(s);dispatchReset()}})
 }
 function dispatchReset(){
  const s=dispatchState
  s.seq++
+ s.observer?.disconnect()
+ s.observer=null
  s.read?.abort()
  s.read=null
  clearInterval(s.clock)
@@ -40,10 +169,16 @@ function dispatchChanged(){
  const s=dispatchState
  if(!s)return
  if(!online.token||online.expired||s.key!==marchKey(online.city)){
+  clearDispatchHints(s)
   dispatchReset()
   $('dispatch').close()
   $('dispatchOpen').disabled=true
- }else if($('dispatch').open&&!document.hidden&&!s.read&&s.rev&&s.rev!==online.city.read_rev){
+  return
+ }
+ // applyCity runs on login recovery, focus, reconnect and regular city sync.
+ void syncIncoming(s)
+ if(!s.summary && s.summaryRev!==online.city.read_rev)void syncBattleHint(s)
+ if($('dispatch').open&&!document.hidden&&!s.read&&s.rev&&s.rev!==online.city.read_rev){
   dispatchLoad(s.route)
  }
 }
@@ -86,7 +221,7 @@ async function dispatchLoad(route,cursor=''){
    s.next=page.next_cursor
    $('dispatchNext').hidden=!s.next
    const hint=page.items.length?'资源顺序为木、黏土、铁、粮。':moves?'暂无外出队伍或来袭。':'暂无战报。'
-   status.textContent=(attempt?'城市进度已变化，已重新同步。':'')+hint
+   status.textContent=(moves?marchCounts(online.city,page)+' · ':'')+(attempt?'城市进度已变化，已重新同步。':'')+hint
    dispatchRender(s,page,current)
    $('dispatch').scrollTop=0
    return
@@ -98,12 +233,25 @@ async function dispatchLoad(route,cursor=''){
   if(s.seq===seq)s.read=null
  }
 }
+function campBattleResult(report){
+ const action=report.raid?'袭掠':'讨伐'
+ return action+(report.winner===1?'胜利':report.winner===2?'失败':'平局')
+}
+function battleTroopName(code){
+ return ({obs_shield:'岩盾卫',for_spear:'枝矛手',obs_light_cav:'岩地轻骑',for_light_cav:'林径轻骑'})[code]||code
+}
 function dispatchRender(s,page,current){
  const rows=$('dispatchRows')
  const start=performance.now(),now=Date.parse(page.server_time),speed=online.city.play_speed||1
  const local=t=>new Date(t).toLocaleString('zh-CN',{hour12:false})
  const goods=g=>['wood','clay','iron','crop'].map(k=>trainingAmount(g[k])).join(' / ')
  const timers=[]
+ if(s.route==='marches'&&page.last_gather_id){
+  const result=document.createElement('button')
+  result.textContent='查看最近一次采集实收'
+  result.onclick=()=>dispatchLoad('marches/'+page.last_gather_id)
+  rows.append(result)
+ }
  for(const item of page.items){
   const card=document.createElement('article')
   const line=(text,tag='p')=>{
@@ -112,24 +260,59 @@ function dispatchRender(s,page,current){
    card.append(el)
    return el
   }
-  if(item.battle_at){
+  if(item.intel){
+   const i=item.intel
+   const title=line('侦察 · '+i.name+' ('+i.x+', '+i.y+')','strong')
+   title.dataset.report=item.id
+   s.observer??=watchBattleReports(s,current)
+   s.observer.observe(title)
+   line('侦察时间 '+local(item.battle_at)+' · 抵达时情报')
+   if(i.ready_at)line('当时营地恢复中 · 恢复时间 '+local(i.ready_at))
+   else if(i.stock){
+    line(i.guard+' × '+i.quantity+' · 总防御 '+i.defense+' · 推荐 '+i.recommended+' 人')
+    if(i.guard_type)line(i.guard_type==='loose'?'松散守军 · 轻骑攻击 +25%，适合轻骑出征':'普通守军 · 无轻骑克制加成')
+    const total=Object.values(i.stock).reduce((sum,n)=>sum+BigInt(n),0n)
+    line('库存 '+goods(i.stock)+' · 合计 '+trainingAmount(String(total)))
+    line('实际收获取决于幸存者负重和仓容。')
+   }else{
+    line('留守驻军 · '+i.garrison)
+    line('可掠夺资源 · '+i.resources.join(' / '))
+   }
+   line('归队时间 '+local(i.return_at))
+   line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
+   line(i.camp_code?'准备讨伐':'准备攻击','button').onclick=()=>{
+    $('dispatchClose').click()
+    march.openTarget(i.x,i.y)
+   }
+   line('准备袭掠','button').onclick=()=>{
+    $('dispatchClose').click()
+    march.openTarget(i.x,i.y,'raid')
+   }
+  }else if(item.battle_at){
    const side=item.role==='attacker'?'攻方':'守方'
    const result=item.winner===3?'平局':item.winner===1?'攻方胜':'守方胜'
-   line(result+' · 我方为'+side,'strong')
+   const title=line(item.camp_name?item.camp_name+' · '+campBattleResult(item):(item.raid?'袭掠 · ':'')+result+' · 我方为'+side,'strong')
+   title.dataset.report=item.id
+   s.observer??=watchBattleReports(s,current)
+   s.observer.observe(title)
    line('交战时间 '+local(item.battle_at))
-   line('攻方参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人')
-   line('守方参战 '+item.defenders+' 人，损失 '+item.defender_loss+' 人')
-   line('战利品 '+goods(item.loot))
+   line('攻方'+(item.attacker_troop?' '+battleTroopName(item.attacker_troop):'')+' 参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人，生还 '+(BigInt(item.attackers)-BigInt(item.attacker_loss))+' 人')
+   const defender=item.camp_guard||'守方',measure=item.camp_guard?' 名':' 人'
+   line(defender+'参战 '+item.defenders+measure+'，损失 '+item.defender_loss+measure)
+   for(const g of item.defender_troops||[])line(battleTroopName(g.troop_code)+' · 参战 '+g.quantity+'，损失 '+g.loss+'，生还 '+(BigInt(g.quantity)-BigInt(g.loss)))
+   if(item.attack_power!==undefined)line('有效攻击 '+item.attack_power+' · 有效防御 '+item.defense_power+(item.formula==='mist-battle-v1'?' · 原战斗规则':''))
+   line((item.raid&&item.role==='defender'?'被带走资源 ':'战利品 ')+goods(item.loot))
    if(item.march_id)line('查看本队去向','button').onclick=()=>dispatchLoad('marches/'+item.march_id)
   }else{
    card.className=item.kind
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
-   line(title+' · '+(item.kind==='incoming'?'来自':'目标')+' ('+item.x+', '+item.y+')','strong')
+   line((item.resource_code?'采集'+campResources[item.resource_code]+' · ':item.scout?'侦察 · ':item.raid?'袭掠 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
    if(item.kind!=='incoming'){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')
    }
-   if(item.received){
+   if(item.scout&&item.kind==='returned')line('归队时间 '+local(item.due_at))
+   else if(item.received){
     line('归队时间 '+local(item.due_at))
     line('实收 '+goods(item.received))
     line('溢出 '+goods(item.overflow))

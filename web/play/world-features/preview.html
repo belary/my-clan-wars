@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雾海诸邦 · 世界动态离线样本</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:auto; max-width:56rem; padding:1rem; font:16px/1.7 system-ui; color:#eee5ce; background:#10232b }
+  header, aside { display:flex; gap:.7rem; align-items:center; flex-wrap:wrap }
+  header { justify-content:space-between; border-bottom:1px solid #547277; padding:1rem 0 }
+  nav { display:flex; flex-wrap:wrap; gap:.4rem; margin:1rem 0 } input,select { padding:.5rem; max-width:100% }
+  aside { flex-basis:100%; background:#21444a; padding:1rem }
+  aside[hidden] { display:none }
+  aside span { flex:1 1 16rem }
+  button { background:#f3cc85; color:#162e34; border:0; padding:.6rem 1rem; border-radius:.25rem; font:inherit; cursor:pointer }
+  dialog { width:min(32rem,94vw); max-height:80vh; color:inherit; background:#19353d; border:1px solid #547277; border-radius:.5rem }
+  dialog::backdrop { background:#061820bb }
+  ol { padding:0; list-style:none }
+  li { padding:.7rem 0; border-top:1px solid #547277; overflow-wrap:anywhere }
+  time { display:block; color:#efc680; font-size:.85rem }
+</style>
+<header><strong>雾海诸邦 · 北岸港</strong></header>
+<h1>守望台</h1>
+<p>此页使用虚构样本和故意缺项的百科目录，数值不用于实战。每 30 秒读取一批入场记录，历史静默加载。</p>
+<label><input type="checkbox"> 模拟等待出征回执</label>
+<p role="status" id="location">当前位于城镇</p>
+<script type="module">
+import {mountBook} from './encyclopedia.mjs'
+const cost = {wood:'40000000',clay:'100000000',iron:'50000000',crop:'60000000'}
+mountBook(document.querySelector('header'),{
+  catalog:{
+    wood:{requirements:{},levels:[
+      {level:1,population:2,value:7,cost,seconds_by_main:[260,250,240,230,220,220,210,200,190,190,180,170,170,160,160,150,140,140,130,130]},
+      {level:2,population:3,value:13,cost:{...cost,wood:'65000000'},seconds_by_main:[620,600]}
+    ]},
+    barracks:{requirements:{main:3},levels:[]}
+  },
+  options:[{code:'obs_shield',name:'岩盾卫',unit_cost:cost,unit_upkeep_per_hour:'1000000',requirements:{barracks:1}}]
+})
+import {mountNotices} from './notices.mjs'
+const names=['晨星','苍叶','<b>寒星</b>','晚舟','海风']
+const entry=i=>({kind:'lord_joined',lord_name:names[i],notice_key:'mock'+i,joined_date:i===0?null:'2027-01-01'})
+mountNotices(document.querySelector('header'),{
+  blocked:()=>document.querySelector('input[type=checkbox]').checked,
+  openMap:()=>{document.querySelector('#location').textContent='当前位于普通地图'},
+  read:async cursor=>{
+    const i=Number(cursor||0)
+    return {mode:cursor?'delta':'history',items:i<names.length?[entry(i)]:[],
+      next_cursor:String(Math.min(i+1,names.length)),has_more:false}
+  }
+})
+</script>
+</html>

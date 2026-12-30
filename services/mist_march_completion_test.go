@@ -61,6 +61,7 @@ func marchBattleWithSize(t *testing.T, sent int64) (*fixture, MarchTarget, March
 	tile := scalar(t, db, `SELECT t.id FROM map_tile t JOIN city src ON src.id=? JOIN map_tile a ON a.id=src.tile_id WHERE t.world_id=src.world_id AND t.can_found_city=1 AND (CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))*(CAST(t.x AS SIGNED)-CAST(a.x AS SIGNED))+(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))*(CAST(t.y AS SIGNED)-CAST(a.y AS SIGNED))=25 AND NOT EXISTS(SELECT 1 FROM city c WHERE c.tile_id=t.id) LIMIT 1`, base.City)
 	exec(t, db, "UPDATE city SET tile_id=? WHERE id=?", tile, other.City)
 	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
+	f.clock.Add(24 * 3600) // Let both cities age out of beginner protection before seeding battle stock.
 	from, to := MarchTarget(base), MarchTarget(other)
 	sel := marchSelectionFor(t, f, to.City, sent)
 	p, err := f.s.MarchPreview(t.Context(), from, sel)

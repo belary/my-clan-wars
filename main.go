@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -74,6 +75,13 @@ func run() error {
 	if err := cfg.ValidateAction(*action, *playerID); err != nil {
 		return err
 	}
+	var noticeKey []byte
+	if cfg.WorldNoticesEnabled && (*action == "api" || *action == "serve") {
+		noticeKey, err = hex.DecodeString(os.Getenv("SLG_WORLD_NOTICE_KEY"))
+		if err != nil || len(noticeKey) != 32 {
+			return fmt.Errorf("world_notices_enabled requires SLG_WORLD_NOTICE_KEY (32 bytes in hex)")
+		}
+	}
 	if cfg.InstanceID == "" {
 		cfg.InstanceID = fmt.Sprintf("local-%d", os.Getpid())
 	}
@@ -113,6 +121,15 @@ func run() error {
 	if key := os.Getenv("SLG_MARCH_CURSOR_KEY"); key != "" && (*action == "api" || *action == "serve") {
 		if err := game.ConfigureFeedKey(key); err != nil {
 			return err
+		}
+	}
+	if *action == "api" || *action == "serve" {
+		game.EncyclopediaEnabled = cfg.EncyclopediaEnabled
+		if noticeKey != nil {
+			game.WorldNotices, err = services.NewNoticeReader(pool, noticeKey)
+			if err != nil {
+				return err
+			}
 		}
 	}
 	game.DatabaseTimeout = cfg.Database.Defaults().Timeout

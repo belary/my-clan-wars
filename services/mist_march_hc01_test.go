@@ -391,6 +391,7 @@ func hcDependencyRun(t *testing.T, observe bool, scan func(*fixture, string)) {
  GROUP BY a.y,a.x HAVING COUNT(*)=6 ORDER BY a.y,a.x LIMIT 1`, f.world).Scan(&x, &y); err != nil {
 			t.Fatal(err)
 		}
+		f.clock.Add(24 * 3600) // All six cities can attack each other.
 		var cities []int64
 		initial := map[int64]int64{}
 		for i, m := range actors {

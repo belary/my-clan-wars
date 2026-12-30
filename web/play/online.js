@@ -12,7 +12,10 @@ async function gameAPI(path,body,signal=AbortSignal.timeout(10000),extraHeaders=
     headers:{Authorization:'Bearer '+online.token,'Content-Type':'application/json',...extraHeaders},
     body:body?JSON.stringify(body):undefined
   })
-  const result=await response.json()
+  const result=await response.json().catch(error=>{
+    if(response.ok)throw error
+    return {}
+  })
   if(!response.ok){
     const messages={
       'village name already taken':'本世界已有同名村庄，请换一个名字。',
@@ -70,12 +73,15 @@ async function connect(){
         if(typeof goldConnect==="function")await goldConnect(city)
         if(typeof trainingConnect==="function")await trainingConnect(city)
         if(typeof marchConnect==="function")marchConnect(city)
+        if(typeof campConnect==="function")campConnect()
+        if(typeof explorationConnect==="function")explorationConnect()
         if(typeof dispatchConnect==="function")dispatchConnect(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
         $('connect').close()
         resolve()
+        void mountWorldFeatures()
       }catch(error){
         online.token=''
         $('loginHint').className='low'
@@ -84,6 +90,70 @@ async function connect(){
       }
     }
   })
+}
+
+function clearWorldFeatures(){
+  online.features?.dispose()
+  online.features=null
+}
+
+function mountWorldFeatures(){
+  const flags=document.querySelector('main').dataset
+  if(flags.worldNotices!=='true'&&flags.encyclopedia!=='true')return
+  clearWorldFeatures()
+  const {world,token,path,storageKey}=online
+  const mounted=[]
+  const features=online.features={
+    dispose(){for(const unmount of mounted)unmount()}
+  }
+  const current=()=>online.features===features&&!online.expired&&online.token===token&&
+    online.world===world&&online.path===path&&online.storageKey===storageKey
+  const read=async(route,signal)=>{
+    if(!current())throw Object.assign(new Error('Session ended'),{status:401})
+    try{
+      return await gameAPI(route,null,AbortSignal.any([signal,AbortSignal.timeout(10000)]))
+    }catch(error){
+      error.error_code=error.code
+      throw error
+    }
+  }
+  const mount=async(file,id,setup)=>{
+    try{
+      const module=await import('./world-features/'+file)
+      if(!current())return
+      const host=$(id),unmount=setup(module,host)
+      host.hidden=false
+      mounted.push(()=>{unmount();host.hidden=true})
+    }catch{
+      // An unavailable optional module leaves the city ready to play.
+    }
+  }
+  if(flags.worldNotices==='true')void mount('notices.mjs','noticeTools',({mountNotices},host)=>
+    mountNotices(host,{
+      bannerHost:$('worldNoticesBanner'),
+      read:async(after,signal)=>(await read('/brief'+(after?'?after='+after:''),signal)).notices,
+      blocked:()=>!current()||document.querySelector('dialog[open]')||online.saving||online.request||
+        (typeof march!=='undefined'&&(march?.pending||march?.busy))||
+        (typeof training!=='undefined'&&(training?.pending||training?.busy))||
+        (typeof gold!=='undefined'&&(gold?.pending||gold?.busy)),
+      openMap:()=>$('worldTab').click(),
+      // The existing stock tick runs this deadline without a second poller.
+      schedule(run,delay){
+        const at=performance.now()+delay
+        features.noticeTick=()=>{
+          if(performance.now()<at)return
+          features.noticeTick=null
+          run()
+        }
+        return ()=>{features.noticeTick=null}
+      }
+    }))
+  if(flags.encyclopedia==='true')void mount('encyclopedia.mjs','encyclopediaTools',({mountBook},host)=>
+    mountBook(host,{
+      catalog:online.guide.catalog,options:typeof training==='undefined'?[]:training?.options,
+      speed:()=>online.base?.speed||1,trainingOpen:typeof training!=='undefined'&&training?.enabled,
+      readSupplement:signal=>read(path+'/encyclopedia',signal)
+    }))
 }
 
 // Always start from the same server estimate. Repeated frames must not
@@ -98,6 +168,10 @@ function project(base,now){
 }
 
 function updateStock(){
+  if(online.features){
+    if(online.expired||!online.token)clearWorldFeatures()
+    else if(!document.hidden)online.features.noticeTick?.()
+  }
   const base=online.base
   if(!base||document.hidden)return
   const now=performance.now()
@@ -189,6 +263,7 @@ function applyCity(city){
   if(typeof goldCityChanged==='function')goldCityChanged()
   if(typeof trainingCityChanged==='function')trainingCityChanged()
   if(typeof marchCityChanged==="function")marchCityChanged()
+  if(typeof campCityChanged==="function")void campCityChanged()
   if(typeof dispatchChanged==="function")dispatchChanged()
 }
 
@@ -368,7 +443,9 @@ async function syncCity(){
       online.needsSync=true
       online.base=null
       online.token=''
+      clearWorldFeatures()
       if(typeof marchCityChanged==='function')marchCityChanged()
+      if(typeof campCityChanged==='function')void campCityChanged()
       if(typeof dispatchChanged==='function')dispatchChanged()
       liveNotice('身份已失效，请刷新后重新进入。')
       refresh()
@@ -383,6 +460,10 @@ async function syncCity(){
 
 function pollCity(){
   setInterval(updateStock,200)
+  if(online.features){
+    window.addEventListener('pagehide',clearWorldFeatures)
+    window.addEventListener('pageshow',event=>{if(event.persisted&&!online.expired)mountWorldFeatures()})
+  }
   document.addEventListener('visibilitychange',()=>{
     if(document.hidden)clearTimeout(online.timer)
     else return syncCity()

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 )
 
@@ -103,7 +104,7 @@ func TestMySQLMarchPrivatePages(t *testing.T) {
 	hcPrivateOK(t, f.s.Tick(ctx))
 	after, e := f.s.Reports(ctx, a, FeedQuery{ID: older.Items[0].ID})
 	hcPrivateOK(t, e)
-	if after.Items[0] != view.Items[0] {
+	if !reflect.DeepEqual(after.Items[0], view.Items[0]) {
 		t.Fatal("report mutated")
 	}
 }

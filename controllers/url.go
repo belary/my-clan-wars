@@ -41,7 +41,7 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	}
 	r.Use(gin.Recovery())
 	if development {
-		mountPlay(r)
+		mountPlay(r, s.WorldNotices != nil, s.EncyclopediaEnabled)
 	}
 	r.GET("/healthCheck", func(c *gin.Context) {
 		if err := s.DB.PingContext(c.Request.Context()); err != nil {
@@ -53,6 +53,12 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	ctl := Controller{Game: s}
 	g := r.Group("/api/v1")
 	g.Use(requirePlayer(authenticate, development))
+	if s.WorldNotices != nil {
+		g.GET(strings.TrimPrefix(briefRoute, "/api/v1"), briefHandler(s.WorldNotices))
+	}
+	if s.EncyclopediaEnabled {
+		g.GET("/worlds/:world/cities/:city/encyclopedia", encyclopediaHandler(s))
+	}
 	if development && s.PlayWorld != 0 {
 		g.POST("/worlds/:world/cities/:city/play-speed", ctl.PlaySpeed)
 	}
@@ -65,13 +71,19 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city", ctl.City)
 	g.GET("/worlds/:world/cities/:city/orders", ctl.History)
 	g.GET("/worlds/:world/cities/:city/guide", ctl.Guide)
+	g.GET("/worlds/:world/cities/:city/exploration", ctl.Exploration)
+	g.POST("/worlds/:world/cities/:city/exploration", ctl.StartExploration)
+	g.POST("/worlds/:world/cities/:city/exploration/:discovery/choice", ctl.ChooseExploration)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
 	g.POST("/worlds/:world/cities/:city/training", ctl.Train)
 	g.GET("/worlds/:world/cities/:city/marches/preview", ctl.MarchPreview)
+	g.GET("/worlds/:world/cities/:city/marches/incoming", ctl.IncomingMarches)
 	g.GET("/worlds/:world/cities/:city/marches/result", ctl.MarchResult)
 	g.POST("/worlds/:world/cities/:city/marches", ctl.March)
+	g.GET("/worlds/:world/cities/:city/battle-notifications", ctl.BattleNotifications)
+	g.POST("/worlds/:world/cities/:city/battle-notifications/read", ctl.ReadBattleNotifications)
 	for _, path := range []string{marchRoute, reportRoute} {
 		relative := strings.TrimPrefix(path, "/api/v1")
 		g.GET(relative, ctl.PrivateFeed)
@@ -112,6 +124,17 @@ var gameErrors = []struct {
 	{services.ErrPrivateMissing, 404, "private_record_unavailable", false},
 	{services.ErrFeedChanged, 409, "feed_changed", true},
 	{services.ErrMarchDisabled, 409, "march_disabled", false},
+	{services.ErrMarchProtected, 409, "march_target_protected", false},
+	{services.ErrGatherBusy, 409, "gather_busy", false},
+	{services.ErrGatherRecovering, 409, "gather_recovering", false},
+	{services.ErrCampRecovering, 409, "camp_recovering", false},
+	{services.ErrExplorationUsed, 409, "exploration_used", false},
+	{services.ErrExplorationTarget, 404, "exploration_target_unavailable", false},
+	{services.ErrExplorationNotReady, 409, "exploration_not_ready", false},
+	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
+	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},
+	{services.ErrMarchFull, 409, "march_full", false},
+	{services.ErrScoutProtected, 409, "scout_source_protected", false},
 	{services.ErrMarchPending, 409, "march_pending", false},
 	{services.ErrMarchTroops, 409, "insufficient_troops", false},
 	{services.ErrMarchTarget, 404, "march_target_unavailable", false},

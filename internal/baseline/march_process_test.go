@@ -18,7 +18,12 @@ func processMarchDataset(t *testing.T) (*dataset, services.MarchReceipt, service
 
 func processMarchDatasetWith(t *testing.T, before func(*dataset)) (*dataset, services.MarchReceipt, services.Wake) {
 	t.Helper()
-	d := trainingDataset(t, 2)
+	return processMarchDatasetWithMode(t, before, "")
+}
+
+func processMarchDatasetWithMode(t *testing.T, before func(*dataset), mode string) (*dataset, services.MarchReceipt, services.Wake) {
+	t.Helper()
+	d := trainingDatasetAt(t, 2, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 	db, ctx := d.game.DB, t.Context()
 	src, dst := d.cities[0], d.cities[1]
 	_, err := db.Exec("UPDATE cfg_troop SET speed_tiles_per_hour=1000000 WHERE ruleset_id=(SELECT ruleset_id FROM game_world WHERE id=?)", d.world)
@@ -35,7 +40,7 @@ func processMarchDatasetWith(t *testing.T, before func(*dataset)) (*dataset, ser
 	must(t, d.game.Tick(ctx))
 	var x, y int
 	must(t, db.QueryRow("SELECT t.x,t.y FROM city c JOIN map_tile t ON t.id=c.tile_id WHERE c.id=?", dst.city).Scan(&x, &y))
-	sel := services.MarchSelection{X: x, Y: y, Code: "obs_shield", Quantity: 1}
+	sel := services.MarchSelection{X: x, Y: y, Code: "obs_shield", Quantity: 1, Mode: mode}
 	target := services.MarchTarget{World: d.world, Player: src.player, City: src.city}
 	if before != nil {
 		before(d)
@@ -133,5 +138,42 @@ func TestMarchProcessRecovery(t *testing.T) {
 			checkTrainingDetails(t, d, src.city)
 			checkTrainingDetails(t, d, dst.city)
 		})
+	}
+}
+
+func TestCityRaidReturnAfterRestart(t *testing.T) {
+	bin := buildTrainingBinary(t)
+	d, r, arrival := processMarchDatasetWithMode(t, nil, "raid")
+	worker := trainingNode(t, d, bin, "worker")
+	worker.arm(t, "event_committed")
+	payload, err := json.Marshal(arrival)
+	must(t, err)
+	done := make(chan struct{})
+	go func() { worker.fault("wake-probe", string(payload)); close(done) }()
+	worker.entered(t)
+	worker.kill()
+	select {
+	case <-done:
+	case <-time.After(7 * time.Second):
+		t.Fatal("worker did not exit")
+	}
+
+	var returnEvent int64
+	must(t, d.game.DB.QueryRow("SELECT id FROM world_event WHERE event_type=4 AND subject_id=?", r.MarchID).Scan(&returnEvent))
+	payloadReturn, err := json.Marshal(services.Wake{World: d.world, City: r.City, Event: returnEvent})
+	must(t, err)
+	restarted := trainingNode(t, d, bin, "worker")
+	restarted.set(t, "wake-probe", string(payload))
+	for range 2 {
+		restarted.set(t, "wake-probe", string(payloadReturn))
+	}
+
+	var reports, status int
+	var credited int64
+	must(t, d.game.DB.QueryRow("SELECT COUNT(*) FROM battle_report WHERE march_id=? AND report_type=2", r.MarchID).Scan(&reports))
+	must(t, d.game.DB.QueryRow("SELECT status FROM army_march WHERE id=?", r.MarchID).Scan(&status))
+	must(t, d.game.DB.QueryRow("SELECT COALESCE(SUM(delta),0) FROM resource_ledger WHERE city_id=? AND source_type=2 AND source_id=? AND reason=4", r.City, returnEvent).Scan(&credited))
+	if reports != 1 || status != 2 || credited != 24*models.Unit {
+		t.Fatal(reports, status, credited)
 	}
 }

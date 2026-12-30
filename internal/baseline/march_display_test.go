@@ -22,7 +22,7 @@ func TestMarchDisplayBrowser(t *testing.T) {
 	}
 	for _, kind := range []string{"empty", "defeated", "overflow"} {
 		t.Run(kind, func(t *testing.T) {
-			d := trainingDataset(t, 2)
+			d := trainingDatasetAt(t, 2, time.Now().UTC().Truncate(time.Second).Add(-25*time.Hour))
 			a, b := d.cities[0], d.cities[1]
 			db, ctx := d.game.DB, t.Context()
 			now := time.Now().UTC().Truncate(time.Second)
