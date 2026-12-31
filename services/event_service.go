@@ -170,6 +170,8 @@ func (s *GameService) processScopedEvent(ctx context.Context, worldID, scope, ta
 	} else {
 		if e.Type == settlementArrivalEvent || e.Type == settlementReturnEvent {
 			newCity, err = completeSettlement(ctx, tx, worldID, w, e, now)
+		} else if e.Type == caravanReturnEvent {
+			err = completeCaravanReturn(ctx, tx, worldID, w, e, now)
 		} else if e.Type == 4 {
 			err = s.completeMarchReturn(ctx, tx, worldID, scope, w, e, now)
 		} else if e.Type == campArrivalEvent {
