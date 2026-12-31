@@ -87,6 +87,11 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.POST("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
 	g.POST("/worlds/:world/cities/:city/reinforcements/preview", ctl.PreviewReinforcement)
 	g.GET("/worlds/:world/cities/:city/market", ctl.Market)
+	g.GET("/worlds/:world/cities/:city/market/offers", ctl.MarketOffers)
+	g.POST("/worlds/:world/cities/:city/market/offers", ctl.MarketOffers)
+	g.POST("/worlds/:world/cities/:city/market/offers/:offer/preview", ctl.MarketOffer)
+	g.POST("/worlds/:world/cities/:city/market/offers/:offer/accept", ctl.MarketOffer)
+	g.POST("/worlds/:world/cities/:city/market/offers/:offer/cancel", ctl.MarketOffer)
 	g.POST("/worlds/:world/cities/:city/market/shipments", ctl.StartMarketShipment)
 	g.GET("/worlds/:world/cities/:city/market/caravans", ctl.MarketCaravans)
 	g.GET("/worlds/:world/cities/:city/market/result", ctl.MarketResult)
@@ -154,6 +159,7 @@ var gameErrors = []struct {
 	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
 	{services.ErrSeasonClosed, 409, "season_closed", false},
 	{services.ErrSeasonFinalizing, 503, "season_finalizing", true},
+	{services.ErrMarketOfferClosed, 409, "market_offer_closed", false},
 	{services.ErrMarketRequired, 409, "market_required", false},
 	{services.ErrMarketMerchants, 409, "market_merchants", false},
 	{services.ErrMarketProtected, 409, "market_protected", false},

@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"my-clan-wars/models"
 	"testing"
 	"time"
@@ -190,5 +191,180 @@ func TestMySQLMarketOccupation(t *testing.T) {
 	}
 	if receipt, err := restarted.MarketResult(ctx, f.branch, "outbound-before-occupation"); err != nil || receipt.Caravans[0].ID != outbound.ID {
 		t.Fatal(receipt, err)
+	}
+}
+
+func TestMySQLMarketTrade(t *testing.T) {
+	f := mistFixture(t)
+	a, c := governanceTarget(f), addMarchCity(t, f, "buyer-rival")
+	ctx, db := t.Context(), f.s.DB
+	forest := scalar(t, db, `SELECT f.id FROM cfg_faction f JOIN game_world w ON w.ruleset_id=f.ruleset_id WHERE w.id=? AND f.code='forest'`, f.world)
+	p, err := f.s.CreateDevPlayer(ctx, "market-forest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined, err := f.s.JoinMist(ctx, f.world, p, forest, "market-forest")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := TrainingTarget{f.world, p, joined.CityID}
+	for _, city := range []int64{a.City, b.City, c.City} {
+		buildTestMarket(t, f, city, 1)
+	}
+	f.clock.Add(24 * 3600)
+	input := MarketOfferInput{GiveType: 1, GiveAmount: 200, WantType: 3, WantAmount: 150, Request: "offer"}
+	offer, err := f.s.CreateMarketOffer(ctx, a, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, err := f.s.Market(ctx, a); err != nil || status.Reserved != 1 || status.Available != 0 {
+		t.Fatal(status, err)
+	}
+	if scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE reason=7") != 0 {
+		t.Fatal("listing debited goods")
+	}
+	q, err := f.s.PreviewMarketTrade(ctx, b, offer.Offer)
+	if err != nil || !q.Buyer.Arrival.Before(q.Seller.Arrival) {
+		t.Fatal(q, err)
+	}
+	qc, err := f.s.PreviewMarketTrade(ctx, c, offer.Offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accept := MarketOfferAction{Request: "accept", Version: q.Version}
+	exec(t, db, fmt.Sprintf(`CREATE TRIGGER fail_second_caravan BEFORE INSERT ON mist_caravan FOR EACH ROW
+ BEGIN IF NEW.source_city_id=%d THEN SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO=1213,MESSAGE_TEXT='rollback bilateral shipment'; END IF; END`, b.City))
+	_, err = f.s.AcceptMarketOffer(ctx, b, offer.Offer, accept)
+	exec(t, db, "DROP TRIGGER fail_second_caravan")
+	if !Transient(err) || scalar(t, db, "SELECT COUNT(*) FROM mist_caravan") != 0 ||
+		scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE reason=7") != 0 ||
+		scalar(t, db, "SELECT status FROM mist_market_offer WHERE id=?", offer.Offer) != 0 {
+		t.Fatal("half trade", err)
+	}
+	type result struct {
+		buyer   TrainingTarget
+		action  MarketOfferAction
+		receipt MarketReceipt
+		err     error
+	}
+	results := make(chan result, 2)
+	for _, r := range []result{{buyer: b, action: accept}, {buyer: c, action: MarketOfferAction{Request: "race", Version: qc.Version}}} {
+		go func(r result) {
+			r.receipt, r.err = f.s.AcceptMarketOffer(ctx, r.buyer, offer.Offer, r.action)
+			results <- r
+		}(r)
+	}
+	first, second := <-results, <-results
+	if first.err != nil {
+		first, second = second, first
+	}
+	if first.err != nil || !errors.Is(second.err, ErrMarketOfferClosed) || len(first.receipt.Caravans) != 2 {
+		t.Fatal(first, second)
+	}
+	again, err := f.s.AcceptMarketOffer(ctx, first.buyer, offer.Offer, first.action)
+	if err != nil || again.Caravans[0].ID != first.receipt.Caravans[0].ID {
+		t.Fatal(again, err)
+	}
+	if count := scalar(t, db, "SELECT COUNT(*) FROM resource_ledger WHERE reason=7"); count != 2 {
+		t.Fatal(count)
+	}
+	if count := scalar(t, db, "SELECT COUNT(*) FROM mist_caravan WHERE offer_id=?", offer.Offer); count != 2 {
+		t.Fatal(count)
+	}
+	firstTrip, secondTrip := first.receipt.Caravans[0], first.receipt.Caravans[1]
+	f.clock.Store(max(firstTrip.Return.Unix(), secondTrip.Return.Unix()) + 1)
+	for range 2 {
+		if err := f.s.Tick(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if count := scalar(t, db, "SELECT COUNT(*) FROM mist_caravan WHERE offer_id=? AND status=2", offer.Offer); count != 2 {
+		t.Fatal(count)
+	}
+	input.Request = "offer-cancel"
+	cancel, err := f.s.CreateMarketOffer(ctx, a, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, "UPDATE city_mist_stock SET wood=0,wood_carry=0,settled_at=? WHERE city_id=?", f.s.now(), a.City)
+	own, err := f.s.MarketOffers(ctx, a, true, 0, 3)
+	if err != nil || len(own) != 1 || !own[0].Short {
+		t.Fatal(own, err)
+	}
+	if _, err := f.s.PreviewMarketTrade(ctx, b, cancel.Offer); !errors.Is(err, ErrUnavailable) {
+		t.Fatal(err)
+	}
+	action := MarketOfferAction{Request: "cancel-last"}
+	for range 2 {
+		if _, err := f.s.CancelMarketOffer(ctx, a, cancel.Offer, action); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if status, err := f.s.Market(ctx, a); err != nil || status.Available != 1 {
+		t.Fatal(status, err)
+	}
+}
+
+func TestMySQLMarketOfferOccupation(t *testing.T) {
+	f := newSiegeFixture(t)
+	ctx := t.Context()
+	buildTestMarket(t, f.fixture, f.branch.City, 1)
+	f.clock.Add(7200)
+	offer, err := f.s.CreateMarketOffer(ctx, f.branch, MarketOfferInput{GiveType: 1, GiveAmount: 100, WantType: 3, WantAmount: 100, Request: "branch-offer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	siege, err := f.s.March(ctx, MarchTarget(f.first), siegeCommand(t, f, f.first, 5, "market-offer-capture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Store(siege.Preview.Arrival.Unix())
+	if err := f.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := scalar(t, f.s.DB, `SELECT COUNT(*) FROM mist_market_offer WHERE id=? AND status=2 AND close_reason='occupation'`, offer.Offer); n != 1 {
+		t.Fatal(n)
+	}
+	captor := TrainingTarget{f.world, f.first.Player, f.branch.City}
+	if status, err := f.s.Market(ctx, captor); err != nil || status.Available != 1 {
+		t.Fatal(status, err)
+	}
+}
+
+func TestMySQLMarketAcceptCancelRace(t *testing.T) {
+	f := mistFixture(t)
+	a, b := governanceTarget(f), addMarchCity(t, f, "cancellation-buyer")
+	ctx, db := t.Context(), f.s.DB
+	buildTestMarket(t, f, a.City, 1)
+	buildTestMarket(t, f, b.City, 1)
+	f.clock.Add(24 * 3600)
+	offer, err := f.s.CreateMarketOffer(ctx, a, MarketOfferInput{GiveType: 1, GiveAmount: 100, WantType: 3, WantAmount: 100, Request: "race-offer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := f.s.PreviewMarketTrade(ctx, b, offer.Offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	go func() {
+		_, err := f.s.AcceptMarketOffer(ctx, b, offer.Offer, MarketOfferAction{Request: "race-accept", Version: q.Version})
+		results <- err
+	}()
+	go func() {
+		_, err := f.s.CancelMarketOffer(ctx, a, offer.Offer, MarketOfferAction{Request: "race-cancel"})
+		results <- err
+	}()
+	x, y := <-results, <-results
+	if x != nil {
+		x, y = y, x
+	}
+	if x != nil || !errors.Is(y, ErrMarketOfferClosed) {
+		t.Fatal(x, y)
+	}
+	state := scalar(t, db, "SELECT status FROM mist_market_offer WHERE id=?", offer.Offer)
+	count := scalar(t, db, "SELECT COUNT(*) FROM mist_caravan WHERE offer_id=?", offer.Offer)
+	if state == 1 && count != 2 || state == 2 && count != 0 || state == 0 {
+		t.Fatal(state, count)
 	}
 }

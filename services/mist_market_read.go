@@ -66,7 +66,7 @@ func (s *GameService) MarketResult(ctx context.Context, t TrainingTarget, reques
 	}
 	defer tx.Rollback()
 	kind, _, raw, err := findMarketReceipt(ctx, tx, t, request)
-	if errors.Is(err, sql.ErrNoRows) || err == nil && kind != marketShipmentCommand {
+	if errors.Is(err, sql.ErrNoRows) || err == nil && (kind < marketShipmentCommand || kind > marketAcceptCommand) {
 		return out, ErrUnavailable
 	}
 	if err != nil {

@@ -151,6 +151,10 @@ func (s *GameService) occupyMistCity(ctx context.Context, tx *sql.Tx, w world, e
 	if err = changeStrategicBeneficiary(ctx, tx, src.World, e.City, src.Member, e.Due); err != nil {
 		return err
 	}
+	if _, err = tx.ExecContext(ctx, `UPDATE mist_market_offer SET status=2,closed_at=?,close_reason='occupation'
+ WHERE world_id=? AND seller_city_id=? AND status=0`, e.Due, src.World, e.City); err != nil {
+		return err
+	}
 	if err = siegeWriteOne(ctx, tx, `UPDATE city SET world_player_id=?,occupation_report_id=?
  WHERE id=? AND world_id=? AND world_player_id=? AND NOT is_capital`, src.Member, report, e.City, src.World, dst.Member); err != nil {
 		return err

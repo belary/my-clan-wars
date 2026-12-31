@@ -4,7 +4,7 @@
 
 功能分支当前为 MySQL v27，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
 
-[G14 市场、商队与资源交易](plans/2026-12-31-g14-market-and-caravans.md)设计已确认，**实施 2/4**。开发版为 MySQL v29。
+[G14 市场、商队与资源交易](plans/2026-12-31-g14-market-and-caravans.md)设计已确认，**实施 3/4**。开发版为 MySQL v29。
 
 [G06.4 B1～B5](VALIDATION.md#g06-4)通过，实施 4/4，含独立 v19 → v20 真实旧存档迁移和 Chrome 试玩。见[12-30 收尾记录](handoffs/2026-12-30-office.md)。[G07 资源点与采集](plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](VALIDATION.md#g07-4)。[G08 雾海探索](plans/2026-12-30-g08-fog-exploration.md)实施 3/3，[D1～D3 通过](VALIDATION.md#g08)，G08 已合入 main，合入时两棵工作树均要求 v22。
 
