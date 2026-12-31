@@ -4,6 +4,8 @@
 
 功能分支当前为 MySQL v27，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
 
+[G14 市场、商队与资源交易](plans/2026-12-31-g14-market-and-caravans.md)进入设计评审，**待确认，实施 0/4**。拟用 MySQL v28，当前运行版本仍为 v27。
+
 [G06.4 B1～B5](VALIDATION.md#g06-4)通过，实施 4/4，含独立 v19 → v20 真实旧存档迁移和 Chrome 试玩。见[12-30 收尾记录](handoffs/2026-12-30-office.md)。[G07 资源点与采集](plans/2026-12-30-g07-resource-points-and-gathering.md)实施 4/4，[C1～C4 通过](VALIDATION.md#g07-4)。[G08 雾海探索](plans/2026-12-30-g08-fog-exploration.md)实施 3/3，[D1～D3 通过](VALIDATION.md#g08)，G08 已合入 main，合入时两棵工作树均要求 v22。
 
 **[战争决策与地图玩法](#gameplay)首批 6/6。** [G01 来袭预警](VALIDATION.md#g01)和 [G02 新手保护与连续攻击限制](VALIDATION.md#g02)已完成。[G04 中立营地与野怪](plans/2026-12-28-g04-neutral-camps.md)已交付，四项核心验收通过。[G03 侦察](plans/2026-12-29-g03-scouting.md)已通过六项核心验收。[G05 普通攻击与袭掠](VALIDATION.md#g05)已完成 4/4，[G06 多兵种与克制](VALIDATION.md#g06-4)已完成 4/4。
@@ -54,6 +56,8 @@ G10 联盟与援军首版通过 4/4，覆盖两人结盟、单队派驻、固定
 G12 复用双城事件队列，多方可同时攻打争夺城，逐场结算并处理易主后的撤回、订单和权限。独立库、Chrome、Pulsar 通过首版核心验收。[G12 设计与验收清单](plans/2026-12-31-g12-siege-and-world-objective.md) · [本次交付与接手](handoffs/2026-12-31-g12.md)
 
 [G13 设计与四项验收清单](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认。新赛季世界沿用一人一分城，前三座拓荒城成为争夺目标。三城名额、联盟分段计分、到期封榜和四人两盟试玩均已通过。验收范围限新增玩法、积分正确性及赛季结算。
+
+G14 拟激活市场建筑，让玩家在本人的首都和分城间调拨资源、给盟友补给，并在世界市场整单换货。确认后依次实施商人及预览、运输及归队、并发成交与双向运输、浏览器试玩。重点核对双方出货、实收、溢出和中断恢复。见 [G14 实施与验收清单](plans/2026-12-31-g14-market-and-caravans.md#7-分阶段实施与验收清单)。
 
 **后续战斗数值优化备选（待评审）**　参考历史社区研究，先收集试玩反馈并做代表性数值对照，再确认是否实施。当前沿用 G05/G06 规则、Actor、双城事务和事件调度。[步骑混编加权、非线性伤亡、独立袭掠曲线及混编损失取整](plans/2026-12-29-gameplay-roadmap.md#combat-number-candidates)
 
