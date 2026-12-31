@@ -332,6 +332,11 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if err != nil {
 		return out, err
 	}
+	if selection.Mode == modeSiege {
+		if err := requireSeasonArrival(ctx, tx, t.World, terms.Arrival); err != nil {
+			return out, err
+		}
+	}
 	upkeep, err := state.Upkeep()
 	if err != nil {
 		return out, err

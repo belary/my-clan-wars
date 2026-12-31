@@ -167,7 +167,11 @@ func projectSeason(ctx context.Context, tx *sql.Tx, world int64, v *MistSeasonVi
 	if v.EndsAt == nil {
 		return nil
 	}
-	cutoff := minTime(at, *v.EndsAt)
+	if !at.Before(*v.EndsAt) {
+		v.Finalizing = v.Result == nil
+		return nil
+	}
+	cutoff := at
 	if e, err := dueSeasonArrival(ctx, tx, world, cutoff); err != nil {
 		return err
 	} else if e.ID != 0 {

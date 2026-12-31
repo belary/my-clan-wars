@@ -70,7 +70,7 @@ func RunManaged(ctx context.Context, game *services.GameService, cfg config.Conf
 			if fault.SkipScan() {
 				return nil
 			}
-			return scan.Legacy(call)
+			return errors.Join(scan.Legacy(call), game.CloseDueMistSeasons(call))
 		})
 	})
 	if cfg.Redis.ScanEnabled {

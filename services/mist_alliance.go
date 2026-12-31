@@ -440,7 +440,16 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 		if err != nil {
 			return event{}, err
 		}
-		if end.Valid {
+		if end.Valid && !at.Before(end.Time) {
+			var finalized bool
+			if err := tx.QueryRowContext(ctx, "SELECT finalized_at IS NOT NULL FROM mist_season WHERE world_id=?", t.World).Scan(&finalized); err != nil {
+				return event{}, err
+			}
+			if !finalized {
+				return event{}, ErrSeasonFinalizing
+			}
+		}
+		if end.Valid && at.Before(end.Time) {
 			due, err := dueSeasonArrival(ctx, tx, t.World, at)
 			if err != nil || due.ID != 0 {
 				return due, err

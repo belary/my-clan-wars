@@ -150,37 +150,46 @@ function renderSiegeObjective(s){
   seasonBox.hidden=false
   const capital=online.guide.cities?.some(c=>c.capital&&c.id===online.city.id)
   const score=document.createElement('div')
+  const result=s.season.result
+  const ranks=result?.ranks||s.season.ranks||[]
   if(s.season.syncing)score.textContent='联盟积分同步中'
-  else for(const rank of s.season.ranks||[]){
+  else for(const rank of ranks){
    const row=document.createElement('div')
    const hundredths=BigInt(rank.score_units)*100n/3600n
    const points=hundredths/100n+'.'+String(hundredths%100n).padStart(2,'0')
-   row.textContent=rank.rank+' · '+rank.name+(rank.disbanded?'（已解散）':'')+' · '+points+' 分 · +'+rank.vp_per_hour+'/游戏小时'
+   row.textContent=rank.rank+' · '+rank.name+(rank.disbanded?'（已解散）':'')+' · '+points+' 分'+(result?'':' · +'+rank.vp_per_hour+'/游戏小时')
    row.title=rank.score_units+' / 3600 分'
    score.append(row)
   }
   const left=s.season.ends_at?Math.max(0,Math.ceil((Date.parse(s.season.ends_at)-s.clock-(performance.now()-s.start)*s.speed)/1000)):0
   const header=document.createElement('p')
-  header.textContent=s.season.ends_at?'赛季剩余 '+clockLabel(left)+'（游戏时间）':'赛季待开局'
-  const protection=s.season.cities.map(city=>campClock({ready_at:city.protected_until}))
+  const closed=!!s.season.ends_at&&left===0
+  const winners=result?.winners.map(id=>ranks.find(rank=>rank.alliance_id===id)?.name).filter(Boolean)
+  if(result)header.textContent=winners.length?'赛季获胜 · '+winners.join('、'):'赛季结束 · 本季无人获胜'
+  else if(closed||s.season.finalizing)header.textContent='赛季结算中'
+  else header.textContent=s.season.ends_at?'赛季剩余 '+clockLabel(left)+'（游戏时间）':'赛季待开局'
+  const cities=result?.cities||s.season.cities
+  if(result)score.prepend('最终排名')
+  const protection=cities.map(city=>campClock({ready_at:city.protected_until}))
   const signature=JSON.stringify([s.season,capital,protection,left])
   if(signature===s.seasonSignature)return
   const focused=document.activeElement
   const focusedKey=seasonBox.contains(focused)?focused.dataset.seasonAction:null
   s.seasonSignature=signature
-  seasonBox.replaceChildren(header,...s.season.cities.map((city,i)=>{
+  seasonBox.replaceChildren(header,...cities.map((city,i)=>{
    const row=document.createElement('div')
    const remaining=protection[i]
    const label=city.title+' · '+city.vp_per_hour+' 分/游戏小时'
    row.textContent=label+(city.city_id?' · '+city.name+' ('+city.x+'，'+city.y+') · 城主 '+city.lord+' · '+(city.alliance||'未结盟')+(!city.alliance?' · 当前 +0':''):' · 待拓荒')
    if(!city.city_id)return row
-   if(remaining)row.append(' · 保护剩余 '+clockLabel(remaining))
+   if(result)row.prepend('截止时 · ')
+   if(remaining&&!closed)row.append(' · 保护剩余 '+clockLabel(remaining))
    const locateButton=document.createElement('button')
    locateButton.textContent='定位'
    locateButton.dataset.seasonAction='locate-'+city.slot
    locateButton.onclick=()=>locate(at(city.x,city.y),true)
    row.append(' ',locateButton)
-   if(capital&&!city.owned){
+   if(!closed&&capital&&!city.owned){
     const attackButton=document.createElement('button')
     attackButton.textContent='攻城'
     attackButton.dataset.seasonAction='attack-'+city.slot

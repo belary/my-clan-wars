@@ -147,6 +147,8 @@ var gameErrors = []struct {
 	{services.ErrExplorationTarget, 404, "exploration_target_unavailable", false},
 	{services.ErrExplorationNotReady, 409, "exploration_not_ready", false},
 	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
+	{services.ErrSeasonClosed, 409, "season_closed", false},
+	{services.ErrSeasonFinalizing, 503, "season_finalizing", true},
 	{services.ErrStrategicCitiesFull, 409, "strategic_cities_full", false},
 	{services.ErrSiegeProtected, 409, "siege_protected", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},

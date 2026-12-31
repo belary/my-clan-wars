@@ -71,13 +71,13 @@ G09.1～G09.4 已通过。逐项进度见[设计清单](plans/2026-12-30-g09-cit
 - [x] [G12.3 易主与夺回](VALIDATION.md#g12-3)。
 - [x] [G12.4 故障恢复与回归](VALIDATION.md#g12-4)。
 
-## 后续玩法 · [G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md) · 实施中，2/4
+## 后续玩法 · [G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md) · 实施中，3/4
 
 方案已确认，开发版 v27。
 
 - [x] G13.1 三城与名额。
 - [x] G13.2 控制时间与积分。
-- [ ] G13.3 赛季封榜。
+- [x] G13.3 赛季封榜。
 - [ ] G13.4 四人两盟试玩。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4

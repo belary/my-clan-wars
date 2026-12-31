@@ -60,6 +60,7 @@ type SettlementReturn struct {
 }
 
 type SettlementView struct {
+	SeasonClosed      bool                  `json:"season_closed,omitempty"`
 	NextStrategicSlot *int                  `json:"next_strategic_slot,omitempty"`
 	Residence         bool                  `json:"residence"`
 	HasBranch         bool                  `json:"has_branch"`
@@ -128,6 +129,13 @@ func (s *GameService) Settlement(ctx context.Context, t TrainingTarget) (Settlem
 	view.ServerTime, err = s.businessTime(ctx, tx)
 	if err != nil {
 		return view, err
+	}
+	if view.NextStrategicSlot != nil {
+		end, err := mistSeasonEnd(ctx, tx, t.World)
+		if err != nil {
+			return view, err
+		}
+		view.SeasonClosed = end.Valid && !view.ServerTime.Before(end.Time)
 	}
 	var e SettlementExpedition
 	var raw []byte
@@ -212,6 +220,9 @@ func settlementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, member in
 	}
 	duration := time.Duration(seconds) * time.Second
 	q = SettlementQuote{X: x, Y: y, Cost: settlementSupplies(), Departure: at, Arrival: at.Add(duration), Return: at.Add(2 * duration)}
+	if err := requireSeasonArrival(ctx, tx, t.World, q.Arrival); err != nil {
+		return q, 0, stock, err
+	}
 	if end.Valid && q.Return.After(end.Time) {
 		return q, 0, stock, ErrUnavailable
 	}

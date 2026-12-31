@@ -36,6 +36,12 @@ func marchWithdrawal(ctx context.Context, tx *sql.Tx, e event, src, dst citystat
 	if m.Terms.Mode != modeSiege {
 		return "", nil
 	}
+	if err := requireSeasonArrival(ctx, tx, src.World, e.Due); err != nil {
+		if errors.Is(err, ErrSeasonClosed) {
+			return "siege_unavailable", nil
+		}
+		return "", err
+	}
 	err := siegeEligibility(ctx, tx, MarchTarget{src.World, src.Player, e.Peer}, src.Member, e.City, e.Due)
 	if err == nil {
 		_, err = marchProtection(ctx, tx, src.World, src.Member, e.Peer, e.City, e.Due, false)

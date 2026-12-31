@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -117,7 +118,11 @@ func arriveSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world, e
 	if err != nil {
 		return 0, err
 	}
-	if blocked || !validTile || season && slot == 0 {
+	cutoff := requireSeasonArrival(ctx, tx, worldID, e.Due)
+	if cutoff != nil && !errors.Is(cutoff, ErrSeasonClosed) {
+		return 0, cutoff
+	}
+	if blocked || !validTile || season && slot == 0 || cutoff != nil {
 		if _, err = tx.ExecContext(ctx, "UPDATE mist_settlement SET status=1 WHERE id=?", e.Subject); err != nil {
 			return 0, err
 		}

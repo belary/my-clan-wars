@@ -30,6 +30,8 @@ async function gameRequest(path,body,signal,extraHeaders){
   })
   if(!response.ok){
     const messages={
+      'season has ended':'预计抵达时赛季已结束。',
+      'season final standings are pending':'赛季结算中，请稍后重试。',
       'all strategic city slots are occupied':'三座战略城均已建成，请前往世界地图攻城。',
       'village name already taken':'本世界已有同名村庄，请换一个名字。',
       'insufficient free crop':'余粮不足，请先升级农场。',

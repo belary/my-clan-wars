@@ -3,6 +3,7 @@ package services
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 )
@@ -62,6 +63,9 @@ func checkSeasonConfig(ctx context.Context, tx *sql.Tx, world int64, config Mist
 }
 
 func joinMistSeason(ctx context.Context, tx *sql.Tx, world int64, at time.Time) error {
+	if err := requireSeasonArrival(ctx, tx, world, at); err != nil {
+		return err
+	}
 	_, err := tx.ExecContext(ctx, `UPDATE mist_season SET starts_at=?,ends_at=TIMESTAMPADD(HOUR,duration_hours,?)
  WHERE world_id=? AND starts_at IS NULL`, at, at, world)
 	return err
@@ -76,21 +80,29 @@ type StrategicCity struct {
 }
 
 type MistSeasonView struct {
-	Ranks    []MistAllianceRank `json:"ranks,omitempty"`
-	Syncing  bool               `json:"syncing,omitempty"`
-	StartsAt *time.Time         `json:"starts_at"`
-	EndsAt   *time.Time         `json:"ends_at"`
-	Cities   []StrategicCity    `json:"cities"`
+	Result     *MistSeasonResult  `json:"result,omitempty"`
+	Finalizing bool               `json:"finalizing,omitempty"`
+	Ranks      []MistAllianceRank `json:"ranks,omitempty"`
+	Syncing    bool               `json:"syncing,omitempty"`
+	StartsAt   *time.Time         `json:"starts_at"`
+	EndsAt     *time.Time         `json:"ends_at"`
+	Cities     []StrategicCity    `json:"cities"`
 }
 
 func mistSeasonView(ctx context.Context, tx *sql.Tx, world, member int64) (*MistSeasonView, error) {
 	var v MistSeasonView
-	err := tx.QueryRowContext(ctx, "SELECT starts_at,ends_at FROM mist_season WHERE world_id=?", world).Scan(&v.StartsAt, &v.EndsAt)
+	var raw []byte
+	err := tx.QueryRowContext(ctx, "SELECT starts_at,ends_at,final_result FROM mist_season WHERE world_id=?", world).Scan(&v.StartsAt, &v.EndsAt, &raw)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
+	}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &v.Result); err != nil {
+			return nil, err
+		}
 	}
 	rows, err := tx.QueryContext(ctx, "SELECT slot,vp_per_hour,COALESCE(city_id,0) FROM mist_strategic_city WHERE world_id=? ORDER BY slot", world)
 	if err != nil {
