@@ -153,8 +153,12 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	}
 	out.ServerTime = out.ServerTime.Truncate(time.Second)
 	out.Season, err = mistSeasonView(ctx, tx, worldID, member)
-	if err == nil && out.Season == nil {
-		out.Objective, err = siegeObjective(ctx, tx, worldID, member)
+	if err == nil {
+		if out.Season == nil {
+			out.Objective, err = siegeObjective(ctx, tx, worldID, member)
+		} else {
+			err = projectSeason(ctx, tx, worldID, out.Season, out.ServerTime)
+		}
 	}
 	if err != nil {
 		return out, err

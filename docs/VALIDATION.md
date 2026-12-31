@@ -4,6 +4,8 @@
 
 - **G13.1 已通过。** 独立 MySQL 8.4.7（回环 13327）运行 `TestMySQLSeasonStrategicCities`。确认迁移 v27、新赛季配置锁定、同秒反序唤醒、固定三席、第四队退回并归队，以及三座战略城都可通过攻城资格检查。
 
+- **G13.2 已通过。** 独立 MySQL 通过 `TestMySQLSeasonControlScores` 及 `TestMySQLSeasonStrategicCities`。覆盖等时段精确分值、同秒攻城先于退盟、加入及踢出成员、解散后留分、无盟停产、同号重放、两城产率合计、读榜零写入。
+
 <a id="g12"></a>
 
 ## G12 攻城占领与世界目标

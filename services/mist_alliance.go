@@ -179,8 +179,18 @@ func (s *GameService) ChangeAlliance(ctx context.Context, t TrainingTarget, c Al
 	}
 	err := s.allianceWrite(ctx, t, c.Peer, allianceCommand, c.Request, c, &out, func(ctx context.Context, tx *sql.Tx, w world, own, peer citystate.State, at time.Time, _ int64) error {
 		alliance, err := changeMistAlliance(ctx, tx, t, c, own, peer)
+		if err != nil {
+			return err
+		}
 		out.Alliance = alliance
-		return err
+		if c.Action == "invite" || c.Action == "cancel" {
+			return nil
+		}
+		member := own.Member
+		if c.Action == "remove" {
+			member = peer.Member
+		}
+		return updateSeasonAlliance(ctx, tx, t.World, member, alliance, c.Action, at)
 	})
 	return out, err
 }
@@ -370,7 +380,7 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 	var a, b citystate.State
 	cities := []int64{t.City}
 	// Acceptance changes hostility for every city of both members.
-	if kind == allianceCommand && peer > 0 {
+	if kind == allianceCommand {
 		if _, err = lockWorld(ctx, tx, t.World, false); err != nil {
 			return event{}, err
 		}
@@ -424,6 +434,18 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 	}
 	if due.ID != 0 {
 		return due, nil
+	}
+	if kind == allianceCommand {
+		end, err := mistSeasonEnd(ctx, tx, t.World)
+		if err != nil {
+			return event{}, err
+		}
+		if end.Valid {
+			due, err := dueSeasonArrival(ctx, tx, t.World, at)
+			if err != nil || due.ID != 0 {
+				return due, err
+			}
+		}
 	}
 	row, err := tx.ExecContext(ctx, `INSERT INTO command_request(world_id,world_player_id,request_id,command_type,payload_hash,effective_at,result)
  VALUES(?,?,?,?,?,?,'{}')`, t.World, a.Member, key.id, kind, key.hash, at)

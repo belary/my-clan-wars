@@ -68,16 +68,19 @@ func joinMistSeason(ctx context.Context, tx *sql.Tx, world int64, at time.Time) 
 }
 
 type StrategicCity struct {
-	Slot  int    `json:"slot"`
-	Title string `json:"title"`
-	Rate  int    `json:"vp_per_hour"`
+	Slot     int    `json:"slot"`
+	Alliance string `json:"alliance,omitempty"`
+	Title    string `json:"title"`
+	Rate     int    `json:"vp_per_hour"`
 	*SiegeObjective
 }
 
 type MistSeasonView struct {
-	StartsAt *time.Time      `json:"starts_at"`
-	EndsAt   *time.Time      `json:"ends_at"`
-	Cities   []StrategicCity `json:"cities"`
+	Ranks    []MistAllianceRank `json:"ranks,omitempty"`
+	Syncing  bool               `json:"syncing,omitempty"`
+	StartsAt *time.Time         `json:"starts_at"`
+	EndsAt   *time.Time         `json:"ends_at"`
+	Cities   []StrategicCity    `json:"cities"`
 }
 
 func mistSeasonView(ctx context.Context, tx *sql.Tx, world, member int64) (*MistSeasonView, error) {

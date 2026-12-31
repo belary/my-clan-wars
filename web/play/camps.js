@@ -149,29 +149,52 @@ function renderSiegeObjective(s){
   box.hidden=true
   seasonBox.hidden=false
   const capital=online.guide.cities?.some(c=>c.capital&&c.id===online.city.id)
-  seasonBox.replaceChildren(...s.season.cities.map(city=>{
+  const score=document.createElement('div')
+  if(s.season.syncing)score.textContent='联盟积分同步中'
+  else for(const rank of s.season.ranks||[]){
    const row=document.createElement('div')
-   const remaining=campClock({ready_at:city.protected_until})
+   const hundredths=BigInt(rank.score_units)*100n/3600n
+   const points=hundredths/100n+'.'+String(hundredths%100n).padStart(2,'0')
+   row.textContent=rank.rank+' · '+rank.name+(rank.disbanded?'（已解散）':'')+' · '+points+' 分 · +'+rank.vp_per_hour+'/游戏小时'
+   row.title=rank.score_units+' / 3600 分'
+   score.append(row)
+  }
+  const left=s.season.ends_at?Math.max(0,Math.ceil((Date.parse(s.season.ends_at)-s.clock-(performance.now()-s.start)*s.speed)/1000)):0
+  const header=document.createElement('p')
+  header.textContent=s.season.ends_at?'赛季剩余 '+clockLabel(left)+'（游戏时间）':'赛季待开局'
+  const protection=s.season.cities.map(city=>campClock({ready_at:city.protected_until}))
+  const signature=JSON.stringify([s.season,capital,protection,left])
+  if(signature===s.seasonSignature)return
+  const focused=document.activeElement
+  const focusedKey=seasonBox.contains(focused)?focused.dataset.seasonAction:null
+  s.seasonSignature=signature
+  seasonBox.replaceChildren(header,...s.season.cities.map((city,i)=>{
+   const row=document.createElement('div')
+   const remaining=protection[i]
    const label=city.title+' · '+city.vp_per_hour+' 分/游戏小时'
-   row.textContent=label+(city.city_id?' · '+city.name+' ('+city.x+'，'+city.y+') · 城主 '+city.lord:' · 待拓荒')
+   row.textContent=label+(city.city_id?' · '+city.name+' ('+city.x+'，'+city.y+') · 城主 '+city.lord+' · '+(city.alliance||'未结盟')+(!city.alliance?' · 当前 +0':''):' · 待拓荒')
    if(!city.city_id)return row
    if(remaining)row.append(' · 保护剩余 '+clockLabel(remaining))
    const locateButton=document.createElement('button')
    locateButton.textContent='定位'
+   locateButton.dataset.seasonAction='locate-'+city.slot
    locateButton.onclick=()=>locate(at(city.x,city.y),true)
    row.append(' ',locateButton)
    if(capital&&!city.owned){
     const attackButton=document.createElement('button')
     attackButton.textContent='攻城'
+    attackButton.dataset.seasonAction='attack-'+city.slot
     attackButton.disabled=remaining>0
     attackButton.onclick=()=>march?.openTarget(city.x,city.y,'siege')
     row.append(' ',attackButton)
    }
    return row
-  }))
+  }),score)
+  if(focusedKey)seasonBox.querySelector('[data-season-action="'+focusedKey+'"]')?.focus({preventScroll:true})
   return
  }
  seasonBox.hidden=true
+ s.seasonSignature=null
  const o=s.objective
  box.hidden=false
  const remaining=o?campClock({ready_at:o.protected_until}):0

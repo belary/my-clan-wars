@@ -136,8 +136,12 @@ func arriveSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world, e
 		return 0, err
 	}
 	if season {
-		if _, err := tx.ExecContext(ctx, `UPDATE mist_strategic_city SET city_id=?,settled_at=?
- WHERE world_id=? AND slot=? AND city_id IS NULL`, newCity, e.Due, worldID, slot); err != nil {
+		beneficiary, err := strategicBeneficiary(ctx, tx, worldID, w.State.Member)
+		if err != nil {
+			return 0, err
+		}
+		if err := siegeWriteOne(ctx, tx, `UPDATE mist_strategic_city SET city_id=?,settled_at=?,beneficiary_alliance_id=?
+ WHERE world_id=? AND slot=? AND city_id IS NULL`, newCity, e.Due, beneficiary, worldID, slot); err != nil {
 			return 0, err
 		}
 	}
