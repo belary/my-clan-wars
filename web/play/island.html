@@ -244,6 +244,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #connect small{font-size:13px;color:#785533}
 #connect .low{color:#ad341e}
 #activeTown,#landName,#townNames span{display:block;max-width:10em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#activeTown[hidden]{display:none}
 #playSpeed{display:flex;align-items:center;gap:4px;white-space:nowrap;font-weight:bold;color:#51361d}
 #playSpeed select,#playSpeed button{font:inherit;margin:0;padding:3px 6px;border:1px solid #916834;border-radius:4px;color:#543715;background:#ffe4a3}
 #playSpeed select{background:#fff6df}
@@ -283,7 +284,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </style>
 <main data-world-notices="false" data-encyclopedia="false">
 <header>
-  <div class="group"><canvas id="crest"></canvas><div><strong id="activeTown">白桦堡</strong><small id="coord"></small></div></div>
+  <div class="group"><canvas id="crest"></canvas><div><strong id="activeTown">白桦堡</strong><select id="citySwitch" aria-label="切换城镇" hidden></select><small id="coord"></small></div></div>
   <div class="stock"></div>
   <div class="store">仓库　<span id="warehouseCap">800</span>　<br>粮仓　<span id="granaryCap">800</span></div>
 </header>
@@ -305,6 +306,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   </form>
   <div id="noticeTools" hidden></div>
   <div id="encyclopediaTools" hidden></div>
+  <button id="settlementOpen" type="button" hidden>行宫 · 拓荒</button>
   <span id="liveStatus" hidden></span>
   <div id="playSpeed" role="group" aria-label="世界速度" title="影响全世界资源、建造、训练和行军，离线仍生效。耗时显示现实时间，产率按游戏小时计算。" hidden>
     <span>世界速度</span>
@@ -363,6 +365,14 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #governanceDialog select{margin-left:6px;padding:4px 8px;border:1px solid #795d26;border-radius:4px;background:#fff8e7;color:inherit}
 #governanceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #governanceDialog [hidden]{display:none}
+#allianceDialog{box-sizing:border-box;width:min(560px,94vw);max-height:90dvh;border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220;padding:20px}
+#allianceDialog::backdrop{background:#0c2d3b88}
+#allianceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+#allianceDialog input[type=number]{width:68px}
+#allianceDialog article{border-top:1px solid #bda87c;padding:8px 0}
+#allianceDialog p{margin:6px 0}
+#allianceDialog button{padding:6px 10px;border:1px solid #795d26;border-radius:4px;background:#f4d279;color:#352b1c}
+#allianceDialog [hidden]{display:none}
 </style>
 <section id="governanceBar" aria-label="城市治理" hidden>
  <button type="button" id="governanceOpen">城市治理</button>
@@ -370,6 +380,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </section>
 <section id="trainingBar" aria-label="训练与驻军" hidden>
  <nav><button id="trainingOpen" type="button">兵营训练</button><button id="stableOpen" type="button" hidden>马厩训练</button><button id="garrisonOpen" type="button">驻军总览</button><button id="marchOpen" type="button" hidden>集结点出征</button><button id="dispatchOpen" type="button">行军与战报<span id="battleBadge" hidden></span></button><button type="button" id="battleHint" aria-live="polite" hidden></button><span id="marchActive"></span></nav>
+ <div class="actions"><button id="allianceOpen" type="button">联盟</button></div>
  <div id="marchNotice" role="status"></div>
  <div id="trainingPanel" hidden>
   <h2 id="trainingTitle">兵营训练</h2>
@@ -415,8 +426,10 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <div id="profileBox"><small id="profileTitle">资源田分布</small><div id="composition" class="prices"></div></div>
   <div id="distanceBox"><small>距我的村庄</small><strong id="landDistance"></strong></div>
   <button id="marchMap" hidden>选择出征目标</button>
+  <div id="siegeObjective" hidden><span id="siegeStatus"></span> <button id="siegeLocate" type="button">定位</button> <button id="siegeAttack" type="button">攻城</button></div>
   <button id="raidMap" type="button" hidden>袭掠</button>
   <button id="scoutMap" hidden>侦察</button>
+  <button id="settlementMap" type="button" hidden>可拓荒</button>
   <button id="landAction">地块详情</button>
   <div id="campBrief" hidden>
     <span id="campDescription"></span><span id="campProfile"></span><strong id="campStatus"></strong>
@@ -443,6 +456,40 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <header><b id="listTitle">选择建筑</b><button id="closeList" aria-label="关闭">×</button></header>
   <nav id="categories"></nav>
   <div id="options"></div>
+</dialog>
+<dialog id="allianceDialog" aria-labelledby="allianceTitle">
+ <form method="dialog"><button type="submit">关闭</button></form>
+ <h2 id="allianceTitle">联盟与援军</h2>
+ <div id="allianceIdentity"></div>
+ <div id="allianceInvites"></div>
+ <section id="allianceInviteForm" hidden>
+  <div class="actions" id="allianceNameFields">
+   <label>盟名 <input id="allianceName" maxlength="64"></label>
+   <label>简称 <input id="allianceTag" maxlength="16" size="8"></label>
+  </div>
+  <div class="actions">
+   <label>首都 X <input id="allianceX" type="number" min="0" max="127" required></label>
+   <label>Y <input id="allianceY" type="number" min="0" max="127" required></label>
+   <button id="allianceLookup" type="button">核对目标</button>
+  </div>
+  <p id="allianceTarget"></p>
+  <button id="allianceInvite" type="button" disabled>建盟并邀请</button>
+ </section>
+ <section id="reinforcementForm" hidden>
+  <div class="actions">
+   <label>派援军 <select id="reinforcementTroop"></select></label>
+   <label>人数 <input id="reinforcementQuantity" type="number" min="1" value="1" required></label>
+   <button id="reinforcementPreview" type="button">预览派驻</button>
+  </div>
+  <p id="reinforcementTerms"></p>
+  <button id="reinforcementSend" type="button" disabled>确认派出</button>
+ </section>
+ <div id="reinforcementTeams"></div>
+ <div class="actions">
+  <button id="allianceRefresh" type="button">刷新</button>
+  <button id="allianceRetry" type="button" hidden>重试原请求</button>
+ </div>
+ <p id="allianceMessage" role="status"></p>
 </dialog>
 <dialog id="governanceDialog" aria-labelledby="governanceTitle">
  <h2 id="governanceTitle">城市治理</h2>
@@ -520,7 +567,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <h2 id="marchTitle">集结点 · 出征</h2>
  <p id="marchSlots"></p>
  <fieldset id="marchFields">
-  <label style="grid-column:1/-1">行军任务<select id="marchMission"><option value="attack">攻击 / 讨伐</option><option value="raid">袭掠</option><option value="scout">侦察 · 1 人</option><option value="gather">采集</option></select></label>
+  <label style="grid-column:1/-1">行军任务<select id="marchMission"><option value="attack">攻击 / 讨伐</option><option value="raid">袭掠</option><option value="siege">攻城</option><option value="scout">侦察 · 1 人</option><option value="gather">采集</option></select></label>
   <label>目标 X<input id="marchX" type="number" min="0" max="127" step="1"></label>
   <label>目标 Y<input id="marchY" type="number" min="0" max="127" step="1"></label>
   <label>驻军<select id="marchTroop"></select></label>
@@ -542,6 +589,18 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  <p id="trainingConfirmReason" role="status"></p>
  <div class="actions"><button id="trainingCancel" type="button">取消</button><button id="trainingConfirm" type="button">确认开训</button></div>
 </dialog>
+<dialog id="settlementDialog" aria-labelledby="settlementTitle">
+ <h2 id="settlementTitle">行宫 · 拓荒</h2>
+ <p id="settlementStatus" role="status"></p>
+ <p id="settlementTerms"></p>
+ <p id="settlementMessage" role="status"></p>
+ <div class="actions">
+  <button id="settlementClose" type="button">关闭</button>
+  <button id="settlementChoose" type="button" hidden>前往地图选址</button>
+  <button id="settlementSend" type="button" hidden>确认出发</button>
+  <button id="settlementEnter" type="button" hidden>前往分城</button>
+ </div>
+</dialog>
 <dialog id="connect" aria-labelledby="welcome">
   <header id="welcome"><b>雾海诸邦 · 本地试玩</b></header>
   <form id="login" autocomplete="off">
@@ -556,12 +615,14 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 <script src="online.js"></script>
 <script src="gold.js"></script>
 <script src="governance.js"></script>
+<script src="alliance.js"></script>
 <script src="training.js"></script>
 <script src="march.js"></script>
 <script src="dispatch.js"></script>
 <script src="world.js"></script>
 <script src="camps.js"></script>
 <script src="exploration.js"></script>
+<script src="settlement.js"></script>
 <script src="village.js"></script>
 <script src="island.js"></script>
 </html>

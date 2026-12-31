@@ -62,21 +62,22 @@ type Building struct {
 }
 
 type State struct {
-	World      int64 `json:"World,string"`
-	Member     int64 `json:"Member,string"`
-	Player     int64 `json:"Player,string"`
-	Faction    int64 `json:"Faction,string"`
-	Rule       int64 `json:"Rule,string"`
-	Published  time.Time
-	Economy    models.MistEconomy
-	Governance models.Governance
-	Buildings  []Building
-	Training   *models.TrainingOrder  `json:"training,omitempty"`
-	March      *models.MarchGroup     `json:"active_march,omitempty"`
-	Garrison   []models.GarrisonTroop `json:"garrison,omitempty"`
-	Active     *models.Order
-	Due        sql.NullTime
-	Revision   int64 `json:"Revision,string"`
+	World               int64 `json:"World,string"`
+	Member              int64 `json:"Member,string"`
+	Player              int64 `json:"Player,string"`
+	Faction             int64 `json:"Faction,string"`
+	Rule                int64 `json:"Rule,string"`
+	Published           time.Time
+	Economy             models.MistEconomy
+	Governance          models.Governance
+	ReinforcementUpkeep int64 `json:"reinforcement_upkeep,string,omitempty"`
+	Buildings           []Building
+	Training            *models.TrainingOrder  `json:"training,omitempty"`
+	March               *models.MarchGroup     `json:"active_march,omitempty"`
+	Garrison            []models.GarrisonTroop `json:"garrison,omitempty"`
+	Active              *models.Order
+	Due                 sql.NullTime
+	Revision            int64 `json:"Revision,string"`
 }
 
 // No HTTP projection here: balances and carries always belong to SettledAt.
@@ -242,6 +243,11 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 	if err != nil {
 		return s, err
 	}
+	if training {
+		if err = tx.QueryRowContext(ctx, "SELECT "+fmt.Sprintf(reinforcementUpkeep, "?", "?"), s.World, city).Scan(&s.ReinforcementUpkeep); err != nil {
+			return s, err
+		}
+	}
 	return s.deriveDetails(ctx, tx, city, training, nil, false)
 }
 
@@ -249,7 +255,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 // proof that this arrival is the first event for both queues in this tx.
 // Reconstruct all mutable details independently of the stock projection.
 func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
-	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Governance: locked.Governance, Due: sql.NullTime{Time: arrival, Valid: true}}
+	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Governance: locked.Governance, ReinforcementUpkeep: locked.ReinforcementUpkeep, Due: sql.NullTime{Time: arrival, Valid: true}}
 	empty := m != nil && !m.warmAssets() && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
 	if empty {
 		// A single indexed authority read proves the absence of all dynamic

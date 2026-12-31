@@ -360,11 +360,17 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 			if taken {
 				return ErrNameTaken
 			}
-			tileQuery += ` AND t.resource_bonus->>'$.kind'='meadow' ORDER BY CASE WHEN t.x=61 AND t.y=63 THEN 0 WHEN t.x=56 AND t.y=62 THEN 1 WHEN t.x=66 AND t.y=64 THEN 2 ELSE 3 END,t.y,t.x LIMIT 1`
+			tileQuery += ` AND t.resource_bonus->>'$.kind'='meadow'
+ AND NOT EXISTS (SELECT 1 FROM mist_settlement s WHERE s.world_id=t.world_id AND s.tile_id=t.id AND s.status=0 AND s.arrival_at<=?)
+ ORDER BY CASE WHEN t.x=61 AND t.y=63 THEN 0 WHEN t.x=56 AND t.y=62 THEN 1 WHEN t.x=66 AND t.y=64 THEN 2 ELSE 3 END,t.y,t.x LIMIT 1`
 		} else {
 			tileQuery += " ORDER BY t.y,t.x LIMIT 1"
 		}
-		if err := tx.QueryRowContext(ctx, tileQuery, worldID).Scan(&tile); err != nil {
+		args := []any{worldID}
+		if w.Code == MistRuleset {
+			args = append(args, now)
+		}
+		if err := tx.QueryRowContext(ctx, tileQuery, args...).Scan(&tile); err != nil {
 			return fmt.Errorf("no free founding tile: %w", err)
 		}
 		r, err := tx.ExecContext(ctx, `INSERT INTO world_player(world_id,ruleset_id,player_id,faction_id,lord_name) VALUES(?,?,?,?,?)`, worldID, w.Ruleset, playerID, factionID, name)

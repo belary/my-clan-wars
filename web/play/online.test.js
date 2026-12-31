@@ -19,7 +19,8 @@ function page(){
   const stock={wood:'999999',clay:'0',iron:'0',crop:'12'}
   const economy={balance:stock,rate_per_hour:{wood:'1',clay:'3600',iron:'3200000000000',crop:'3600'},
     warehouse_capacity:'3200000000000',granary_capacity:'14',population:4}
-  const city={estimated_at:'2026-12-21T00:00:00Z',buildings:[],active_order:null,economy,projection:{carry:[3599,0,0,0]}}
+  const city={id:'4',estimated_at:'2026-12-21T00:00:00Z',buildings:[],active_order:null,economy,projection:{carry:[3599,0,0,0]}}
+  ctx.session.path='/cities/4'
   return {ctx,events,city}
 }
 
@@ -29,7 +30,9 @@ test('a late city read cannot resurrect a returned march',()=>{
   ctx.applyCity(home)
   ctx.applyCity({...home,read_rev:'9007199254740992',active_march:{id:'1'}})
   assert.equal(ctx.session.city.active_march,undefined)
+  ctx.session.path='/cities/5'
   ctx.applyCity({...home,id:'5',read_rev:'1'})
+  ctx.applyCity(home)
   assert.equal(ctx.session.city.id,'5')
 })
 
@@ -118,6 +121,7 @@ test('world speed scales income and active order, stops at the event and resets 
 test('speed buttons wait for server confirmation and recover on a lost response',async()=>{
   const {ctx,city}=page()
   city.play_speed=1
+  city.id='1'
   ctx.session.path='/cities/1'
   const select=ctx.$('speedValue')
   select.options=[{value:'1'},{value:'2'}]

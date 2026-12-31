@@ -78,6 +78,8 @@ func TestMySQLMarchMigration(t *testing.T) {
 		if i == 1 {
 			// v19 replaces the unique key checked during interrupted v13 recovery.
 			restoreMistV18(t, f)
+			exec(t, db, `ALTER TABLE world_event DROP CHECK ck_event_peer,
+ ADD CONSTRAINT ck_event_peer CHECK ((event_type=3 AND city_id>0 AND peer_city_id>0 AND city_id<>peer_city_id) OR (event_type<>3 AND peer_city_id=0))`)
 			exec(t, db, "DELETE FROM schema_migration WHERE version=13") // All ALTERs applied before the version was recorded.
 		}
 		if err = settings.MigrateMist(ctx, db, "../migrations"); err != nil {
@@ -106,7 +108,7 @@ func TestMySQLMarchPublication(t *testing.T) {
 	f := mistFixture(t)
 	db := f.s.DB
 	if scalar(t, db, "SELECT COUNT(*) FROM schema_migration") != settings.SchemaVersion ||
-		scalar(t, db, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'") != 32 ||
+		scalar(t, db, "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name<>'schema_migration'") != 34 ||
 		scalar(t, db, "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema=DATABASE()") != 0 ||
 		scalar(t, db, "SELECT COUNT(*) FROM game_world WHERE march_enabled<>0") != 0 ||
 		scalar(t, db, "SELECT COUNT(*) FROM cfg_ruleset WHERE combat_formula_version=?", mistBattleVersion) != 1 ||
@@ -138,6 +140,7 @@ func TestMySQLMarchPublication(t *testing.T) {
 // inventory, event and active march rows in place.
 func restoreMistV18(t *testing.T, f *fixture) {
 	t.Helper()
+	restoreMistV23(t, f)
 	for _, q := range []string{
 		`ALTER TABLE army_march DROP INDEX uk_march_active_slot,DROP INDEX uk_outbound_attack,
  DROP CHECK ck_march_slot,DROP CHECK ck_march_target_type,

@@ -2,11 +2,23 @@
 // Only the loopback Go server at /play/ uses a real world. The file preview
 // never reads a token, makes API requests, or commits local changes.
 const online=location.pathname==='/play/'&&/^https?:$/.test(location.protocol)
-  ? {version:0,saving:false,request:null}:null
+  ? {version:0,cityVersion:0,writes:0,saving:false,request:null}:null
 const resourceKeys=['wood','clay','iron','crop']
 const units=values=>resourceKeys.map(key=>Number(values[key])/1e6)
 
 async function gameAPI(path,body,signal=AbortSignal.timeout(10000),extraHeaders={}){
+  const generation=online.cityVersion
+  if(body)online.writes++
+  try{
+    const result=await gameRequest(path,body,signal,extraHeaders)
+    if(generation!==online.cityVersion)throw new DOMException('City changed','AbortError')
+    return result
+  }finally{
+    if(body)online.writes--
+  }
+}
+
+async function gameRequest(path,body,signal,extraHeaders){
   const response=await fetch('/api/v1/worlds/'+online.world+path,{
     method:body?'POST':'GET',cache:'no-store',signal,
     headers:{Authorization:'Bearer '+online.token,'Content-Type':'application/json',...extraHeaders},
@@ -66,16 +78,7 @@ async function connect(){
         online.path='/cities/'+id
         online.guide=await gameAPI(online.path+'/guide')
         const city=await gameAPI(online.path)
-        applyCity(city)
-        // Only the authenticated city response can identify our world member.
-        online.storageKey=['mist.build.v1',online.world,city.world_player_id,city.id].join(':')
-        online.request=readPending()
-        if(typeof goldConnect==="function")await goldConnect(city)
-        if(typeof trainingConnect==="function")await trainingConnect(city)
-        if(typeof marchConnect==="function")marchConnect(city)
-        if(typeof campConnect==="function")campConnect()
-        if(typeof explorationConnect==="function")explorationConnect()
-        if(typeof dispatchConnect==="function")dispatchConnect(city)
+        await mountCity(city)
         $('retryBuild').onclick=submitPending
         history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
         $('token').value=''
@@ -90,6 +93,78 @@ async function connect(){
       }
     }
   })
+}
+
+async function mountCity(city){
+  online.cityLifetime?.abort()
+  online.cityLifetime=new AbortController()
+  // Only the authenticated city response can identify our world member.
+  online.storageKey=['mist.build.v1',online.world,city.world_player_id,city.id].join(':')
+  online.request=readPending()
+  applyCity(city)
+  if(typeof goldConnect==='function')await goldConnect(city)
+  if(typeof trainingConnect==='function')await trainingConnect(city)
+  if(typeof marchConnect==='function')marchConnect(city)
+  if(typeof campConnect==='function')campConnect()
+  if(typeof explorationConnect==='function')explorationConnect()
+  if(typeof dispatchConnect==='function')dispatchConnect(city)
+  if(typeof settlementConnect==='function')settlementConnect()
+}
+
+async function switchCity(id){
+  if(online.switching||online.expired||id===online.city.id)return
+  if(online.saving||online.writes||training?.busy||march?.busy||gold?.busy||
+     (typeof governance!=='undefined'&&governance?.busy)||
+     (typeof alliancePanel!=='undefined'&&alliancePanel?.busy)||
+     (typeof settlement!=='undefined'&&settlement?.busy)){
+    liveNotice('操作正在确认，稍后可以切城。')
+    $('citySwitch').value=online.city.id
+    return
+  }
+  const main=document.querySelector('main')
+  online.switching=true
+  main.inert=true
+  clearTimeout(online.timer)
+  online.read?.abort()
+  online.version++
+  try{
+    const path='/cities/'+id
+    const [guide,city]=await Promise.all([gameAPI(path+'/guide'),gameAPI(path)])
+    if(city.world_player_id!==online.city.world_player_id||!guide.cities?.some(c=>c.id===id))throw new Error('无法切换到该城。')
+    online.cityVersion++
+    clearWorldFeatures()
+    document.querySelectorAll('dialog[open]').forEach(dialog=>dialog.close())
+    online.path=path
+    online.guide=guide
+    refreshOnlineMap(true)
+    town.selected=0
+    town.plot=mainPlot
+    town.plan=null
+    await mountCity(city)
+    history.replaceState(null,'','?world='+online.world+'&city='+id+location.hash)
+    liveNotice(online.request?'已恢复该城待确认的建造请求。':'')
+    refresh()
+    void mountWorldFeatures()
+  }catch(error){
+    $('citySwitch').value=online.city.id
+    liveNotice(error.message)
+  }finally{
+    online.switching=false
+    main.inert=false
+    if(typeof settlement!=='undefined'&&settlement?.capital)void readSettlement(settlement)
+    scheduleSync()
+  }
+}
+
+function refreshOnlineMap(center){
+  const {x,y}=center?online.guide.home:focusCell||online.guide.home
+  land.length=0
+  chunks.clear()
+  miniature=null
+  makeWorld()
+  focusCell=at(x,y)
+  if(center)camera={x:x+.5,y:y+.5}
+  if(inWorld)locate(focusCell,false)
 }
 
 function clearWorldFeatures(){
@@ -223,6 +298,7 @@ async function changeSpeed(speed){
 }
 
 function applyCity(city){
+  if(online.path!=='/cities/'+city.id)return
   // A request from another panel may finish after a newer march snapshot.
   const prev=online.city
   if(prev?.read_rev&&city.read_rev&&prev.id===city.id&&prev.world_player_id===city.world_player_id&&
@@ -293,6 +369,10 @@ function livePanel(now){
   if(typeof goldRender==="function")goldRender()
   if(typeof trainingRender==="function")trainingRender()
   const {key,level}=liveProject(),job=town.job
+  if(key==='residence'&&typeof settlement!=='undefined'&&settlement?.capital){
+    $('effect').textContent='拓荒'
+    $('income').textContent=level?'已解锁 · 行宫入口可派队':'1 级开放'
+  }
   const catalog=online.guide.catalog[key],next=catalog?.levels[level],prior=catalog?.levels[level-1]
   const amounts=next?units(next.cost):[]
   const need=next?missingRequirement(key,level):''
@@ -303,7 +383,7 @@ function livePanel(now){
     const storage=['warehouse','granary'].includes(key)
     $('effect').textContent=storage?'容量':'产量加成'
     $('income').textContent=(prior?.value||0)+' → '+next.value+(storage?'':'%')
-  }else if(key&&!['main','warehouse','granary','mill','bakery','sawmill','brickworks','foundry'].includes(key)){
+  }else if(key&&!['main','warehouse','granary','mill','bakery','sawmill','brickworks','foundry','residence'].includes(key)){
     $('income').textContent='仅开放建造'
   }
   $('costLabel').textContent=next?'消耗 · 人口 +'+(next.population-(prior?.population||0)):key?'已达上限':'尚未选择'
@@ -413,7 +493,7 @@ async function submitPending(){
 
 function scheduleSync(){
   clearTimeout(online.timer)
-  if(document.hidden||online.saving||online.read||online.expired)return
+  if(document.hidden||online.saving||online.read||online.expired||online.switching)return
   const remaining=online.base.until-performance.now()
   const retries=Math.max(online.failures,online.pendingReads-1)
   const retry=Math.min(30000,1000*2**Math.min(5,retries))
@@ -424,7 +504,7 @@ function scheduleSync(){
 }
 
 async function syncCity(){
-  if(document.hidden||online.saving||online.read||online.expired)return
+  if(document.hidden||online.saving||online.read||online.expired||online.switching)return
   clearTimeout(online.timer)
   const version=online.version
   const read=online.read=new AbortController()
@@ -439,6 +519,12 @@ async function syncCity(){
     if(version!==online.version)return
     online.disconnected=true
     online.failures++
+    const capital=online.guide.cities?.find(c=>c.capital)
+    if((error.status===403||error.status===404)&&capital&&capital.id!==online.city.id){
+      await switchCity(capital.id)
+      if(online.city.id===capital.id)liveNotice('原分城已无法访问，已返回首都。')
+      return
+    }
     if(error.status===401||error.status===403){
       online.expired=true
       online.needsSync=true

@@ -13,11 +13,12 @@ import (
 )
 
 type marchReturnResult struct {
-	Troop    int64        `json:"troop_id,string"`
-	Quantity int64        `json:"quantity,string"`
-	Received models.Goods `json:"received"`
-	Overflow models.Goods `json:"overflow"`
-	At       time.Time    `json:"returned_at"`
+	Disbanded int64        `json:"disbanded,string,omitempty"`
+	Troop     int64        `json:"troop_id,string"`
+	Quantity  int64        `json:"quantity,string"`
+	Received  models.Goods `json:"received"`
+	Overflow  models.Goods `json:"overflow"`
+	At        time.Time    `json:"returned_at"`
 }
 
 // The immutable report is checked against deterministic inputs, not against a
@@ -25,14 +26,18 @@ type marchReturnResult struct {
 func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, source int64, e event, m marchAuthority) error {
 	var attacker, defender, losses, loot, log []byte
 	var winner int
-	err := tx.QueryRowContext(ctx, `SELECT b.attacker_snapshot,b.defender_snapshot,b.casualties,b.loot,b.combat_log,b.result
+	var reinforcement sql.NullInt64
+	err := tx.QueryRowContext(ctx, `SELECT b.attacker_snapshot,b.defender_snapshot,b.casualties,b.loot,b.combat_log,b.result,b.reinforcement_id
  FROM battle_report b JOIN army_march m ON m.id=b.march_id AND m.world_id=b.world_id AND m.source_city_id=b.attacker_city_id AND m.world_player_id=b.attacker_id AND m.arrival_at=b.battle_at
- LEFT JOIN city dest ON dest.id=b.defender_city_id AND dest.id=m.target_city_id AND dest.world_id=b.world_id AND dest.world_player_id=b.defender_id
+ LEFT JOIN city dest ON dest.id=b.defender_city_id AND dest.id=m.target_city_id AND dest.world_id=b.world_id AND dest.tile_id=m.target_tile_id
+ AND (dest.world_player_id=b.defender_id OR EXISTS(SELECT 1 FROM battle_report capture
+  WHERE capture.world_id=b.world_id AND capture.defender_city_id=b.defender_city_id AND capture.defender_id=b.defender_id
+  AND capture.battle_at>=b.battle_at AND capture.result=1 AND capture.attacker_snapshot->>'$.terms.mode'='siege'))
  WHERE b.march_id=? AND b.world_id=? AND b.attacker_city_id=? AND b.attacker_id=? AND b.ruleset_id=? AND b.random_seed=0 AND b.battle_at=?
  AND ((b.report_type=3 AND m.march_type=3 AND (dest.id IS NOT NULL OR (m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL)))
  OR (b.report_type=m.march_type AND m.march_type IN (1,2) AND dest.id IS NOT NULL)
  OR (b.report_type=? AND m.march_type=? AND m.target_city_id IS NULL AND b.defender_city_id IS NULL AND b.defender_id IS NULL))`,
-		e.Subject, src.World, source, src.Member, src.Rule, m.Arrival, campReportType, campMarchType).Scan(&attacker, &defender, &losses, &loot, &log, &winner)
+		e.Subject, src.World, m.SourceCity, src.Member, src.Rule, m.Arrival, campReportType, campMarchType).Scan(&attacker, &defender, &losses, &loot, &log, &winner, &reinforcement)
 	if err != nil {
 		return err
 	}
@@ -53,7 +58,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		if err = decode(defender, &intel); err != nil {
 			return err
 		}
-		if a.Terms != m.Terms || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
+		if reinforcement.Valid || a.Terms != m.Terms || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
 			return fmt.Errorf("invalid scout report")
 		}
 		return nil
@@ -70,6 +75,9 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	} else if err = decode(defender, &d); err != nil {
 		return err
 	}
+	if reinforcement.Valid != (d.Aid != nil) || d.Aid != nil && d.Aid.Team != reinforcement.Int64 {
+		return fmt.Errorf("reinforcement identity differs from snapshot")
+	}
 	if a.Terms != m.Terms || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
 		return fmt.Errorf("invalid battle snapshot")
 	}
@@ -82,6 +90,12 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		if err == nil && len(d.Troops) > 0 && !slices.Equal(groups, d.Troops) {
 			return fmt.Errorf("defender losses differ from snapshot")
 		}
+		if err == nil && d.Aid != nil {
+			loss, err := reinforcementLoss(*d.Aid, groups)
+			if err != nil || loss != d.Aid.Loss {
+				return fmt.Errorf("reinforcement losses differ from snapshot")
+			}
+		}
 	}
 	if err != nil {
 		return err
@@ -90,7 +104,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		return fmt.Errorf("battle result differs from authority")
 	}
 	var expectedLoot models.Goods
-	if winner == 1 {
+	if winner == 1 && m.Terms.Mode != modeSiege {
 		expectedLoot, err = m.Terms.allocateLoot(d.Stock, d.Protection, m.Quantity)
 		if err != nil {
 			return err
@@ -114,7 +128,15 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 	if err != nil {
 		return err
 	}
-	if m.Terms.Mode == modeGather {
+	if m.NoBattle != "" {
+		var reported bool
+		if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM battle_report WHERE world_id=? AND march_id=?)", worldID, e.Subject).Scan(&reported); err != nil {
+			return err
+		}
+		if reported || m.Quantity != m.Initial || m.Loot != (models.Goods{}) {
+			return fmt.Errorf("invalid withdrawn march cargo")
+		}
+	} else if m.Terms.Mode == modeGather {
 		cargo, err := m.gatherCargo()
 		if err != nil || cargo != m.Loot {
 			return fmt.Errorf("gather cargo differs from departure terms")
@@ -142,14 +164,23 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 			atHome = g.Quantity
 		}
 	}
-	quantity, err := mistMarchSum(atHome, m.Quantity)
+	accepted := m.Quantity
+	if city != m.SourceCity {
+		accepted, err = displacedReturnQuantity(ctx, tx, city, src, m)
+		if err != nil {
+			return err
+		}
+	}
+	quantity, err := mistMarchSum(atHome, accepted)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `INSERT INTO city_troop(city_id,troop_type_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=?`, city, m.Terms.Troop, quantity, quantity); err != nil {
-		return err
+	if quantity > 0 {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO city_troop(city_id,troop_type_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=?`, city, m.Terms.Troop, quantity, quantity); err != nil {
+			return err
+		}
 	}
-	raw, err := json.Marshal(marchReturnResult{m.Terms.Troop, m.Quantity, returned.Received, returned.Overflow, e.Due})
+	raw, err := json.Marshal(marchReturnResult{Troop: m.Terms.Troop, Quantity: accepted, Received: returned.Received, Overflow: returned.Overflow, At: e.Due, Disbanded: m.Quantity - accepted})
 	if err != nil {
 		return err
 	}
@@ -167,7 +198,7 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 		return err
 	}
 	state.Revision = src.Revision
-	if state.Economy.Rate != src.Economy.Rate {
+	if city == m.SourceCity && state.Economy.Rate != src.Economy.Rate {
 		return fmt.Errorf("return changed live troop upkeep")
 	}
 	return state.Save(ctx, tx, city, false)

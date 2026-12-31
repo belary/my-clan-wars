@@ -11,7 +11,11 @@ import (
 )
 
 func (s State) Upkeep() (int64, error) {
-	var total, last int64
+	var last int64
+	total := s.ReinforcementUpkeep
+	if total < 0 {
+		return 0, fmt.Errorf("invalid reinforcement upkeep")
+	}
 	for _, troop := range s.Garrison {
 		if troop.Troop <= last || troop.Code == "" || troop.Quantity <= 0 || troop.Upkeep <= 0 ||
 			troop.Quantity > (math.MaxInt64-total)/troop.Upkeep {

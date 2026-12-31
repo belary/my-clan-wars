@@ -28,7 +28,7 @@ func (s *GameService) BattleNotifications(ctx context.Context, t MarchTarget) (B
  COALESCE(r.attacker_snapshot->>'$.terms.mode','')='raid'
  FROM (SELECT wp.id AS member_id, COUNT(n.report_id) AS unread, MAX(n.report_id) AS latest
  FROM city c ` + cityRelations + `
- LEFT JOIN battle_notification n ON n.world_player_id=wp.id AND n.city_id=c.id AND n.read_at IS NULL` +
+ LEFT JOIN battle_notification n ON n.world_player_id=wp.id AND (n.city_id=c.id OR c.is_capital AND EXISTS(SELECT 1 FROM city lost WHERE lost.id=n.city_id AND lost.world_id=c.world_id AND lost.world_player_id<>wp.id)) AND n.read_at IS NULL` +
 		cityOwnerFilter + ` GROUP BY wp.id) a LEFT JOIN battle_report r ON r.id=a.latest`
 	err := s.DB.QueryRowContext(ctx, query, t.City, t.World, t.Player).Scan(&out.Unread, &out.ReportID, &out.Winner, &out.Role, &out.CampName, &out.Raid)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -57,7 +57,7 @@ func (s *GameService) ReadBattleNotifications(ctx context.Context, t MarchTarget
 	if err != nil {
 		return err
 	}
-	args := []any{member, t.City}
+	args := []any{member, t.City, t.City, t.World, member}
 	for _, id := range ids {
 		if id <= 0 {
 			return ErrInvalid
@@ -65,7 +65,7 @@ func (s *GameService) ReadBattleNotifications(ctx context.Context, t MarchTarget
 		args = append(args, id)
 	}
 	query := `UPDATE battle_notification SET read_at=UTC_TIMESTAMP(3)
- WHERE world_player_id=? AND city_id=? AND read_at IS NULL AND report_id IN (?` + strings.Repeat(",?", len(ids)-1) + ")"
+ WHERE world_player_id=? AND (city_id=? OR EXISTS(SELECT 1 FROM city home JOIN city lost ON lost.id=battle_notification.city_id AND lost.world_id=home.world_id AND lost.world_player_id<>home.world_player_id WHERE home.id=? AND home.world_id=? AND home.world_player_id=? AND home.is_capital)) AND read_at IS NULL AND report_id IN (?` + strings.Repeat(",?", len(ids)-1) + ")"
 	if _, err = tx.ExecContext(ctx, query, args...); err != nil {
 		return err
 	}

@@ -91,11 +91,11 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
  JOIN map_tile tile ON tile.id=m.target_tile_id AND tile.world_id=m.world_id AND tile.x=? AND tile.y=?
  WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
  AND m.target_city_id <=> ? AND m.march_type=? AND m.departure_at=? AND m.arrival_at=?
- AND (COALESCE(m.terms_snapshot->>'$.mode','')='raid')=?
+ AND COALESCE(m.terms_snapshot->>'$.mode','')=?
  AND COALESCE(m.terms_snapshot->>'$.gather.code','')=?
  AND m.terms_snapshot->>'$.troop_code'=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
 		saved.Preview.Quantity, saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
-		saved.Preview.Arrival, saved.Preview.Mode == modeRaid, saved.Preview.ResourceCode, saved.Code, saved.Preview.CampCode).Scan(&matches)
+		saved.Preview.Arrival, storedMarchMode(saved.Preview.Mode), saved.Preview.ResourceCode, saved.Code, saved.Preview.CampCode).Scan(&matches)
 	if err != nil {
 		return false, err
 	}

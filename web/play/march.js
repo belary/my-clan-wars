@@ -3,6 +3,7 @@
 // duplicate browser writes. MySQL still arbitrates different clients.
 let march=null
 const marchErrors={
+ siege_protected:'争夺城仍在占领保护期，请查看世界目标倒计时。',
  gather_busy:'本城已有采集队，归队后才可再派。请在行军与战报查看进度。',
  gather_recovering:'此资源点正在恢复，请在地图查看倒计时。',
  march_target_protected:'目标仍在建城后的 24 小时新手保护期内，请选择其他城市。',
@@ -43,9 +44,9 @@ function marchRead(s){
  const b=JSON.parse(raw)
  const decimal=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
  const camp=b?.target_type==='camp'
- const raid=b?.mode==='raid',gather=b?.mode==='gather'
+ const raid=b?.mode==='raid',gather=b?.mode==='gather',siege=b?.mode==='siege'
  if(gather&&(b.target_type!=='resource'||!resourceKeys.includes(b.resource_code)||'target_city_id' in b||'camp_code' in b))throw Error()
- if(!b||Object.keys(b).length!==(camp||gather?8:7)+(b.scout===true?1:0)+(raid||gather?1:0)||('mode' in b&&(!raid&&!gather||'scout' in b))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+ if(!b||Object.keys(b).length!==(camp||gather?8:7)+(b.scout===true?1:0)+(raid||gather||siege?1:0)||('mode' in b&&(!raid&&!gather&&!siege||'scout' in b||siege&&camp))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
     !decimal(b.quantity)||!gather&&(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
        :!decimal(b.target_city_id)||'target_type' in b||'camp_code' in b)||
     typeof b.troop_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.troop_code)||
@@ -89,7 +90,7 @@ function marchRender(){
  $('marchCancel').textContent=s.pending||s.busy?'关闭':'取消'
  const mission=$('marchMission')
  const scout=mission.value==='scout'
- $('marchConfirm').textContent=mission.value==='gather'?'确认采集':scout?'确认侦察':mission.value==='raid'?'确认袭掠':'确认出征'
+ $('marchConfirm').textContent=mission.value==='siege'?'确认攻城':mission.value==='gather'?'确认采集':scout?'确认侦察':mission.value==='raid'?'确认袭掠':'确认出征'
  $('marchQuantity').readOnly=scout
  if(scout)$('marchQuantity').value='1'
  $('marchActive').textContent=c.active_march?marchCounts(c,s.limits):''
@@ -130,7 +131,8 @@ function marchMapSelection(){
   $('raidMap').hidden=$('scoutMap').hidden=true
   return
  }
- button.hidden=camp?false:!focusCell.name||(home.x===focusCell.x&&home.y===focusCell.y)
+ const own=online.guide.cities?.some(c=>c.x===focusCell.x&&c.y===focusCell.y)
+ button.hidden=camp?false:!focusCell.name||own||(home.x===focusCell.x&&home.y===focusCell.y)
  button.textContent=camp?'讨伐营地':'选择出征目标'
  button.disabled=!!camp&&campClock(camp)>0
  $('raidMap').hidden=button.hidden
@@ -171,7 +173,9 @@ function marchConnect(city){
  }
  s.openTarget=openTarget
  // The existing map updates its selection for clicks, keyboard and jumps.
- new MutationObserver(marchMapSelection).observe($('landPosition'),{childList:true})
+ const selection=new MutationObserver(marchMapSelection)
+ selection.observe($('landPosition'),{childList:true})
+ online.cityLifetime.signal.addEventListener('abort',()=>selection.disconnect(),{once:true})
  $('marchFields').oninput=()=>{marchInvalidate();marchText('');marchRender()}
  $('marchCancel').onclick=()=>$('marchDialog').close()
  $('marchDialog').onclose=()=>{marchInvalidate();marchRender()}
@@ -205,6 +209,7 @@ function marchSelection(){
  const camp=typeof campAt==='function'?campAt(x,y):null
  if($('marchMission').value==='scout')sel.scout=true
  if($('marchMission').value==='raid')sel.mode='raid'
+ if($('marchMission').value==='siege')sel.mode='siege'
  if($('marchMission').value==='gather'){
   sel.mode='gather'
   sel.target_type='resource'
@@ -233,7 +238,7 @@ async function marchPreview(){
   const q=await gameAPI(online.path+'/marches/preview?'+new URLSearchParams(selection),null,AbortSignal.any([s.read.signal,AbortSignal.timeout(10000)]))
   if(!marchCurrent(s)||s.serial!==serial)return
   const camp=selection.target_type==='camp',gather=selection.mode==='gather'
-  if((q.mode==='gather')!==gather||q.resource_code!==selection.resource_code)throw Error()
+  if((q.mode==='siege')!==(selection.mode==='siege')||(q.mode==='gather')!==gather||q.resource_code!==selection.resource_code)throw Error()
   if((q.mode==='raid')!==(selection.mode==='raid')||q.scout!==selection.scout||q.target_type!==selection.target_type||q.camp_code!==selection.camp_code)throw Error()
   s.quote={...selection,quote_version:q.quote_version}
   if(!camp&&!gather)s.quote.target_city_id=q.target_city_id
@@ -255,6 +260,7 @@ async function marchPreview(){
    (gather?'采集 ':q.scout?'侦察 ':q.mode==='raid'?'袭掠 ':'出征 ')+quantity+' 人 · 本兵种留守 '+q.remaining+' 人',
    '全军持续耗粮 '+trainingAmount(q.upkeep_per_hour)+' / 小时'+(q.scout?'': ' · 最大负重 '+trainingAmount(q.max_carry)),
    ...extra,
+   ...(q.mode==='siege'?['胜利后接管分城，占用唯一分城名额，无战利品。若途中目标易主，全队空手返程。']:[]),
    ...(q.mode==='raid'?[camp?'获胜时攻方战损减半，最多带走营地库存的一半。':'获胜时攻方战损减半，最多带走山洞保护后剩余资源的一半。']:[]),
    '单程 '+q.seconds+' 秒 · 预计到达 '+local(q.arrival_at),
    (q.scout||gather?'预计归队 ':'若有幸存者，预计返回 ')+local(q.expected_return_at)
@@ -341,7 +347,7 @@ async function marchResolve(s,send){
  if(!marchCurrent(s))return
  const terms=receipt.terms
  if(receipt.city_id!==online.city.id||receipt.troop_code!==b.troop_code||!terms||
-    (terms.mode==='raid')!==(b.mode==='raid')||(terms.mode==='gather')!==(b.mode==='gather')||
+    (terms.mode==='siege')!==(b.mode==='siege')||(terms.mode==='raid')!==(b.mode==='raid')||(terms.mode==='gather')!==(b.mode==='gather')||
     !['scout','x','y','quantity','target_city_id','target_type','camp_code','resource_code','quote_version'].every(k=>terms[k]===b[k])){
   marchText('回执与原出征不符，已保留原号，请核对城市状态。')
   return

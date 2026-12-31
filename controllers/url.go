@@ -77,6 +77,15 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city/governance/quote", ctl.GovernanceQuote)
 	g.GET("/worlds/:world/cities/:city/governance/result", ctl.GovernanceResult)
 	g.POST("/worlds/:world/cities/:city/governance", ctl.SwitchGovernance)
+	g.GET("/worlds/:world/cities/:city/alliance", ctl.Alliance)
+	g.POST("/worlds/:world/cities/:city/alliance", ctl.Alliance)
+	g.POST("/worlds/:world/cities/:city/alliance/capital", ctl.AllianceCapital)
+	g.GET("/worlds/:world/cities/:city/settlement", ctl.Settlement)
+	g.POST("/worlds/:world/cities/:city/settlement", ctl.Settlement)
+	g.POST("/worlds/:world/cities/:city/settlement/preview", ctl.PreviewSettlement)
+	g.GET("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
+	g.POST("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
+	g.POST("/worlds/:world/cities/:city/reinforcements/preview", ctl.PreviewReinforcement)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
@@ -138,6 +147,7 @@ var gameErrors = []struct {
 	{services.ErrExplorationTarget, 404, "exploration_target_unavailable", false},
 	{services.ErrExplorationNotReady, 409, "exploration_not_ready", false},
 	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
+	{services.ErrSiegeProtected, 409, "siege_protected", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},
 	{services.ErrMarchFull, 409, "march_full", false},
 	{services.ErrScoutProtected, 409, "scout_source_protected", false},

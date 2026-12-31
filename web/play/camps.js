@@ -17,12 +17,19 @@ function campMapVisible(){
  return document.querySelector('main').classList.contains('chart')
 }
 function campGuideKey(){
- return online.city.read_rev+':'+(online.city.play_speed||1)
+ return online.city.read_rev+':'+(online.city.play_speed||1)+':'+Math.floor(performance.now()/15000)
 }
 function campSetGuide(s,guide){
  s.clock=Date.parse(guide.server_time)
  s.start=performance.now()
  s.speed=online.city.play_speed||1
+ s.objective=guide.objective
+ if(JSON.stringify(guide.cities)!==JSON.stringify(online.guide.cities)){
+  online.guide.cities=guide.cities
+  renderCitySwitch()
+ }
+ online.guide.objective=guide.objective
+ renderSiegeObjective(s)
  const cells=new Map(guide.cells.filter(cell=>cell.camp||cell.resource).map(cell=>[cell.x+','+cell.y,cell]))
  for(const [key,button] of s.markers){
   const next=cells.get(key)
@@ -132,13 +139,44 @@ async function campCityChanged(){
   if(s.request===request)s.request=null
  }
 }
+function renderSiegeObjective(s){
+ const box=$('siegeObjective')
+ if(!box)return
+ const o=s.objective
+ box.hidden=false
+ const remaining=o?campClock({ready_at:o.protected_until}):0
+ $('siegeStatus').textContent=o
+  ?'世界目标 · '+o.name+'（'+o.x+'，'+o.y+'） · 城主 '+o.lord+(remaining?' · 保护剩余 '+clockLabel(remaining):' · 保护已结束')
+  :'世界目标 · 尚无争夺城。第一座分城建成后成为争夺目标。'
+ const jump=$('siegeLocate'),attack=$('siegeAttack')
+ jump.hidden=!o
+ attack.hidden=!o||o.owned||!online.guide.cities?.some(c=>c.capital&&c.id===online.city.id)
+ attack.disabled=remaining>0
+ jump.onclick=()=>{if(o)locate(at(o.x,o.y),true)}
+ attack.onclick=()=>{if(o)march?.openTarget(o.x,o.y,'siege')}
+}
 function campConnect(){
  const s=campMap={key:campGuideKey(),markers:new Map()}
  campSetGuide(s,online.guide)
- new MutationObserver(campDraw).observe($('townNames'),{childList:true})
- new MutationObserver(()=>void campCityChanged()).observe(document.querySelector('main'),{attributes:true,attributeFilter:['class']})
- new MutationObserver(campSelectionChanged).observe($('inspect'),{attributes:true,attributeFilter:['open']})
+ const mapObserver=new MutationObserver(campDraw)
+ const viewObserver=new MutationObserver(()=>void campCityChanged())
+ const inspectObserver=new MutationObserver(campSelectionChanged)
+ mapObserver.observe($('townNames'),{childList:true})
+ viewObserver.observe(document.querySelector('main'),{attributes:true,attributeFilter:['class']})
+ inspectObserver.observe($('inspect'),{attributes:true,attributeFilter:['open']})
  s.timer=setInterval(()=>{
-  if(!document.hidden&&campMapVisible())campDraw()
+  if(!document.hidden&&campMapVisible()){
+   campDraw()
+   renderSiegeObjective(s)
+   void campCityChanged()
+  }
  },1000)
+ online.cityLifetime.signal.addEventListener('abort',()=>{
+  s.request?.abort()
+  clearInterval(s.timer)
+  mapObserver.disconnect()
+  viewObserver.disconnect()
+  inspectObserver.disconnect()
+  $('campMarkers').replaceChildren()
+ },{once:true})
 }

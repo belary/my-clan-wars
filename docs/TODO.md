@@ -1,6 +1,6 @@
-# 研发待办 · 2026-12-30
+# 研发待办 · 2026-12-31
 
-[整体开发计划](DEVELOPMENT_PLAN.md) · [12-30 办公室交接](handoffs/2026-12-30-office.md#office-worktrees) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
+[整体开发计划](DEVELOPMENT_PLAN.md) · [G12 最新接手](handoffs/2026-12-31-g12.md) · [12-30 办公室交接](handoffs/2026-12-30-office.md#office-worktrees) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
 ## [战争决策与地图玩法](DEVELOPMENT_PLAN.md#gameplay) · 首批 6/6
 
@@ -47,10 +47,29 @@
 
 G09.1～G09.4 已通过。逐项进度见[设计清单](plans/2026-12-30-g09-city-governance.md#5-核心验收清单)和[独立库实测](VALIDATION.md#g09)。
 
-## 后续玩法 · G10 联盟与援军 · 待确认
+## 后续玩法 · G10 联盟与援军 · 验收 4/4
 
 - [x] 编写两人联盟、单队派驻、供粮、协防战损和撤回归队的[首版设计与验收清单](plans/2026-12-30-g10-alliance-and-reinforcements.md)。
-- [ ] 首版设计确认。实施和逐项验收进度以设计清单为准，当前 0/4。
+- [x] 首版设计确认。派出城按出发人数供粮到归队。
+- [x] [G10.1 结盟与权限](VALIDATION.md#g10-1)。
+- [x] [G10.2 派驻与供粮](VALIDATION.md#g10-2)。
+- [x] [G10.3 协防与战损](VALIDATION.md#g10-3)。
+- [x] [G10.4 撤回与恢复](VALIDATION.md#g10-4)。
+
+## 后续玩法 · G11 拓荒与分城 · 验收 4/4
+
+- [x] 首版设计确认，首都行宫 1 级解锁拓荒。[详细设计](plans/2026-12-31-g11-settlement-and-second-city.md)
+- [x] [G11.1 选址与发队](VALIDATION.md#g11-1)。
+- [x] [G11.2 成功建城与切换](VALIDATION.md#g11-2)。
+- [x] [G11.3 抢地与恢复](VALIDATION.md#g11-3)。
+- [x] [G11.4 两城独立经营和派队](VALIDATION.md#g11-4)。
+
+## 后续玩法 · G12 攻城占领与世界目标 · 验收 4/4
+
+- [x] [G12.1 目标与发兵](VALIDATION.md#g12-1)。
+- [x] [G12.2 多方争夺](VALIDATION.md#g12-2)。
+- [x] [G12.3 易主与夺回](VALIDATION.md#g12-3)。
+- [x] [G12.4 故障恢复与回归](VALIDATION.md#g12-4)。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 

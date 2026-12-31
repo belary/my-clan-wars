@@ -135,4 +135,9 @@ function explorationConnect(){
   if(speed!==(online.city.play_speed||1)||state.status==='outbound'&&remaining()===0)void refresh()
   if(dialog.open&&state.status==='outbound')render()
  },1000)
+ online.cityLifetime.signal.addEventListener('abort',()=>{
+  positions.disconnect()
+  clearInterval(timer)
+  marker.hidden=jump.hidden=true
+ },{once:true})
 }

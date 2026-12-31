@@ -55,12 +55,13 @@ func mistTile(seed int64, x, y int) (int, bool, string) {
 }
 
 type MapCell struct {
-	X        int          `json:"x"`
-	Y        int          `json:"y"`
-	Kind     string       `json:"kind"`
-	Village  string       `json:"village,omitempty"`
-	Resource *MapResource `json:"resource,omitempty"`
-	Camp     *MapCamp     `json:"camp,omitempty"`
+	X         int          `json:"x"`
+	Y         int          `json:"y"`
+	Kind      string       `json:"kind"`
+	Village   string       `json:"village,omitempty"`
+	Resource  *MapResource `json:"resource,omitempty"`
+	Camp      *MapCamp     `json:"camp,omitempty"`
+	Foundable bool         `json:"foundable,omitempty"`
 }
 
 type MistLevelInfo struct {
@@ -75,21 +76,24 @@ type MistBlueprint struct {
 	Levels       []MistLevelInfo `json:"levels"`
 }
 type MistGuide struct {
+	Objective   *SiegeObjective           `json:"objective,omitempty"`
 	ServerTime  time.Time                 `json:"server_time,omitzero"`
 	Home        MapCell                   `json:"home"`
 	Cells       []MapCell                 `json:"cells"`
 	Catalog     map[string]*MistBlueprint `json:"catalog"`
 	Exploration *ExplorationView          `json:"exploration,omitempty"`
+	Cities      []OwnedCity               `json:"cities"`
 }
 
 type mapTile struct {
 	MapCell
 	id       int64
 	occupied bool
+	canFound bool
 }
 
 func mistMapTiles(ctx context.Context, tx *sql.Tx, worldID int64, x, y int) ([]mapTile, error) {
-	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "map"), `SELECT t.id,t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(IF(c.status=1,c.name,NULL),''),c.id IS NOT NULL
+	rows, err := tx.QueryContext(sqlstats.Stage(ctx, "map"), `SELECT t.id,t.x,t.y,t.resource_bonus->>'$.kind',COALESCE(IF(c.status=1,c.name,NULL),''),c.id IS NOT NULL,t.can_found_city
  FROM map_tile t LEFT JOIN city c ON c.tile_id=t.id AND c.world_id=t.world_id
  WHERE t.world_id=? AND t.x BETWEEN ? AND ? AND t.y BETWEEN ? AND ? ORDER BY t.y,t.x`, worldID, max(0, x-8), x+8, max(0, y-4), y+4)
 	if err != nil {
@@ -99,7 +103,7 @@ func mistMapTiles(ctx context.Context, tx *sql.Tx, worldID int64, x, y int) ([]m
 	var tiles []mapTile
 	for rows.Next() {
 		var tile mapTile
-		if err = rows.Scan(&tile.id, &tile.X, &tile.Y, &tile.Kind, &tile.Village, &tile.occupied); err != nil {
+		if err = rows.Scan(&tile.id, &tile.X, &tile.Y, &tile.Kind, &tile.Village, &tile.occupied, &tile.canFound); err != nil {
 			return nil, err
 		}
 		if math.Hypot(float64(tile.X-x)/8, float64(tile.Y-y)/4) <= 1 {
@@ -138,6 +142,19 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 	if code != MistRuleset {
 		return out, ErrInvalid
 	}
+	out.Cities, err = ownedMistCities(ctx, tx, worldID, member)
+	if err != nil {
+		return out, err
+	}
+	out.ServerTime, err = s.businessTime(ctx, tx)
+	if err != nil {
+		return out, err
+	}
+	out.ServerTime = out.ServerTime.Truncate(time.Second)
+	out.Objective, err = siegeObjective(ctx, tx, worldID, member)
+	if err != nil {
+		return out, err
+	}
 	x, y := out.Home.X, out.Home.Y
 	tiles, err := mistMapTiles(ctx, tx, worldID, x, y)
 	if err != nil {
@@ -151,11 +168,6 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		for _, c := range placed {
 			ids = append(ids, c.tile.id)
 		}
-		now, err := s.businessTime(ctx, tx)
-		if err != nil {
-			return out, err
-		}
-		out.ServerTime = now.Truncate(time.Second)
 		open, canStart := explorationOpen(start, end, status, out.ServerTime)
 		exploration, err := explorationView(ctx, tx, worldID, member, cityID, x, y, out.ServerTime, open, canStart)
 		if err != nil {
@@ -191,6 +203,7 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		if camp, ok := camps[tile.id]; ok {
 			cell.Camp = &camp
 		}
+		cell.Foundable = capital && settlementTile(tile) && cell.Camp == nil && cell.Resource == nil
 		if cell.X == x && cell.Y == y {
 			out.Home.Kind = cell.Kind
 		}

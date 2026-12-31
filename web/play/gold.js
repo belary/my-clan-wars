@@ -1,6 +1,7 @@
 'use strict'
 // Shared by resource fields and village center. Quotes are fetched on demand.
 let gold=null
+let goldTimer
 const goldErrors={
  insufficient_gold:'金币不足，请继续等待或重新报价。',
  quote_changed:'价格已变化，请重新报价并确认。',
@@ -31,7 +32,9 @@ function goldJob(){
  return site?{...o,site}:null
 }
 async function goldBalance(){
+ const current=gold
  const balance=await gameAPI('/gold')
+ if(gold!==current)return
  if(gold)gold.balance=balance.balance
  goldRender()
 }
@@ -45,9 +48,9 @@ async function goldConnect(city){
  $('finishRetry').onclick=goldRetry
  gold.storageKey='mist.finish.v1:'+gold.context
  gold.pending=goldReadPending()
- setInterval(goldTick,200)
+ if(!goldTimer)goldTimer=setInterval(goldTick,200)
  $('finishDialog').oncancel=() => {gold.quote=null}
- window.addEventListener('hashchange',()=>{$('finishDialog').close();gold.quote=null;goldRender()})
+ window.addEventListener('hashchange',()=>{$('finishDialog').close();gold.quote=null;goldRender()},{signal:online.cityLifetime.signal})
  try{await goldBalance()}catch{goldText('金币余额暂时无法读取，请稍后重试。')}
  goldRender()
  if(gold.pending)await goldCheck()

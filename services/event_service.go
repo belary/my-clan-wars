@@ -64,6 +64,15 @@ func (s *GameService) processHead(ctx context.Context, worldID, scope, target in
 }
 
 func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, target, expected int64, source string) (bool, error) {
+	advanced, err := s.processScopedEvent(ctx, worldID, scope, target, expected, source, false)
+	var founding *settlementHead
+	if errors.As(err, &founding) {
+		return s.processScopedEvent(ctx, worldID, scope, target, founding.ID, source, true)
+	}
+	return advanced, err
+}
+
+func (s *GameService) processScopedEvent(ctx context.Context, worldID, scope, target, expected int64, source string, founding bool) (bool, error) {
 	if s.Ready != nil {
 		if err := s.Ready(ctx); err != nil {
 			return false, err
@@ -84,7 +93,12 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	}
 	defer tx.Rollback()
 	started := time.Now()
-	w, err := s.timedLock(ctx, tx, worldID, scope)
+	var w world
+	if founding {
+		w, err = lockSettlementScope(ctx, tx, worldID, scope)
+	} else {
+		w, err = s.timedLock(ctx, tx, worldID, scope)
+	}
 	if target != 0 && (errors.Is(err, ErrUnavailable) || errors.Is(err, ErrForbidden)) {
 		return false, ErrInvalid
 	}
@@ -143,14 +157,20 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	if expected != 0 && expected != e.ID {
 		return false, ErrBacklog
 	}
-	if e.Type == 3 {
+	if pairedEvent(e) {
 		return false, &pairedHead{e}
 	}
+	if e.Type == settlementArrivalEvent && !founding {
+		return false, &settlementHead{e.ID}
+	}
 	turn.setReadOnly(false)
+	var newCity int64
 	if w.Through.Valid && e.Due.Before(w.Through.Time) {
 		err = ErrTime
 	} else {
-		if e.Type == 4 {
+		if e.Type == settlementArrivalEvent || e.Type == settlementReturnEvent {
+			newCity, err = completeSettlement(ctx, tx, worldID, w, e, now)
+		} else if e.Type == 4 {
 			err = s.completeMarchReturn(ctx, tx, worldID, scope, w, e, now)
 		} else if e.Type == campArrivalEvent {
 			err = s.completeCampArrival(ctx, tx, w, e, now)
@@ -165,7 +185,7 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 	}
 	if err != nil {
 		tx.Rollback()
-		if Transient(err) || ctx.Err() != nil {
+		if errors.Is(err, ErrBacklog) || Transient(err) || ctx.Err() != nil {
 			return false, err
 		}
 		if recordErr := s.recordFailure(ctx, worldID, scope, e, err); recordErr != nil {
@@ -174,7 +194,7 @@ func (s *GameService) processScopedHead(ctx context.Context, worldID, scope, tar
 		return false, err
 	}
 	s.count("event_precommit")
-	if err = s.commitCity(ctx, tx, now, w, worldID, scope); err != nil {
+	if err = s.commitCities(ctx, tx, now, w, worldID, scope, newCity); err != nil {
 		return false, err
 	}
 	s.count("event_committed")
@@ -280,7 +300,7 @@ func (s *GameService) recordFailure(ctx context.Context, worldID, scope int64, f
 	}
 	defer tx.Rollback()
 	var w world
-	if failed.Type == 3 {
+	if pairedEvent(failed) {
 		w, _, _, err = lockMistPair(ctx, tx, worldID, failed.City, failed.Peer)
 		if err == nil {
 			peer, peerErr := head(ctx, tx, worldID, failed.Peer, w.Code)

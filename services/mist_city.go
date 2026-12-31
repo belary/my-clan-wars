@@ -65,15 +65,19 @@ func initMistBuildings(ctx context.Context, tx *sql.Tx, ruleset, city int64) err
 	return nil
 }
 func initMistCity(ctx context.Context, tx *sql.Tx, world, ruleset, city int64, now time.Time) error {
+	const stock = 750 * models.Unit
+	return initMistCityWithGoods(ctx, tx, world, ruleset, city, models.Goods{Wood: stock, Clay: stock, Iron: stock, Crop: stock}, now)
+}
+
+func initMistCityWithGoods(ctx context.Context, tx *sql.Tx, world, ruleset, city int64, goods models.Goods, now time.Time) error {
 	if err := initMistBuildings(ctx, tx, ruleset, city); err != nil {
 		return err
 	}
-	const stock = 750 * models.Unit
-	initial := models.MistEconomy{Balance: models.Goods{Wood: stock, Clay: stock, Iron: stock, Crop: stock}, SettledAt: now}
+	initial := models.MistEconomy{Balance: goods, SettledAt: now}
 	if err := citystate.Insert(ctx, tx, city, initial); err != nil {
 		return err
 	}
-	return models.MistLedger(ctx, tx, world, city, 3, city, 1, 5, models.Goods{}, models.Goods{Wood: stock, Clay: stock, Iron: stock, Crop: stock}, now)
+	return models.MistLedger(ctx, tx, world, city, 3, city, 1, 5, models.Goods{}, goods, now)
 }
 
 func instanceNo(code string, slot int) int {

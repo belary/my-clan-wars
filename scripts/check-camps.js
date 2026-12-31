@@ -25,7 +25,7 @@ async function main(){
    await page.locator('#connect').waitFor({state:'hidden'})
    if(!page.url().endsWith('#world'))await page.click('#worldTab')
    await page.locator('.campMarker:visible').first().waitFor()
-   assert.equal(await page.locator('.campMarker').count(),5)
+   assert.equal(await page.locator('.campMarker[data-camp]').count(),5)
   }
   async function advance(at){
    const result=await page.request.post(base+'/__g04-clock?at='+at,{headers})
@@ -80,7 +80,7 @@ async function main(){
   }
   if(mission==='scout'||mission==='raid'){
    await page.click('#scoutMap')
-   await detail('#marchSlots','侦察队 0/3 · 攻击队 0/5')
+   await detail('#marchSlots','侦察队 0/3 · 攻击队（含采集） 0/5')
    assert.equal(await page.inputValue('#marchQuantity'),'1')
    await page.click('#marchPreview')
    await visible('#marchConfirm')
@@ -101,7 +101,7 @@ async function main(){
    await detail('#dispatchRows','库存 30 / 10 / 8 / 24 · 合计 72')
    const raid=mission==='raid'
    await page.getByRole('button',{name:raid?'准备袭掠':'准备讨伐'}).click()
-   await detail('#marchSlots','侦察队 1/3 · 攻击队 0/5')
+   await detail('#marchSlots','侦察队 1/3 · 攻击队（含采集） 0/5')
    await page.click('#marchPreview')
    await visible('#marchConfirm')
    await detail('#marchTerms','攻击队已用 0/5')
@@ -114,9 +114,9 @@ async function main(){
    await detail('#marchMessage','已受理行军')
    await page.waitForFunction(()=>!march.busy)
    await page.click('#marchCancel')
-   await detail('#marchActive','侦察队 1/3 · 攻击队 1/5')
+   await detail('#marchActive','侦察队 1/3 · 攻击队（含采集） 1/5')
    await advance(seconds(receipt.terms.expected_return_at))
-   await detail('#marchActive','侦察队 0/3 · 攻击队 1/5')
+   await detail('#marchActive','侦察队 0/3 · 攻击队（含采集） 1/5')
    if(raid){
     await advance(seconds(battle.terms.arrival_at))
     await detail('#battleHint','哥布林营地 · 袭掠胜利')
@@ -176,7 +176,7 @@ async function main(){
   await detail('#campStatus','可讨伐')
   await page.click('#fieldsTab')
   await page.click('#battleHint')
-  await detail('#dispatchRows','攻方参战 1 人，损失 1 人')
+  await detail('#dispatchRows','参战 1 人，损失 1 人')
   await detail('#dispatchRows','战利品 0 / 0 / 0 / 0')
   await page.click('#dispatchClose')
   await page.click('#worldTab')

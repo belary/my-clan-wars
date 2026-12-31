@@ -27,7 +27,7 @@
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
 | [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](VALIDATION.md#w09) |
 | [站内战果提醒](VALIDATION.md#battle-notifications) | 4/4。战报与双方提醒同事务落库，按本城显示未读数，双方独立已读。与 S12、W07～W09 分开计数 |
-| [下一阶段玩法](#gameplay) | G06、G07、G08 已验收，[G09](plans/2026-12-30-g09-city-governance.md)开发版 v23，[核心验收](VALIDATION.md#g09) 4/4。[G10 设计与清单](plans/2026-12-30-g10-alliance-and-reinforcements.md)待确认 |
+| [下一阶段玩法](#gameplay) | 当前开发版 v26。G11 拓荒与分城已验收，G12 攻城占领与世界目标通过首版验收 4/4。[G12 实测](VALIDATION.md#g12) |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 
 <a id="gameplay"></a>
@@ -47,7 +47,9 @@
 
 试玩反馈用于校准战利品、训练和耗粮。当前首批为 6/6，G07、G08 与 G09 已独立交付。[采集试玩](STARTUP_AND_UPGRADE.md#g07-play) · [雾海探索试玩](STARTUP_AND_UPGRADE.md#g08-play) · [城市治理试玩](STARTUP_AND_UPGRADE.md#g09-play)
 
-G10 联盟与援军进入首版评审，拟验证两人结盟、派驻协防、战损归属和撤回归队。确认后按清单实施。后续依次评估 G11 拓荒与分城、G12 攻城占领与世界目标。[G10 详细设计与验收清单](plans/2026-12-30-g10-alliance-and-reinforcements.md)
+G10 联盟与援军首版通过 4/4，覆盖两人结盟、单队派驻、固定供粮、协防与归队。G11 首都行宫 1 级开放拓荒，已通过选址与发队、建城与切换、抢地与恢复、两城独立经营和派队四项。[G11 详细设计与验收清单](plans/2026-12-31-g11-settlement-and-second-city.md)
+
+G12 复用双城事件队列，多方可同时攻打争夺城，逐场结算并处理易主后的撤回、订单和权限。独立库、Chrome、Pulsar 通过首版核心验收。[G12 设计与验收清单](plans/2026-12-31-g12-siege-and-world-objective.md) · [本次交付与接手](handoffs/2026-12-31-g12.md)
 
 **后续战斗数值优化备选（待评审）**　参考历史社区研究，先收集试玩反馈并做代表性数值对照，再确认是否实施。当前沿用 G05/G06 规则、Actor、双城事务和事件调度。[步骑混编加权、非线性伤亡、独立袭掠曲线及混编损失取整](plans/2026-12-29-gameplay-roadmap.md#combat-number-candidates)
 

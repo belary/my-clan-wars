@@ -39,7 +39,7 @@ const goldAuditSQL = `
 WITH history AS (
     SELECT l.world_player_id AS member,l.delta,l.balance_before,
         LAG(l.balance_after,1,0) OVER (PARTITION BY l.world_player_id ORDER BY l.id) AS previous,
-        CASE WHEN p.revision IS NULL OR c.id IS NULL THEN 1
+        CASE WHEN p.revision IS NULL OR c.id IS NULL OR (l.reason IN (1,2) AND (NOT c.is_capital OR c.world_player_id<>l.world_player_id)) THEN 1
              WHEN l.reason IN (1,2) THEN
                 (p.grant_enabled<>1 OR l.grant_batch<>p.grant_batch OR l.grant_batch<>? OR l.delta<>?)
              WHEN l.reason=3 THEN (p.spend_enabled<>1 OR p.quote_version<>? OR l.delta<>? OR o.id IS NULL OR cmd.id IS NULL)
@@ -48,7 +48,7 @@ WITH history AS (
         END AS invalid
     FROM gold_ledger l
     LEFT JOIN world_gold_policy p ON p.world_id=l.world_id AND p.revision=l.policy_revision
-    LEFT JOIN city c ON c.id=l.city_id AND c.world_id=l.world_id AND c.world_player_id=l.world_player_id
+    LEFT JOIN city c ON c.id=l.city_id AND c.world_id=l.world_id
     LEFT JOIN game_order o ON o.id=l.order_id AND o.world_id=l.world_id AND o.city_id=l.city_id AND o.status=1
         AND o.gold_ledger_id=l.id AND o.completed_at=l.effective_at
     LEFT JOIN command_request cmd ON cmd.world_id=l.world_id AND cmd.world_player_id=l.world_player_id

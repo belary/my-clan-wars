@@ -32,13 +32,17 @@ func (s *GameService) History(ctx context.Context, worldID, playerID, cityID, be
 		return out, err
 	}
 	defer tx.Rollback()
-	if _, _, err = authorize(ctx, tx, worldID, playerID, cityID); err != nil {
+	member, _, err := authorize(ctx, tx, worldID, playerID, cityID)
+	if err != nil {
 		return out, err
 	}
 	q := `SELECT o.id,o.building_id,o.target_level,o.status,o.start_at,o.finish_at,o.completed_at
  FROM game_order o JOIN city_building cb ON cb.id=o.building_id AND cb.city_id=o.city_id
- WHERE o.city_id=? AND o.world_id=? AND o.queue_type=1 AND o.status=1`
-	args := []any{cityID, worldID}
+ WHERE o.city_id=? AND o.world_id=? AND o.queue_type=1 AND o.status=1
+ AND (NOT EXISTS (SELECT 1 FROM city WHERE id=o.city_id AND occupation_report_id>0)
+ OR EXISTS(SELECT 1 FROM command_request req WHERE req.world_id=o.world_id AND req.world_player_id=?
+ AND req.command_type=1 AND req.effective_at=o.start_at AND req.result->>'$.id'=CAST(o.id AS CHAR)))`
+	args := []any{cityID, worldID, member}
 	if before != 0 {
 		q += " AND o.id<?"
 		args = append(args, before)

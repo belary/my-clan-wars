@@ -196,7 +196,7 @@ func (s *GameService) StartExploration(ctx context.Context, t TrainingTarget, re
 	if err != nil {
 		return out, err
 	}
-	err = s.explorationCommand(ctx, t, key, explorationStartCommand, &out, func(tx *sql.Tx, w world, at time.Time) (int64, error) {
+	err = s.mistCommand(ctx, t, key, explorationStartCommand, &out, func(tx *sql.Tx, w world, at time.Time) (int64, error) {
 		_, canStart := explorationOpen(w.Start, w.End, w.Status, at)
 		if !canStart {
 			return 0, ErrUnavailable
@@ -248,7 +248,7 @@ func (s *GameService) ChooseExploration(ctx context.Context, t TrainingTarget, r
 	if err != nil {
 		return out, err
 	}
-	err = s.explorationCommand(ctx, t, key, explorationChoiceCommand, &out, func(tx *sql.Tx, w world, at time.Time) (int64, error) {
+	err = s.mistCommand(ctx, t, key, explorationChoiceCommand, &out, func(tx *sql.Tx, w world, at time.Time) (int64, error) {
 		r, err := readExploration(ctx, tx, t.World, w.State.Member, true)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && (r.id != id || r.city != t.City) {
 			return 0, ErrPrivateMissing
@@ -320,7 +320,7 @@ func creditExploration(ctx context.Context, tx *sql.Tx, t TrainingTarget, key bu
 
 // apply returns the reserved command ID when the choice needs a ledger source.
 // Exploration admission has no resource writes and stores its final receipt directly.
-func (s *GameService) explorationCommand(ctx context.Context, t TrainingTarget, key buildKey, kind int, out any,
+func (s *GameService) mistCommand(ctx context.Context, t TrainingTarget, key buildKey, kind int, out any,
 	apply func(*sql.Tx, world, time.Time) (int64, error)) error {
 	replay := func(tx *sql.Tx) (bool, error) {
 		member, _, err := authorize(ctx, tx, t.World, t.Player, t.City)

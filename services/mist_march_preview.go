@@ -30,6 +30,7 @@ type MarchTarget struct{ World, Player, City int64 }
 
 const (
 	modeAttack    = "attack"
+	modeSiege     = "siege"
 	modeRaid      = "raid"
 	modeScout     = "scout"
 	raidMarchType = 2
@@ -64,8 +65,8 @@ func (c *MarchSelection) normalize() bool {
 	case modeScout:
 		c.Scout = true
 		c.Mode = ""
-	case modeAttack, modeRaid:
-		if c.Scout {
+	case modeAttack, modeRaid, modeSiege:
+		if c.Scout || c.Mode == modeSiege && c.TargetType != "" {
 			return false
 		}
 		if c.Mode == modeAttack {
@@ -106,19 +107,20 @@ type MarchPreview struct {
 }
 
 type marchSnapshot struct {
-	Gather    gatherTerms    `json:"gather,omitzero"`
-	Mode      string         `json:"mode,omitempty"`
-	Formula   string         `json:"formula"`
-	Published time.Time      `json:"published_at"`
-	Troop     int64          `json:"troop_id,string"`
-	Code      string         `json:"troop_code"`
-	Attack    int            `json:"attack"`
-	Defense   int            `json:"defense"`
-	Speed     int64          `json:"speed_milli"`
-	Carry     int64          `json:"carry_per_troop,string"`
-	Upkeep    int64          `json:"upkeep_per_troop,string"`
-	Seconds   int64          `json:"seconds"`
-	Camp      campDefinition `json:"camp,omitzero"`
+	TargetOccupation int64          `json:"target_occupation,string,omitempty"`
+	Gather           gatherTerms    `json:"gather,omitzero"`
+	Mode             string         `json:"mode,omitempty"`
+	Formula          string         `json:"formula"`
+	Published        time.Time      `json:"published_at"`
+	Troop            int64          `json:"troop_id,string"`
+	Code             string         `json:"troop_code"`
+	Attack           int            `json:"attack"`
+	Defense          int            `json:"defense"`
+	Speed            int64          `json:"speed_milli"`
+	Carry            int64          `json:"carry_per_troop,string"`
+	Upkeep           int64          `json:"upkeep_per_troop,string"`
+	Seconds          int64          `json:"seconds"`
+	Camp             campDefinition `json:"camp,omitzero"`
 }
 
 type marchPlan struct {
@@ -176,22 +178,31 @@ func loadMarchCity(ctx context.Context, tx *sql.Tx, worldID int64, id int64, x, 
 // The initial wood grant records the founding second in game time, including
 // accelerated saves. Only a committed PvP departure ends protection early.
 // Both preview and the locked acceptance path call this before removing troops.
-func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, target int64, at time.Time, scout bool) (bool, error) {
-	const protected = `(SELECT l.effective_at > ? AND NOT EXISTS (
+const protectedCapital = `(SELECT l.effective_at > ? AND NOT EXISTS (
   SELECT 1 FROM army_march m WHERE m.world_id=c.world_id AND m.world_player_id=c.world_player_id
   AND m.march_type IN (1,2) AND m.target_city_id IS NOT NULL)
- FROM city c JOIN resource_ledger l ON l.world_id=c.world_id AND l.city_id=c.id
-  AND l.source_type=3 AND l.source_id=c.id AND l.resource_type=1 AND l.line_no=1
+ FROM city c JOIN city capital ON capital.world_id=c.world_id AND capital.world_player_id=c.world_player_id AND capital.is_capital=1
+ JOIN resource_ledger l ON l.world_id=c.world_id AND l.city_id=capital.id
+  AND l.source_type=3 AND l.source_id=capital.id AND l.resource_type=1 AND l.line_no=1
  WHERE c.world_id=? AND c.id=?)`
-	const query = "SELECT " + protected + ", " + protected + `, EXISTS (
+
+func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, target int64, at time.Time, scout bool) (bool, error) {
+	const query = "SELECT " + protectedCapital + ", " + protectedCapital + `, EXISTS (
  SELECT 1 FROM battle_report WHERE world_id=? AND attacker_id=? AND defender_city_id=?
- AND report_type IN (1,2) AND battle_at>?)`
+ AND report_type IN (1,2) AND battle_at>?), EXISTS (
+ SELECT 1 FROM alliance_member a JOIN alliance_member b ON b.world_id=a.world_id AND b.alliance_id=a.alliance_id
+ JOIN alliance m ON m.world_id=a.world_id AND m.id=a.alliance_id AND m.status=1
+ JOIN city c ON c.world_id=b.world_id AND c.world_player_id=b.world_player_id
+ WHERE a.world_id=? AND a.world_player_id=? AND c.id=?)`
 	cutoff := at.Add(-24 * time.Hour)
-	var own, theirs, cooling bool
+	var own, theirs, cooling, allies bool
 	err := tx.QueryRowContext(ctx, query, cutoff, world, source, cutoff, world, target,
-		world, member, target, at.Add(-2*time.Hour)).Scan(&own, &theirs, &cooling)
+		world, member, target, at.Add(-2*time.Hour), world, member, target).Scan(&own, &theirs, &cooling, &allies)
 	if err != nil {
 		return false, err
+	}
+	if allies {
+		return false, ErrForbidden
 	}
 	if theirs {
 		return false, ErrMarchProtected
@@ -217,6 +228,7 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	var target mistMarchCity
 	var tile int64
 	var camp campDefinition
+	var occupation int64
 	if selection.Mode == modeGather {
 		tile, err = resolveGatherSite(ctx, tx, t, source, selection, state.Member, at)
 		if err != nil {
@@ -242,6 +254,14 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		}
 		if !target.Active || target.ID == t.City || target.Rule != w.Ruleset || target.Player == t.Player {
 			return out, ErrMarchTarget
+		}
+		if err = tx.QueryRowContext(ctx, "SELECT occupation_report_id FROM city WHERE id=?", target.ID).Scan(&occupation); err != nil {
+			return out, err
+		}
+		if selection.Mode == modeSiege {
+			if err = siegeAdmission(ctx, tx, t, state.Member, target.ID, at); err != nil {
+				return out, err
+			}
 		}
 	}
 	slots, err := loadMarchSlots(ctx, tx, t, state, tile, selection)
@@ -316,12 +336,12 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if err != nil {
 		return out, err
 	}
-	if selection.Scout {
+	if selection.Scout || selection.Mode == modeSiege {
 		terms.MaxCarry = 0
 	}
 	out.tile = tile
 	out.snapshot = marchSnapshot{
-		Mode: selection.Mode, Formula: mistBattleCountersVersion, Published: state.Published,
+		TargetOccupation: occupation, Mode: selection.Mode, Formula: mistBattleCountersVersion, Published: state.Published,
 		Troop: troopID, Code: troop.Code, Attack: troop.Attack, Defense: troop.Defense,
 		Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep, Seconds: terms.Seconds, Camp: camp,
 	}

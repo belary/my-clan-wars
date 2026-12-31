@@ -84,7 +84,8 @@ module.exports=async function checkDispatch({p,login,a,b,c,own,endpoint,headers,
  const ownBattle=reports.items.find(r=>r.role==='attacker')
  const other=await get(path(b,'reports')+'/'+ownBattle.id,1)
  const defense=other.items[0]
- const fields=['id','battle_at','winner','role','attackers','defenders','attacker_loss','defender_loss','loot']
+ const fields=['id','battle_at','winner','role','attackers','defenders','attacker_loss','defender_loss','loot',
+  'formula','attacker_troop','attack_power','defense_power','defender_troops']
  assert.deepEqual(Object.keys(defense).sort(),fields.sort())
  assert.equal(defense.role,'defender')
  assert.deepEqual({...defense,role:'attacker',march_id:ownBattle.march_id},ownBattle)
