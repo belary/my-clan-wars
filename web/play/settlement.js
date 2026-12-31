@@ -18,7 +18,7 @@ function renderCitySwitch(){
 function settlementMapSelection(){
  const s=settlement
  const candidate=s?.capital&&online.guide.cells.find(c=>c.foundable&&c.x===focusCell?.x&&c.y===focusCell?.y)
- $('settlementMap').hidden=!candidate||!!s?.view?.has_branch
+ $('settlementMap').hidden=!candidate||!!s?.view?.has_branch||s?.view?.next_strategic_slot===0||!!s?.view?.season_closed
  $('settlementMap').textContent=s?.view&&!s.view.residence?'行宫 1 级解锁拓荒':'可拓荒'
 }
 
