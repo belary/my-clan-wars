@@ -23,6 +23,10 @@ type SiegeObjective struct {
 }
 
 func siegeObjective(ctx context.Context, tx *sql.Tx, world, member int64) (*SiegeObjective, error) {
+	return loadSiegeObjective(ctx, tx, world, member, 0)
+}
+
+func loadSiegeObjective(ctx context.Context, tx *sql.Tx, world, member, target int64) (*SiegeObjective, error) {
 	var o SiegeObjective
 	var since time.Time
 	var validHistory bool
@@ -34,8 +38,8 @@ func siegeObjective(ctx context.Context, tx *sql.Tx, world, member int64) (*Sieg
  LEFT JOIN battle_report b ON b.id=c.occupation_report_id AND b.world_id=c.world_id AND b.defender_city_id=c.id AND b.result=1 AND b.attacker_id=c.world_player_id
  AND b.attacker_snapshot->>'$.terms.mode'='siege'
  LEFT JOIN mist_settlement s ON s.new_city_id=c.id AND s.world_id=c.world_id AND s.status=2
- WHERE c.world_id=? AND c.status=1 AND NOT c.is_capital
- ORDER BY c.id LIMIT 1`, member, world).Scan(&o.ID, &o.Name, &o.X, &o.Y, &o.Lord, &o.Occupied, &since, &validHistory)
+ WHERE c.world_id=? AND c.status=1 AND NOT c.is_capital AND (?=0 OR c.id=?)
+ ORDER BY c.id LIMIT 1`, member, world, target, target).Scan(&o.ID, &o.Name, &o.X, &o.Y, &o.Lord, &o.Occupied, &since, &validHistory)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -58,7 +62,19 @@ func siegeOutbound(ctx context.Context, tx *sql.Tx, world, member int64) (bool, 
 }
 
 func siegeEligibility(ctx context.Context, tx *sql.Tx, t MarchTarget, member, target int64, at time.Time) error {
-	o, err := siegeObjective(ctx, tx, t.World, member)
+	var season, bound bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mist_season WHERE world_id=?),
+ EXISTS(SELECT 1 FROM mist_strategic_city WHERE world_id=? AND city_id=?)`, t.World, t.World, target).Scan(&season, &bound); err != nil {
+		return err
+	}
+	if season && !bound {
+		return ErrMarchTarget
+	}
+	var specific int64
+	if season {
+		specific = target
+	}
+	o, err := loadSiegeObjective(ctx, tx, t.World, member, specific)
 	if err != nil {
 		return err
 	}

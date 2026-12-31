@@ -73,9 +73,11 @@ function settlementRemaining(s){
 function renderSettlement(s){
  if(!settlementCurrent(s))return
  const v=s.view,trip=v?.expedition
- const ready=v?.residence&&!v.has_branch&&(!trip||trip.status>=2)
+ const ready=v?.residence&&!v.has_branch&&v.next_strategic_slot!==0&&(!trip||trip.status>=2)
  let message='正在查询行宫…'
  if(v)message=ready?'选择一块空草地，木、泥、铁、粮各需 300。世界首座分城会成为争夺城。':'需要首都行宫 1 级。'
+ if(v?.next_strategic_slot===0)message='三座战略城均已建成，可前往地图攻城。'
+ else if(ready&&v.next_strategic_slot)message='选择空草地拓荒，木、泥、铁、粮各需 300。当前下一席为第 '+v.next_strategic_slot+' 座战略城，以抵达时为准。'
  if(ready&&!online.guide.cells.some(c=>c.foundable))message='视野内没有可拓荒的空草地。'
  if(trip){
   const pos='（'+trip.x+'，'+trip.y+'）'

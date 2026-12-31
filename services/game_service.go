@@ -335,6 +335,11 @@ func (s *GameService) join(ctx context.Context, worldID, playerID, factionID int
 		if expectedRule != "" && w.Code != expectedRule {
 			return ErrInvalid
 		}
+		if w.Code == MistRuleset {
+			if err := joinMistSeason(ctx, tx, worldID, now); err != nil {
+				return err
+			}
+		}
 		// A membership without a valid capital must never create another city.
 		var exists bool
 		if err := tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM world_player WHERE world_id=? AND player_id=?)", worldID, playerID).Scan(&exists); err != nil {

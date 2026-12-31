@@ -60,11 +60,12 @@ type SettlementReturn struct {
 }
 
 type SettlementView struct {
-	Residence  bool                  `json:"residence"`
-	HasBranch  bool                  `json:"has_branch"`
-	BranchID   int64                 `json:"branch_id,string,omitempty"`
-	ServerTime time.Time             `json:"server_time"`
-	Expedition *SettlementExpedition `json:"expedition,omitempty"`
+	NextStrategicSlot *int                  `json:"next_strategic_slot,omitempty"`
+	Residence         bool                  `json:"residence"`
+	HasBranch         bool                  `json:"has_branch"`
+	BranchID          int64                 `json:"branch_id,string,omitempty"`
+	ServerTime        time.Time             `json:"server_time"`
+	Expedition        *SettlementExpedition `json:"expedition,omitempty"`
 }
 
 type SettlementExpedition struct {
@@ -110,6 +111,11 @@ func (s *GameService) Settlement(ctx context.Context, t TrainingTarget) (Settlem
 	if err != nil {
 		return view, err
 	}
+	if season, slot, err := nextStrategicSlot(ctx, tx, t.World); err != nil {
+		return view, err
+	} else if season {
+		view.NextStrategicSlot = &slot
+	}
 	view.Residence, view.HasBranch, err = settlementRequirements(ctx, tx, t, member)
 	if err != nil {
 		return view, err
@@ -146,6 +152,11 @@ func (s *GameService) Settlement(ctx context.Context, t TrainingTarget) (Settlem
 
 func settlementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, member int64, stock models.MistEconomy, end sql.NullTime, x, y int, at time.Time) (SettlementQuote, int64, models.MistEconomy, error) {
 	var q SettlementQuote
+	if season, slot, err := nextStrategicSlot(ctx, tx, t.World); err != nil {
+		return q, 0, stock, err
+	} else if season && slot == 0 {
+		return q, 0, stock, ErrStrategicCitiesFull
+	}
 	residence, branch, err := settlementRequirements(ctx, tx, t, member)
 	if err != nil {
 		return q, 0, stock, err

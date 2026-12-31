@@ -24,6 +24,8 @@ function campSetGuide(s,guide){
  s.start=performance.now()
  s.speed=online.city.play_speed||1
  s.objective=guide.objective
+ s.season=guide.season
+ online.guide.season=guide.season
  if(JSON.stringify(guide.cities)!==JSON.stringify(online.guide.cities)){
   online.guide.cities=guide.cities
   renderCitySwitch()
@@ -142,6 +144,34 @@ async function campCityChanged(){
 function renderSiegeObjective(s){
  const box=$('siegeObjective')
  if(!box)return
+ const seasonBox=$('strategicCities')
+ if(s.season){
+  box.hidden=true
+  seasonBox.hidden=false
+  const capital=online.guide.cities?.some(c=>c.capital&&c.id===online.city.id)
+  seasonBox.replaceChildren(...s.season.cities.map(city=>{
+   const row=document.createElement('div')
+   const remaining=campClock({ready_at:city.protected_until})
+   const label=city.title+' · '+city.vp_per_hour+' 分/游戏小时'
+   row.textContent=label+(city.city_id?' · '+city.name+' ('+city.x+'，'+city.y+') · 城主 '+city.lord:' · 待拓荒')
+   if(!city.city_id)return row
+   if(remaining)row.append(' · 保护剩余 '+clockLabel(remaining))
+   const locateButton=document.createElement('button')
+   locateButton.textContent='定位'
+   locateButton.onclick=()=>locate(at(city.x,city.y),true)
+   row.append(' ',locateButton)
+   if(capital&&!city.owned){
+    const attackButton=document.createElement('button')
+    attackButton.textContent='攻城'
+    attackButton.disabled=remaining>0
+    attackButton.onclick=()=>march?.openTarget(city.x,city.y,'siege')
+    row.append(' ',attackButton)
+   }
+   return row
+  }))
+  return
+ }
+ seasonBox.hidden=true
  const o=s.objective
  box.hidden=false
  const remaining=o?campClock({ready_at:o.protected_until}):0

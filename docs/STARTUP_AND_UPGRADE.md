@@ -1,6 +1,10 @@
 # 雾海诸邦 · 启动与升级手册
 
-适用于 Windows 本地开发、试玩和隔离环境打包，最新开发源码迁移为 **26**。API、Worker、合并服务和金币管理命令均要求版本 26。日常功能开发从 `dev` 运行源码命令，解压后的命令见[包内启动清单](../deploy/START.md)。办公室原 v16、v19 试玩库使用[对应的历史构建和配置](handoffs/2026-12-30-office.md#office-worktrees)。
+适用于 Windows 本地开发、试玩和隔离环境打包，最新开发源码迁移为 **27**。API、Worker、合并服务和金币管理命令均要求版本 27。日常功能开发从 `dev` 运行源码命令，解压后的命令见[包内启动清单](../deploy/START.md)。办公室原 v16、v19 试玩库使用[对应的历史构建和配置](handoffs/2026-12-30-office.md#office-worktrees)。
+
+## G13 赛季世界开局
+
+在独立 v27 开发库使用 `-action init-mist -season-hours 72 -world mist-season -player player-a`。赛季时长默认建议 168 游戏小时，试玩可用 72 小时。用 `-season-harbor-vp`、`-season-fortress-vp`、`-season-temple-vp` 调整产率，省略时为 10、12、16。需要创建同一世界的其他开发玩家时，沿用同一世界名及配置，再替换 `-player`。首位玩家入场后开始倒计时。普通世界沿用不带赛季参数的命令。
 
 <a id="g12-play"></a>
 

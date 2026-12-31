@@ -117,6 +117,17 @@ func mistCatalog(dir fs.FS) ([]mistType, error) {
 }
 
 func (s *GameService) CreateMistWorld(ctx context.Context, name string, seed int64, dir fs.FS) (int64, error) {
+	return s.createMistWorld(ctx, name, seed, dir, nil)
+}
+
+func (s *GameService) CreateMistSeasonWorld(ctx context.Context, name string, seed int64, dir fs.FS, config MistSeasonConfig) (int64, error) {
+	if !config.valid() {
+		return 0, ErrInvalid
+	}
+	return s.createMistWorld(ctx, name, seed, dir, &config)
+}
+
+func (s *GameService) createMistWorld(ctx context.Context, name string, seed int64, dir fs.FS, config *MistSeasonConfig) (int64, error) {
 	if strings.TrimSpace(name) == "" || len([]rune(name)) > 64 {
 		return 0, ErrInvalid
 	}
@@ -124,7 +135,7 @@ func (s *GameService) CreateMistWorld(ctx context.Context, name string, seed int
 	if err != nil {
 		return 0, err
 	}
-	return s.createWorld(ctx, name, seed, id, true)
+	return s.createWorld(ctx, name, seed, id, true, config)
 }
 
 func (s *GameService) seedMist(ctx context.Context, dir fs.FS) (int64, error) {

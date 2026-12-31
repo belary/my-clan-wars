@@ -50,6 +50,10 @@ func run() error {
 	configPath := flag.String("config", "env/local/config.yaml", "YAML configuration")
 	action := flag.String("action", "serve", "migrate | init | migrate-mist | init-mist | serve | api | worker | gold-preview | gold-enable-grants | gold-disable-grants | gold-enable-spend | gold-disable-spend | gold-backfill | gold-audit")
 	worldName := flag.String("world", "dev-world", "development world name")
+	seasonHours := flag.Int("season-hours", 0, "init-mist season duration in game hours, zero for a standard world")
+	harborVP := flag.Int("season-harbor-vp", 10, "harbor points per game hour")
+	fortressVP := flag.Int("season-fortress-vp", 12, "fortress points per game hour")
+	templeVP := flag.Int("season-temple-vp", 16, "temple points per game hour")
 	uid := flag.String("player", "dev-player", "local player identifier")
 	playerID := flag.Int64("player-id", 0, "development token is bound to this player")
 	worldID := flag.Int64("world-id", 0, "numeric world ID for gold operations")
@@ -237,7 +241,13 @@ func run() error {
 	case "init", "init-mist":
 		var world int64
 		if *action == "init-mist" {
-			world, err = game.CreateMistWorld(ctx, *worldName, 42, os.DirFS("docs/design"))
+			if *seasonHours != 0 {
+				world, err = game.CreateMistSeasonWorld(ctx, *worldName, 42, os.DirFS("docs/design"), services.MistSeasonConfig{
+					DurationHours: *seasonHours, Rates: [3]int{*harborVP, *fortressVP, *templeVP},
+				})
+			} else {
+				world, err = game.CreateMistWorld(ctx, *worldName, 42, os.DirFS("docs/design"))
+			}
 		} else {
 			world, err = game.CreateDevWorld(ctx, *worldName, 42)
 		}

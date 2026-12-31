@@ -1,6 +1,6 @@
 # 战争与地图玩法后续开发计划
 
-2026-12-31 · 首批玩法进度 **6/6**。G07 独立验收 4/4，G08 验收 3/3，G09～G12 各验收 4/4，开发版 v26。[G13 战略城与赛季积分](2026-12-31-g13-strategic-cities-and-season-victory.md)待评审，未实施。
+2026-12-31 · 首批玩法进度 **6/6**。G07 独立验收 4/4，G08 验收 3/3，G09～G12 各验收 4/4，开发版 v27。[G13 战略城与赛季积分](2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，验收 1/4。
 
 12-30 历史基线 · G05、G06 均实施 4/4。G05 基线 `feat/w07-world-features-integration` / `baadb00` / MySQL v19，[G06](../VALIDATION.md#g06-4) 验收使用 v20，G08 合入时为 v22。
 
@@ -101,7 +101,7 @@
 | [G10 联盟与援军](2026-12-30-g10-alliance-and-reinforcements.md) | 两人结盟，向盟友派驻一队、协防并归队 | 开发版 v24，[核心验收](../VALIDATION.md#g10) 4/4。派出城按出发人数供粮到归队 |
 | [G11 拓荒与分城](2026-12-31-g11-settlement-and-second-city.md) | 首都行宫 1 级解锁，拓荒落城与切换经营 | 开发版 v25，[核心验收](../VALIDATION.md#g11) 4/4 |
 | [G12 攻城占领与世界目标](2026-12-31-g12-siege-and-world-objective.md) | 争夺同一座分城，多方同时出兵，按抵达顺序逐场结算 | 开发版 v26，[核心验收](../VALIDATION.md#g12) 4/4 |
-| [G13 战略城争夺与赛季胜利积分](2026-12-31-g13-strategic-cities-and-season-victory.md) | 两盟争三城，按实际控制时间累积积分，到期比总分 | 复用 G10～G12，建议一城占一个分城名额。设计待确认，未实施，0/4 |
+| [G13 战略城争夺与赛季胜利积分](2026-12-31-g13-strategic-cities-and-season-victory.md) | 两盟争三城，按实际控制时间累积积分，到期比总分 | 复用 G10～G12，一城占一个分城名额。G13.1 已通过，1/4 |
 
 <a id="combat-number-candidates"></a>
 

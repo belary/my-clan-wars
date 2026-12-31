@@ -93,11 +93,15 @@ func completeSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world,
 }
 
 func arriveSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world, e event, tile int64, validTile bool, trip SettlementExpedition, cargo models.Goods) (int64, error) {
+	season, slot, err := nextStrategicSlot(ctx, tx, worldID)
+	if err != nil {
+		return 0, err
+	}
 	var earlier bool
-	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mist_settlement s JOIN world_event ev
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mist_settlement s JOIN world_event ev
  ON ev.subject_id=s.id AND ev.world_id=s.world_id AND ev.city_id=s.city_id AND ev.subject_type=4 AND ev.event_type=7
- WHERE s.world_id=? AND s.tile_id=? AND s.status=0 AND ev.status IN (0,2)
- AND (ev.due_at,ev.priority,ev.id)<(?,?,?))`, worldID, tile, e.Due, e.Priority, e.ID).Scan(&earlier)
+ WHERE s.world_id=? AND (? OR s.tile_id=?) AND s.status=0 AND ev.status IN (0,2)
+ AND (ev.due_at,ev.priority,ev.id)<(?,?,?))`, worldID, season, tile, e.Due, e.Priority, e.ID).Scan(&earlier)
 	if err != nil {
 		return 0, err
 	}
@@ -113,7 +117,7 @@ func arriveSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world, e
 	if err != nil {
 		return 0, err
 	}
-	if blocked || !validTile {
+	if blocked || !validTile || season && slot == 0 {
 		if _, err = tx.ExecContext(ctx, "UPDATE mist_settlement SET status=1 WHERE id=?", e.Subject); err != nil {
 			return 0, err
 		}
@@ -130,6 +134,12 @@ func arriveSettlement(ctx context.Context, tx *sql.Tx, worldID int64, w world, e
 	}
 	if err = initMistCityWithGoods(ctx, tx, worldID, w.Ruleset, newCity, cargo, e.Due); err != nil {
 		return 0, err
+	}
+	if season {
+		if _, err := tx.ExecContext(ctx, `UPDATE mist_strategic_city SET city_id=?,settled_at=?
+ WHERE world_id=? AND slot=? AND city_id IS NULL`, newCity, e.Due, worldID, slot); err != nil {
+			return 0, err
+		}
 	}
 	_, err = tx.ExecContext(ctx, "UPDATE mist_settlement SET status=2,new_city_id=? WHERE id=?", newCity, e.Subject)
 	return newCity, err

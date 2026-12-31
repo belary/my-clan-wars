@@ -76,6 +76,7 @@ type MistBlueprint struct {
 	Levels       []MistLevelInfo `json:"levels"`
 }
 type MistGuide struct {
+	Season      *MistSeasonView           `json:"season,omitempty"`
 	Objective   *SiegeObjective           `json:"objective,omitempty"`
 	ServerTime  time.Time                 `json:"server_time,omitzero"`
 	Home        MapCell                   `json:"home"`
@@ -151,7 +152,10 @@ func (s *GameService) MistGuide(ctx context.Context, worldID, playerID, cityID i
 		return out, err
 	}
 	out.ServerTime = out.ServerTime.Truncate(time.Second)
-	out.Objective, err = siegeObjective(ctx, tx, worldID, member)
+	out.Season, err = mistSeasonView(ctx, tx, worldID, member)
+	if err == nil && out.Season == nil {
+		out.Objective, err = siegeObjective(ctx, tx, worldID, member)
+	}
 	if err != nil {
 		return out, err
 	}

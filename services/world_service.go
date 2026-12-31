@@ -90,10 +90,10 @@ func (s *GameService) CreateDevWorld(ctx context.Context, name string, seed int6
 	if err != nil {
 		return 0, err
 	}
-	return s.createWorld(ctx, name, seed, ruleset, false)
+	return s.createWorld(ctx, name, seed, ruleset, false, nil)
 }
 
-func (s *GameService) createWorld(ctx context.Context, name string, seed, ruleset int64, mist bool) (int64, error) {
+func (s *GameService) createWorld(ctx context.Context, name string, seed, ruleset int64, mist bool, season *MistSeasonConfig) (int64, error) {
 	ctx, cancelDatabase := s.databaseContext(ctx)
 	defer cancelDatabase()
 	conn, err := s.DB.Conn(ctx)
@@ -128,6 +128,11 @@ func (s *GameService) createWorld(ctx context.Context, name string, seed, rulese
 		if seed != existingSeed {
 			return 0, ErrConflict
 		}
+		if season != nil {
+			if err := checkSeasonConfig(ctx, tx, id, *season); err != nil {
+				return 0, err
+			}
+		}
 		return id, nil
 	}
 	if err != sql.ErrNoRows {
@@ -141,6 +146,11 @@ func (s *GameService) createWorld(ctx context.Context, name string, seed, rulese
 	id, err = r.LastInsertId()
 	if err != nil {
 		return 0, err
+	}
+	if season != nil {
+		if err := insertMistSeason(ctx, tx, id, *season); err != nil {
+			return 0, err
+		}
 	}
 	for y := 0; y < 128; y++ {
 		var slots []string
