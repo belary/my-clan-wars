@@ -86,6 +86,8 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
 	g.POST("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
 	g.POST("/worlds/:world/cities/:city/reinforcements/preview", ctl.PreviewReinforcement)
+	g.GET("/worlds/:world/cities/:city/market", ctl.Market)
+	g.POST("/worlds/:world/cities/:city/market/preview", ctl.PreviewMarket)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
@@ -149,6 +151,9 @@ var gameErrors = []struct {
 	{services.ErrExplorationResolved, 409, "exploration_resolved", false},
 	{services.ErrSeasonClosed, 409, "season_closed", false},
 	{services.ErrSeasonFinalizing, 503, "season_finalizing", true},
+	{services.ErrMarketRequired, 409, "market_required", false},
+	{services.ErrMarketMerchants, 409, "market_merchants", false},
+	{services.ErrMarketProtected, 409, "market_protected", false},
 	{services.ErrStrategicCitiesFull, 409, "strategic_cities_full", false},
 	{services.ErrSiegeProtected, 409, "siege_protected", false},
 	{services.ErrMarchCooldown, 409, "march_attack_cooldown", false},

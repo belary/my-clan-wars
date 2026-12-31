@@ -1,0 +1,60 @@
+CREATE TABLE mist_market_offer (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ world_id BIGINT UNSIGNED NOT NULL,
+ seller_city_id BIGINT UNSIGNED NOT NULL,
+ seller_member_id BIGINT UNSIGNED NOT NULL,
+ seller_occupation BIGINT UNSIGNED NOT NULL,
+ give_type TINYINT UNSIGNED NOT NULL,
+ give_amount BIGINT NOT NULL,
+ want_type TINYINT UNSIGNED NOT NULL,
+ want_amount BIGINT NOT NULL,
+ reserved_merchants TINYINT UNSIGNED NOT NULL CHECK (reserved_merchants BETWEEN 1 AND 20),
+ status TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ created_at DATETIME NOT NULL,
+ closed_at DATETIME NULL,
+ close_reason VARCHAR(24) NOT NULL DEFAULT '',
+ create_command_id BIGINT UNSIGNED NOT NULL UNIQUE,
+ accept_command_id BIGINT UNSIGNED NULL UNIQUE,
+ buyer_city_id BIGINT UNSIGNED NULL,
+ buyer_member_id BIGINT UNSIGNED NULL,
+ KEY idx_market_open (world_id,status,id),
+ KEY idx_market_seller (world_id,seller_city_id,status),
+ CHECK (give_type IN (1,6,3,4) AND want_type IN (1,6,3,4) AND give_type<>want_type
+     AND give_amount BETWEEN 1 AND 6000000000 AND want_amount BETWEEN 1 AND 6000000000),
+ CHECK ((status=0 AND closed_at IS NULL AND accept_command_id IS NULL AND buyer_city_id IS NULL AND buyer_member_id IS NULL)
+     OR (status=1 AND closed_at IS NOT NULL AND accept_command_id IS NOT NULL AND buyer_city_id IS NOT NULL AND buyer_member_id IS NOT NULL)
+     OR (status=2 AND closed_at IS NOT NULL AND accept_command_id IS NULL AND buyer_city_id IS NULL AND buyer_member_id IS NULL))
+) ENGINE=InnoDB;
+
+CREATE TABLE mist_caravan (
+ id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+ world_id BIGINT UNSIGNED NOT NULL,
+ command_id BIGINT UNSIGNED NOT NULL,
+ leg TINYINT UNSIGNED NOT NULL CHECK (leg IN (1,2)),
+ offer_id BIGINT UNSIGNED NULL,
+ source_city_id BIGINT UNSIGNED NOT NULL,
+ target_city_id BIGINT UNSIGNED NOT NULL,
+ source_member_id BIGINT UNSIGNED NOT NULL,
+ target_member_id BIGINT UNSIGNED NOT NULL,
+ source_occupation BIGINT UNSIGNED NOT NULL,
+ target_occupation BIGINT UNSIGNED NOT NULL,
+ receiver_member_id BIGINT UNSIGNED NULL,
+ receiver_occupation BIGINT UNSIGNED NULL,
+ cargo JSON NOT NULL,
+ merchant_count TINYINT UNSIGNED NOT NULL CHECK (merchant_count BETWEEN 1 AND 20),
+ capacity BIGINT NOT NULL CHECK (capacity>0),
+ speed_milli INT UNSIGNED NOT NULL CHECK (speed_milli>0),
+ departed_at DATETIME NOT NULL,
+ arrival_at DATETIME NOT NULL,
+ return_at DATETIME NOT NULL,
+ status TINYINT UNSIGNED NOT NULL DEFAULT 0,
+ received JSON NULL,
+ overflow JSON NULL,
+ UNIQUE KEY uk_caravan_command (command_id,leg),
+ UNIQUE KEY uk_caravan_offer (offer_id,leg),
+ KEY idx_caravan_source (world_id,source_city_id,status,id),
+ KEY idx_caravan_target (world_id,target_city_id,status,id),
+ CHECK (source_city_id<>target_city_id AND departed_at<arrival_at AND arrival_at<return_at),
+ CHECK ((status=0 AND receiver_member_id IS NULL AND receiver_occupation IS NULL AND received IS NULL AND overflow IS NULL)
+     OR (status IN (1,2) AND receiver_member_id IS NOT NULL AND receiver_occupation IS NOT NULL AND received IS NOT NULL AND overflow IS NOT NULL))
+) ENGINE=InnoDB;
