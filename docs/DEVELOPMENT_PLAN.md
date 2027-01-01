@@ -4,6 +4,8 @@
 
 **G18 双城来袭预警与联盟求援已完成，核心验收 4/4。** 开发版为 MySQL v32。下一阶段冻结新玩法、架构重构及性能专项，转入项目总结、个人学习和从初始城开始的独立赛季试玩。 [G18 验收](VALIDATION.md#g18)
 
+学习从组件职责与一笔开工指令开始，依次看城市事务、资源推算、重投恢复，再把这些规则对应到经营、混编战斗、后勤和赛季计分。每次讨论一道理解题。 [架构学习笔记](LEARN_ARCHITECTURE.md) · [玩法与数值笔记](LEARN_GAMEPLAY.md) · [独立赛季启动](STARTUP_AND_UPGRADE.md#season-play)
+
 **G17 首都调兵与分城常驻已完成，核心验收 4/4。** 起始基线为 `8a9de8c`、MySQL v30，验收使用 v31。已验证供粮交接、整队折返、同秒攻城顺序及三个账户联合守城。[G17 验收](VALIDATION.md#g17)
 
 [G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) **已完成，核心验收 4/4**。以 `c0a2de4`、MySQL v29 为基线。G16 验收库使用 MySQL v30。
