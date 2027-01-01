@@ -5,8 +5,11 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strconv"
+	"sync"
 	"testing"
 
+	"my-clan-wars/models"
 	"my-clan-wars/settings"
 )
 
@@ -46,6 +49,169 @@ func TestMySQLG18Overview(t *testing.T) {
 	page, err = f.s.DefenseOverview(ctx, MarchTarget(f.owner))
 	if err != nil || len(page.Items) != 1 || page.Items[0].City != f.owner.City {
 		t.Fatal("old occupation waves", page, err)
+	}
+}
+
+func TestMySQLG18Aid(t *testing.T) {
+	for _, scenario := range []string{"same-second", "race", "late", "ends-at-arrival", "cancelled"} {
+		t.Run(scenario, func(t *testing.T) {
+			f, homes := seasonFixture(t)
+			a, b, c := homes[0], homes[1], homes[2]
+			db, ctx := f.s.DB, t.Context()
+			al := createAlliance(t, f, a, b, "G18aid")
+			if _, err := f.s.ChangeAlliance(ctx, b, acceptAllianceCmd(al, a)); err != nil {
+				t.Fatal(err)
+			}
+			f.clock.Add(24 * 3600)
+			g16Found(t, f, a)
+			fort := g16Found(t, f, b)
+			f.clock.Add(7200)
+			g17Place(t, f, a, 60, 58)
+			g17Place(t, f, b, 63, 60)
+			g17Place(t, f, c, 57, 60)
+			g17Place(t, f, fort, 60, 60)
+			exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
+			exec(t, db, "UPDATE city_building SET level=5 WHERE city_id=? AND slot_no=2", c.City)
+			g16Roster(t, f, a, 4, 0)
+			g16Roster(t, f, fort, 2, 0)
+			g16Roster(t, f, c, 7, 2)
+			if scenario == "ends-at-arrival" {
+				g17Place(t, f, c, 46, 60)
+			}
+			sel := marchSelectionFor(t, f, fort.City, 0)
+			sel.Code, sel.Mode = "", modeSiege
+			sel.Troops = []MarchTroopSelection{{"obs_shield", 6}, {"obs_light_cav", 2}}
+			attack, wake := g16Attack(t, f, c, sel, "g18-siege")
+			homeHit, _ := hcSend(t, f, MarchTarget(c), b.City, 1, "g18-hit-home")
+			page, err := f.s.DefenseOverview(ctx, MarchTarget(b))
+			if err != nil || len(page.Items) != 2 {
+				t.Fatal(page, err)
+			}
+			for _, city := range page.Items {
+				cmd := DefenseRequestCommand{Request: "g18-help-home", Action: "publish", Target: city.City, Token: city.First.Token}
+				if city.City == fort.City {
+					cmd.Request = "g18-help-fort"
+				}
+				if _, err = f.s.ChangeDefenseRequest(ctx, b, cmd); err != nil {
+					t.Fatal(err)
+				}
+			}
+			page, err = f.s.DefenseOverview(ctx, MarchTarget(a))
+			if err != nil || len(page.Requests) != 2 {
+				t.Fatal(page, err)
+			}
+			makeCommand := func(r defenseRequest) ReinforcementCommand {
+				return ReinforcementCommand{Request: "g18-send-" + strconv.FormatInt(r.Version, 10), Action: "send", Alliance: al.Alliance, Peer: r.City,
+					Code: "obs_shield", Quantity: 4, Defense: r.Version}
+			}
+			fortRequest, homeRequest := page.Requests[0], page.Requests[1]
+			cmd := makeCommand(fortRequest)
+			net := scalar(t, db, "SELECT crop_rate FROM city_mist_stock WHERE city_id=?", a.City)
+			secondsUntilSend := attack.Preview.Arrival.Unix() - 1200
+			if scenario != "ends-at-arrival" {
+				f.clock.Store(secondsUntilSend)
+			}
+			q, err := f.s.PreviewReinforcement(ctx, a, cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario == "ends-at-arrival" {
+				if q.Coverage != "left" || q.Version != "" || !q.Leave.Equal(attack.Preview.Arrival) {
+					t.Fatal(q)
+				}
+				cmd.Quote = "stale-quote"
+				_, err = f.s.ChangeReinforcement(ctx, a, cmd)
+			} else {
+				if q.Coverage != "covered" || !q.Arrival.Equal(attack.Preview.Arrival) || q.Version == "" {
+					t.Fatal(q)
+				}
+				cmd.Quote = q.Version
+				switch scenario {
+				case "late":
+					f.clock.Add(1)
+					_, err = f.s.ChangeReinforcement(ctx, a, cmd)
+				case "cancelled":
+					cancel := DefenseRequestCommand{Request: "g18-cancel-aid", Action: "cancel", Target: fort.City, Version: fortRequest.Version}
+					if _, err = f.s.ChangeDefenseRequest(ctx, b, cancel); err != nil {
+						t.Fatal(err)
+					}
+					_, err = f.s.ChangeReinforcement(ctx, a, cmd)
+				}
+			}
+			if scenario == "same-second" {
+				team, err := f.s.ChangeReinforcement(ctx, a, cmd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				verifyG18FortAid(t, f, a, b, fort, cmd, team, attack, wake, net)
+				return
+			}
+			if scenario != "race" {
+				want := ErrDefenseWindow
+				if scenario == "cancelled" {
+					want = ErrQuoteChanged
+				}
+				if !errors.Is(err, want) || scalar(t, db, "SELECT COUNT(*) FROM city_reinforcement") != 0 ||
+					scalar(t, db, "SELECT SUM(quantity) FROM city_troop WHERE city_id=?", a.City) != 4 {
+					t.Fatal(scenario, err)
+				}
+				return
+			}
+			// Confirm two offers against the one slot. Use a separate quote for each city.
+			capital := makeCommand(homeRequest)
+			hq, err := f.s.PreviewReinforcement(ctx, a, capital)
+			if err != nil || hq.Coverage != "covered" || !hq.DefenseDue.Equal(homeHit.Preview.Arrival) {
+				t.Fatal(hq, err)
+			}
+			capital.Quote = hq.Version
+			var teams [2]ReinforcementTeam
+			var results [2]error
+			var wg sync.WaitGroup
+			for i, order := range []ReinforcementCommand{cmd, capital} {
+				wg.Go(func() { teams[i], results[i] = f.s.ChangeReinforcement(ctx, a, order) })
+			}
+			wg.Wait()
+			if (results[0] == nil) == (results[1] == nil) || scalar(t, db, "SELECT COUNT(*) FROM city_reinforcement") != 1 {
+				t.Fatal(teams, results)
+			}
+			for _, err := range results {
+				if err != nil && !errors.Is(err, ErrConflict) {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func verifyG18FortAid(t *testing.T, f *fixture, a, b, fort TrainingTarget, cmd ReinforcementCommand, team ReinforcementTeam, attack MarchReceipt, wake Wake, net int64) {
+	t.Helper()
+	ctx, db := t.Context(), f.s.DB
+	cancel := DefenseRequestCommand{Request: "g18-cancel-after-send", Action: "cancel", Target: fort.City, Version: cmd.Defense}
+	if _, err := f.s.ChangeDefenseRequest(ctx, b, cancel); err != nil {
+		t.Fatal(err)
+	}
+	if replay, err := f.s.ChangeReinforcement(ctx, a, cmd); err != nil || replay.ID != team.ID ||
+		scalar(t, db, "SELECT COUNT(*) FROM world_event WHERE subject_type=3 AND subject_id=? AND event_type=6", team.ID) != 1 {
+		t.Fatal(replay, err)
+	}
+	f.clock.Store(attack.Preview.Arrival.Unix())
+	if err := f.s.HandleWake(ctx, wake); err != nil {
+		t.Fatal(err)
+	}
+	if got := scalar(t, db, "SELECT quantity FROM city_reinforcement WHERE id=?", team.ID); got != 1 ||
+		scalar(t, db, "SELECT crop_rate FROM city_mist_stock WHERE city_id=?", a.City) != net ||
+		scalar(t, db, "SELECT reinforcement_id FROM battle_report WHERE march_id=?", attack.MarchID) != team.ID {
+		t.Fatal(got)
+	}
+	if n := scalar(t, db, "SELECT CAST(casualties->>'$.Defense' AS UNSIGNED) FROM battle_report WHERE march_id=?", attack.MarchID); n != 273 {
+		t.Fatal(n)
+	}
+	f.clock.Store(team.Return.Unix())
+	if err := f.s.HandleWake(ctx, hcEvent(t, f, team.ID, 6)); err != nil {
+		t.Fatal(err)
+	}
+	if n := scalar(t, db, "SELECT crop_rate FROM city_mist_stock WHERE city_id=?", a.City); n != net+3*models.Unit {
+		t.Fatal(n)
 	}
 }
 

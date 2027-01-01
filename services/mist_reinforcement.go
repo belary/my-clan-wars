@@ -27,6 +27,7 @@ type ReinforcementCommand struct {
 	Code     string `json:"troop_code"`
 	Quantity int64  `json:"quantity,string"`
 	Quote    string `json:"quote"`
+	Defense  int64  `json:"defense_version,string,omitempty"`
 }
 
 type ReinforcementQuote struct {
@@ -40,6 +41,8 @@ type ReinforcementQuote struct {
 	Leave      time.Time    `json:"leave_at"`
 	Return     time.Time    `json:"return_at"`
 	Version    string       `json:"quote"`
+	DefenseDue *time.Time   `json:"defense_due_at,omitempty"`
+	Coverage   string       `json:"coverage,omitempty"`
 	occupation sql.NullInt64
 }
 
@@ -236,8 +239,8 @@ func (s *GameService) PreviewReinforcement(ctx context.Context, t TrainingTarget
 
 func validReinforcement(t TrainingTarget, c ReinforcementCommand) bool {
 	return t.check() == nil && c.Peer > 0 && c.Peer != t.City && c.Alliance > 0 &&
-		(c.Action == "send" && c.Team == 0 && validTrainingCode(c.Code) && c.Quantity > 0 ||
-			c.Action == "recall" && c.Team > 0 && c.Code == "" && c.Quantity == 0 && c.Quote == "")
+		(c.Action == "send" && c.Team == 0 && validTrainingCode(c.Code) && c.Quantity > 0 && c.Defense >= 0 ||
+			c.Action == "recall" && c.Team > 0 && c.Code == "" && c.Quantity == 0 && c.Quote == "" && c.Defense == 0)
 }
 
 const reinforcementCitySelect = `SELECT c.id,c.name,t.x,t.y,c.world_player_id,IF(c.is_capital,NULL,c.occupation_report_id)
@@ -354,6 +357,22 @@ func reinforcementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, state 
 	if q.Return.Year() > 9999 || w.End.Valid && !q.Return.Before(w.End.Time) {
 		return q, troop, 0, ErrUnavailable
 	}
+	if c.Defense != 0 {
+		var due time.Time
+		err = tx.QueryRowContext(ctx, `SELECT r.due_at`+activeDefenseRequest+` AND r.target_city_id=? AND r.command_id=?
+ AND r.owner_member_id=? AND r.helper_member_id=?`, t.World, c.Alliance, at, c.Peer, c.Defense, mate, state.Member).Scan(&due)
+		if errors.Is(err, sql.ErrNoRows) {
+			return q, troop, 0, ErrQuoteChanged
+		}
+		if err != nil {
+			return q, troop, 0, err
+		}
+		q.DefenseDue = &due
+		q.Coverage = defenseCoverage(due, q.Arrival, q.Leave)
+		if q.Coverage != "covered" {
+			return q, troop, mate, nil
+		}
+	}
 	var targetMember int64
 	var occupation *int64
 	if q.occupation.Valid {
@@ -363,7 +382,8 @@ func reinforcementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, state 
 		World, Alliance, Source, Peer, Troop, Quantity, Remaining, Seconds, Food int64
 		TargetMember                                                             int64  `json:",omitempty"`
 		Occupation                                                               *int64 `json:",omitempty"`
-	}{t.World, c.Alliance, t.City, c.Peer, troop.Troop, c.Quantity, q.Remaining, q.Seconds, q.Food, targetMember, occupation})
+		Defense                                                                  int64  `json:",omitempty"`
+	}{t.World, c.Alliance, t.City, c.Peer, troop.Troop, c.Quantity, q.Remaining, q.Seconds, q.Food, targetMember, occupation, c.Defense})
 	q.Version = hash.hash
 	return q, troop, mate, err
 }
@@ -385,6 +405,9 @@ func (s *GameService) ChangeReinforcement(ctx context.Context, t TrainingTarget,
 		q, troop, mate, err := reinforcementPlan(ctx, tx, t, a, w, c, at)
 		if err != nil {
 			return err
+		}
+		if q.Coverage != "" && q.Coverage != "covered" {
+			return ErrDefenseWindow
 		}
 		if q.Version != c.Quote || mate != b.Member {
 			return ErrQuoteChanged

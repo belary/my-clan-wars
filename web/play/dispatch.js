@@ -50,7 +50,9 @@ function renderDefenseOverview(s,page){
   rows.replaceChildren(...page.items.map(city=>defenseAlertRow(s,city)),...requests.map(request=>defenseRequestRow(s,request)))
  }
  $('incomingAlert').hidden=!page.items.length&&!requests.length
+ $('incomingHeading').textContent=page.items.length?'敌军来袭':'盟友求援'
  $('incomingStatus').textContent=''
+ if(allianceDialog.open&&alliancePanel?.path===online.path)renderAllianceDefense(alliancePanel)
  const tick=()=>{
   const now=snapshot+(performance.now()-received)*(online.city.play_speed||1)
   for(const {time,due,button} of s.incomingClocks){
@@ -121,7 +123,8 @@ function defenseRequestRow(s,request){
  row.append((request.own?'已求援':request.lord+' 求援')+' · '+capitalLabel(request)+' · '+(request.siege?'攻城':'来袭')+' · ',time)
  s.incomingClocks.push({time,due:Date.parse(request.due_at)})
  if(request.own)defenseButton(row,'撤销求援',()=>void writeDefenseRequest(s,{action:'cancel',target_city_id:request.city_id,version:request.version}))
- else defenseButton(row,'查看求援',()=>$('allianceOpen').click())
+ else defenseButton(row,'查看求援',()=>void openDefenseResponse(request))
+ if(request.coverage)row.append(' · '+defenseCoverageLabel(request.coverage))
  return row
 }
 

@@ -14,6 +14,8 @@ import (
 
 const incomingSiege = " AND m.terms_snapshot->>'$.mode'='siege'"
 
+var ErrDefenseWindow = errors.New("reinforcement window does not cover the requested attack")
+
 type defenseWave struct {
 	X     int       `json:"x"`
 	Y     int       `json:"y"`
@@ -146,15 +148,16 @@ type DefenseRequestCommand struct {
 }
 
 type defenseRequest struct {
-	Version int64     `json:"version,string"`
-	City    int64     `json:"city_id,string"`
-	Name    string    `json:"city_name"`
-	Lord    string    `json:"lord"`
-	X       int       `json:"x"`
-	Y       int       `json:"y"`
-	Due     time.Time `json:"due_at"`
-	Siege   bool      `json:"siege,omitempty"`
-	Own     bool      `json:"own,omitempty"`
+	Version  int64     `json:"version,string"`
+	City     int64     `json:"city_id,string"`
+	Name     string    `json:"city_name"`
+	Lord     string    `json:"lord"`
+	X        int       `json:"x"`
+	Y        int       `json:"y"`
+	Due      time.Time `json:"due_at"`
+	Siege    bool      `json:"siege,omitempty"`
+	Own      bool      `json:"own,omitempty"`
+	Coverage string    `json:"coverage,omitempty"`
 }
 
 type defenseWaveKey struct {
@@ -206,16 +209,52 @@ func defenseRequests(ctx context.Context, tx *sql.Tx, world, alliance, member, h
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	var out []defenseRequest
 	for rows.Next() {
 		var r defenseRequest
 		if err = rows.Scan(&r.Version, &r.City, &r.Name, &r.Lord, &r.X, &r.Y, &r.Due, &r.Siege, &r.Own); err != nil {
+			rows.Close()
 			return nil, err
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	rows.Close()
+	if err = rows.Err(); err != nil || len(out) == 0 {
+		return out, err
+	}
+	var team ReinforcementTeam
+	err = team.scan(tx.QueryRowContext(ctx, reinforcementSelect+` AND r.active_alliance_id=?`, world, alliance))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if err == nil {
+		for i := range out {
+			r := &out[i]
+			expectedSource := member
+			if r.Own {
+				expectedSource = helper
+			}
+			switch {
+			case r.City != team.Target || team.sourceMember != expectedSource || team.TargetChanged:
+				r.Coverage = "occupied"
+			case team.Quantity == 0:
+				r.Coverage = "wiped"
+			default:
+				r.Coverage = defenseCoverage(r.Due, team.Arrival, team.Leave)
+			}
+		}
+	}
+	return out, nil
+}
+
+func defenseCoverage(due, arrival, leave time.Time) string {
+	if due.Before(arrival) {
+		return "late"
+	}
+	if !due.Before(leave) {
+		return "left"
+	}
+	return "covered"
 }
 
 func (s *GameService) ChangeDefenseRequest(ctx context.Context, t TrainingTarget, c DefenseRequestCommand) (struct {

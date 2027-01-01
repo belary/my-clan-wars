@@ -324,7 +324,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <div class="group" id="trialControls"><small>试玩 · 60 倍速</small><button id="mature" aria-pressed="false">繁荣预览</button><button id="reset">重置</button></div>
 </div>
 <aside id="incomingAlert" aria-label="敌军来袭" hidden>
-  <b>⚔ 敌军来袭</b>
+  <b id="incomingHeading">敌军来袭</b>
   <div id="incomingRows"></div>
   <span id="incomingStatus" role="status"></span>
 </aside>
@@ -563,7 +563,10 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   </form>
   <div id="operationPlans"></div>
  </section>
+ <div id="defenseRequests"></div>
  <section id="reinforcementForm" hidden>
+  <p id="defenseResponseLabel" hidden></p>
+  <button type="button" id="defenseFreeSend" hidden>改为自由派援</button>
   <div class="actions">
    <label>接收城 <select id="reinforcementDestination"></select></label>
    <label>派援军 <select id="reinforcementTroop"></select></label>

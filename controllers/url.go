@@ -187,6 +187,7 @@ var gameErrors = []struct {
 	{services.ErrFinishType, 409, "unsupported_building", false},
 	{services.ErrGoldFunds, 409, "insufficient_gold", false},
 	{services.ErrQuoteChanged, 409, "quote_changed", false},
+	{services.ErrDefenseWindow, 409, "defense_window", false},
 	{services.ErrBalanceChanged, 409, "balance_changed", false},
 	{context.DeadlineExceeded, 503, "database_timeout", true},
 	{context.Canceled, 503, "database_timeout", true},

@@ -30,9 +30,60 @@ function allianceError(error){
   march_protected:'双方均须结束新手保护。',
   march_disabled:'本世界暂停派出援军。',
   march_troops:'可用兵力不足。',
+  insufficient_troops:'可用兵力不足。',
+  defense_window:'驻防时间已无法覆盖本波来袭，请重新预览。',
   quote_changed:'派驻条件已变化，请重新预览。',
   request_id_conflict:'联盟或援军状态已变化，请刷新。'
  }[error.code]||error.message
+}
+
+const defenseCoverageLabel=status=>({
+ covered:'预计可参战',late:'抵达太晚',left:'届时已离城',wiped:'已无可战兵力',occupied:'名额已用于另一城'
+})[status]||''
+
+async function openDefenseResponse(request){
+ const capital=online.guide.cities?.find(city=>city.capital)
+ if(!capital)return
+ if(online.city.id!==capital.id)await switchCity(capital.id)
+ if(online.city.id!==capital.id||online.expired)return
+ await openAlliance()
+ const s=alliancePanel
+ if(s?.path===online.path&&settlement?.capital&&!request.coverage)chooseDefenseResponse(s,request)
+}
+
+function chooseDefenseResponse(s,request){
+ if(s.busy||s.pending||!Array.from($('reinforcementDestination').options).some(option=>option.value===request.city_id))return
+ s.defense=request
+ $('reinforcementDestination').value=request.city_id
+ clearReinforcementQuote()
+ renderAllianceDefense(s)
+ $('reinforcementQuantity').focus()
+}
+
+function renderAllianceDefense(s){
+ const root=$('defenseRequests')
+ const requests=dispatchState?.defensePage?.requests||[]
+ const key=JSON.stringify([requests,s.busy,!!s.pending,s.view?.current?.id,settlement?.capital,online.city.garrison?.length])
+ if(s.defenseRender!==key){
+  s.defenseRender=key
+  root.replaceChildren(...requests.map(request=>{
+   const card=document.createElement('article')
+   allianceLine(card,(request.own?'已求援':request.lord+' 求援')+' · '+capitalLabel(request)+' · '+allianceDate(request.due_at)+
+    (request.siege?' 攻城':' 来袭')+(request.coverage?' · '+defenseCoverageLabel(request.coverage):''))
+   if(!request.own&&settlement?.capital&&!request.coverage){
+    if(!online.city.garrison?.length)allianceLine(card,'首都没有可派兵力。')
+    else allianceButton(card,'按求援派援',()=>chooseDefenseResponse(s,request),s.busy||!!s.pending||!s.view?.current)
+   }
+   return card
+  }))
+ }
+ const label=$('defenseResponseLabel')
+ label.hidden=$('defenseFreeSend').hidden=!s.defense
+ if(s.defense)label.textContent='响应 '+capitalLabel(s.defense)+' · '+allianceDate(s.defense.due_at)
+ if(s.defense&&!requests.some(request=>request.version===s.defense.version)){
+  label.textContent+=' · 求援已结束，请重新选择。'
+  clearReinforcementQuote()
+ }
 }
 
 async function openAlliance(){
@@ -44,7 +95,15 @@ async function openAlliance(){
   try{alliancePanel.pending=JSON.parse(sessionStorage.getItem(key))}catch{}
   for(const id of ['allianceX','allianceY','allianceName','allianceTag'])$(id).value=''
  }
- if(!allianceDialog.open)allianceDialog.showModal()
+ if(!allianceDialog.open){
+  allianceDialog.showModal()
+  let ticks=0
+  allianceTimer=setInterval(()=>{
+   if(!allianceDialog.open)return
+   renderAllianceTimes()
+   if(++ticks%5===0)void refreshAlliance()
+  },1000)
+ }
  await refreshAlliance()
 }
 
@@ -121,6 +180,7 @@ function renderAlliance(){
  }
  $('reinforcementForm').hidden=!capital||busy||!targets.length||active||!troops.length
  $('reinforcementSend').disabled=!s.quote
+ renderAllianceDefense(s)
  for(const team of s.teams||[]){
   const item=document.createElement('article'),own=team.sent_by_me
   const remaining=team.status==='settled'?'归队 '+team.remaining:'余兵 '+team.remaining
@@ -254,8 +314,10 @@ async function allianceWrite(route,body){
  renderAlliance()
  try{
   const isPlan=s.pending.route==='/alliance/plans'
+  const isResponse=!!s.pending.body.defense_version
   await gameAPI(s.path+s.pending.route,s.pending.body)
   if(isPlan)clearOperationTarget(s)
+  if(isResponse)s.defense=null
   s.pending=null
   s.quote=null
   s.target=null
@@ -353,7 +415,12 @@ $('allianceInvite').onclick=()=>{
 }
 
 $('reinforcementTroop').onchange=clearReinforcementQuote
-$('reinforcementDestination').onchange=clearReinforcementQuote
+$('reinforcementDestination').onchange=()=>{
+ alliancePanel.defense=null
+ clearReinforcementQuote()
+ renderAllianceDefense(alliancePanel)
+}
+$('defenseFreeSend').onclick=()=>$('reinforcementDestination').onchange()
 $('reinforcementQuantity').oninput=clearReinforcementQuote
 $('reinforcementPreview').onclick=async()=>{
  const s=alliancePanel,a=s.view?.current,quantity=$('reinforcementQuantity')
@@ -361,25 +428,23 @@ $('reinforcementPreview').onclick=async()=>{
  clearReinforcementQuote()
  const body={action:'send',alliance_id:a.id,peer_city_id:$('reinforcementDestination').value,
   troop_code:$('reinforcementTroop').value,quantity:quantity.value}
+ if(s.defense)body.defense_version=s.defense.version
  try{
   const q=await gameAPI(s.path+'/reinforcements/preview',body)
-  if(alliancePanel!==s||quantity.value!==body.quantity||$('reinforcementTroop').value!==body.troop_code||$('reinforcementDestination').value!==body.peer_city_id)return
-  s.quote={...body,quote:q.quote}
+  if(alliancePanel!==s||quantity.value!==body.quantity||$('reinforcementTroop').value!==body.troop_code||
+   $('reinforcementDestination').value!==body.peer_city_id||s.defense?.version!==body.defense_version)return
+  s.quote=q.quote?{...body,quote:q.quote}:null
   $('reinforcementTerms').textContent='本城剩 '+q.remaining+' 人 · 单程 '+q.seconds+' 游戏秒 · 每小时供粮 '+trainingAmount(q.food_per_hour)+
    '，按出发人数算到归队。抵达 '+allianceDate(q.arrival_at)+'，自动离城 '+allianceDate(q.leave_at)+'，预计归队 '+allianceDate(q.return_at)+'。'
-  $('reinforcementSend').disabled=false
+  if(q.defense_due_at){
+   const seconds=(Date.parse(q.defense_due_at)-Date.parse(q.arrival_at))/1000
+   $('reinforcementTerms').textContent+=' '+(seconds===0?'预计同秒抵达':seconds>0?'提前 '+seconds+' 秒':'晚 '+(-seconds)+' 秒')+
+    ' · '+defenseCoverageLabel(q.coverage)+'。'
+  }
+  $('reinforcementSend').disabled=!s.quote
  }catch(error){allianceMessage(allianceError(error))}
 }
 $('reinforcementSend').onclick=()=>{if(alliancePanel.quote)void allianceWrite('/reinforcements',alliancePanel.quote)}
 let allianceTimer
 allianceDialog.addEventListener('close',()=>{clearInterval(allianceTimer);allianceTimer=null})
-$('allianceOpen').addEventListener('click',()=>{
- if(allianceTimer)return
- let ticks=0
- allianceTimer=setInterval(()=>{
-  if(!allianceDialog.open)return
-  renderAllianceTimes()
-  if(++ticks%5===0)void refreshAlliance()
- },1000)
-})
 })
