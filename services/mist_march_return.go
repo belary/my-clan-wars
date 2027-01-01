@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -13,13 +14,21 @@ import (
 	"my-clan-wars/models"
 )
 
+type marchReturnedTroop struct {
+	Troop     int64  `json:"troop_id,string"`
+	Code      string `json:"troop_code"`
+	Survived  int64  `json:"survived,string"`
+	Accepted  int64  `json:"quantity,string"`
+	Disbanded int64  `json:"disbanded,string"`
+}
 type marchReturnResult struct {
-	Disbanded int64        `json:"disbanded,string,omitempty"`
-	Troop     int64        `json:"troop_id,string"`
-	Quantity  int64        `json:"quantity,string"`
-	Received  models.Goods `json:"received"`
-	Overflow  models.Goods `json:"overflow"`
-	At        time.Time    `json:"returned_at"`
+	Troops    []marchReturnedTroop `json:"troops,omitempty"`
+	Disbanded int64                `json:"disbanded,string,omitempty"`
+	Troop     int64                `json:"troop_id,string"`
+	Quantity  int64                `json:"quantity,string"`
+	Received  models.Goods         `json:"received"`
+	Overflow  models.Goods         `json:"overflow"`
+	At        time.Time            `json:"returned_at"`
 }
 
 // The immutable report is checked against deterministic inputs, not against a
@@ -159,35 +168,61 @@ func (s *GameService) completeMarchReturn(ctx context.Context, tx *sql.Tx, world
 	if err = models.MistLedger(ctx, tx, worldID, city, 2, e.ID, 2, 4, settled.Balance, returned.Stock.Balance, e.Due); err != nil {
 		return err
 	}
-	var atHome int64
-	for _, g := range src.Garrison {
-		if g.Troop == m.Terms.Troop {
-			atHome = g.Quantity
-		}
+	result := marchReturnResult{Troop: m.Terms.Troop, Received: returned.Received, Overflow: returned.Overflow, At: e.Due}
+	groups := m.liveRoster()
+	if len(groups) == 0 {
+		groups = []models.GarrisonTroop{{Troop: m.Terms.Troop, Code: m.Terms.Code, Quantity: m.Quantity, Upkeep: m.Terms.Upkeep}}
 	}
-	accepted := m.Quantity
+	if len(m.Rows) > 0 && len(groups) == 2 && m.Terms.Troops[0].Class == 3 {
+		groups[0], groups[1] = groups[1], groups[0]
+	}
+	var available int64
 	if city != m.SourceCity {
-		accepted, err = displacedReturnQuantity(ctx, tx, city, src, m)
+		crop, err := trainingCrop(ctx, tx, src, city)
 		if err != nil {
 			return err
 		}
-	}
-	quantity, err := mistMarchSum(atHome, accepted)
-	if err != nil {
-		return err
-	}
-	if quantity > 0 {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO city_troop(city_id,troop_type_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=?`, city, m.Terms.Troop, quantity, quantity); err != nil {
+		available, err = crop.available()
+		if err != nil && !errors.Is(err, ErrCrop) {
 			return err
 		}
 	}
-	raw, err := json.Marshal(marchReturnResult{Troop: m.Terms.Troop, Quantity: accepted, Received: returned.Received, Overflow: returned.Overflow, At: e.Due, Disbanded: m.Quantity - accepted})
+	for _, g := range groups {
+		var atHome int64
+		for _, home := range src.Garrison {
+			if home.Troop == g.Troop {
+				atHome = home.Quantity
+				break
+			}
+		}
+		accepted := g.Quantity
+		if city != m.SourceCity {
+			accepted = min(accepted, available/g.Upkeep)
+			available -= accepted * g.Upkeep
+		}
+		quantity, err := mistMarchSum(atHome, accepted)
+		if err != nil {
+			return err
+		}
+		if accepted > 0 {
+			if _, err = tx.ExecContext(ctx, `INSERT INTO city_troop(city_id,troop_type_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=?`, city, g.Troop, quantity, quantity); err != nil {
+				return err
+			}
+		}
+		result.Quantity += accepted
+		result.Disbanded += g.Quantity - accepted
+		if len(m.Rows) != 0 {
+			result.Troops = append(result.Troops, marchReturnedTroop{g.Troop, g.Code, g.Quantity, accepted, g.Quantity - accepted})
+		}
+	}
+	raw, err := json.Marshal(result)
 	if err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE march_troop SET quantity=0 WHERE march_id=? AND troop_type_id=?`, e.Subject, m.Terms.Troop); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE march_troop SET quantity=0 WHERE march_id=?`, e.Subject); err != nil {
 		return err
 	}
+
 	if _, err = tx.ExecContext(ctx, `UPDATE army_march SET status=2,completed_at=?,return_result=?,loot_wood=0,loot_clay=0,loot_iron=0,loot_crop=0 WHERE id=?`, e.Due, raw, e.Subject); err != nil {
 		return err
 	}

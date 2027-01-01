@@ -65,7 +65,7 @@ func (s *GameService) withdrawMarch(ctx context.Context, tx *sql.Tx, w world, e 
 		return err
 	}
 	if m.ReturnCity == m.SourceCity {
-		src.March = src.March.AfterArrival(e.Subject, m.Quantity, ret.Time)
+		src.March = src.March.AfterArrival(e.Subject, m.Quantity, ret.Time, m.liveRoster()...)
 	} else if err = s.refreshWithdrawalHome(ctx, tx, w, src.World, m.ReturnCity); err != nil {
 		return err
 	}
@@ -195,19 +195,4 @@ func siegeWriteOne(ctx context.Context, tx *sql.Tx, query string, args ...any) e
 		return fmt.Errorf("occupation authority changed")
 	}
 	return nil
-}
-
-func displacedReturnQuantity(ctx context.Context, tx *sql.Tx, city int64, src citystate.State, m marchAuthority) (int64, error) {
-	crop, err := trainingCrop(ctx, tx, src, city)
-	if err != nil {
-		return 0, err
-	}
-	available, err := crop.available()
-	if errors.Is(err, ErrCrop) {
-		return 0, nil
-	}
-	if err != nil {
-		return 0, err
-	}
-	return min(m.Quantity, available/m.Terms.Upkeep), nil
 }

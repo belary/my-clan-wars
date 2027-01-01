@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 
 	"my-clan-wars/models"
@@ -139,7 +140,7 @@ func (m *Memory) RememberBattle(s State) {
 	if !slices.Equal(s.Garrison, old.state.Garrison) {
 		next.valid[3] = false
 	}
-	if !slices.Equal(s.March.All(), old.state.March.All()) {
+	if !reflect.DeepEqual(s.March, old.state.March) {
 		next.valid[4] = false
 	}
 	m.projection = &next

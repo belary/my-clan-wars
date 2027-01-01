@@ -2,7 +2,7 @@
 
 ## 2027-01-01 当前开发顺序
 
-下一项 [G15 多兵种混编出征与克制机制](plans/2027-01-01-g15-mixed-marches-and-counters.md) **设计已确认，实施 1/4**。以 `a67b2e58` 为基线，拟复用 MySQL v29。分四项实施，见[待办](TODO.md#g15)。
+下一项 [G15 多兵种混编出征与克制机制](plans/2027-01-01-g15-mixed-marches-and-counters.md) **设计已确认，实施 2/4**。以 `a67b2e58` 为基线，拟复用 MySQL v29。分四项实施，见[待办](TODO.md#g15)。
 
 功能分支当前为 MySQL v29，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
 

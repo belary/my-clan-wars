@@ -25,10 +25,16 @@ func (s State) Upkeep() (int64, error) {
 		last = troop.Troop
 	}
 	for _, a := range s.March.All() {
-		if a.Quantity <= 0 || a.Upkeep <= 0 || a.Quantity > (math.MaxInt64-total)/a.Upkeep {
-			return 0, fmt.Errorf("invalid march upkeep")
+		groups := a.Troops
+		if len(groups) == 0 {
+			groups = []models.GarrisonTroop{{Quantity: a.Quantity, Upkeep: a.Upkeep}}
 		}
-		total += a.Quantity * a.Upkeep
+		for _, g := range groups {
+			if g.Quantity <= 0 || g.Upkeep <= 0 || g.Quantity > (math.MaxInt64-total)/g.Upkeep {
+				return 0, fmt.Errorf("invalid march upkeep")
+			}
+			total += g.Quantity * g.Upkeep
+		}
 	}
 	return total, nil
 }

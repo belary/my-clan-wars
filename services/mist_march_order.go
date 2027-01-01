@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"my-clan-wars/internal/citystate"
@@ -87,14 +88,13 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
 		targetCity = nil
 	}
 	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM army_march m
- JOIN march_troop d ON d.march_id=m.id AND d.initial_quantity=?
- JOIN map_tile tile ON tile.id=m.target_tile_id AND tile.world_id=m.world_id AND tile.x=? AND tile.y=?
+  JOIN map_tile tile ON tile.id=m.target_tile_id AND tile.world_id=m.world_id AND tile.x=? AND tile.y=?
  WHERE m.id=? AND m.command_request_id=? AND m.world_id=? AND m.world_player_id=? AND m.source_city_id=?
  AND m.target_city_id <=> ? AND m.march_type=? AND m.departure_at=? AND m.arrival_at=?
  AND COALESCE(m.terms_snapshot->>'$.mode','')=?
  AND COALESCE(m.terms_snapshot->>'$.gather.code','')=?
- AND m.terms_snapshot->>'$.troop_code'=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
-		saved.Preview.Quantity, saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
+ AND COALESCE(m.terms_snapshot->>'$.troop_code','')=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
+		saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
 		saved.Preview.Arrival, storedMarchMode(saved.Preview.Mode), saved.Preview.ResourceCode, saved.Code, saved.Preview.CampCode).Scan(&matches)
 	if err != nil {
 		return false, err
@@ -102,6 +102,27 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
 	if !matches || saved.Revision < 2 || saved.Preview.Seconds <= 0 || !saved.Departure.Before(saved.Preview.Arrival) {
 		return false, fmt.Errorf("invalid stored march receipt")
 	}
+	if saved.Preview.Formula == mistBattleWeightedVersion {
+		var terms marchSnapshot
+		if err := tx.QueryRowContext(ctx, "SELECT terms_snapshot FROM army_march WHERE id=?", saved.MarchID).Scan(&raw); err != nil {
+			return false, err
+		}
+		if err := decode(raw, &terms); err != nil {
+			return false, err
+		}
+		if err := verifyWeightedReceipt(ctx, tx, saved, terms); err != nil {
+			return false, err
+		}
+	} else {
+		var quantity int64
+		if err := tx.QueryRowContext(ctx, "SELECT initial_quantity FROM march_troop WHERE march_id=?", saved.MarchID).Scan(&quantity); err != nil {
+			return false, err
+		}
+		if quantity != saved.Preview.Quantity || len(saved.Preview.Troops) != 0 {
+			return false, fmt.Errorf("invalid stored march quantity")
+		}
+	}
+
 	*out = saved
 	return true, nil
 }
@@ -294,23 +315,40 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 	if err != nil {
 		return out, err
 	}
-	troop := p.snapshot.Troop
-	if _, err = tx.ExecContext(ctx, `INSERT INTO march_troop(march_id,troop_type_id,initial_quantity,quantity)
- VALUES(?,?,?,?)`, marchID, troop, q.Quantity, q.Quantity); err != nil {
-		return out, err
+	lines := q.Troops
+	if len(lines) == 0 {
+		lines = []marchTroopQuote{{p.snapshot.Troop, MarchTroopSelection{p.snapshot.Code, q.Quantity}, q.Remaining}}
 	}
-	var removed sql.Result
-	if q.Remaining == 0 {
-		removed, err = tx.ExecContext(ctx, "DELETE FROM city_troop WHERE city_id=? AND troop_type_id=? AND quantity=?", t.City, troop, q.Quantity)
-	} else {
-		removed, err = tx.ExecContext(ctx, "UPDATE city_troop SET quantity=? WHERE city_id=? AND troop_type_id=? AND quantity=?", q.Remaining, t.City, troop, q.Remaining+q.Quantity)
+	source.Garrison = slices.Clone(source.Garrison)
+	for _, line := range lines {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO march_troop(march_id,troop_type_id,initial_quantity,quantity)
+ VALUES(?,?,?,?)`, marchID, line.Troop, line.Quantity, line.Quantity); err != nil {
+			return out, err
+		}
+		var removed sql.Result
+		if line.Remaining == 0 {
+			removed, err = tx.ExecContext(ctx, "DELETE FROM city_troop WHERE city_id=? AND troop_type_id=? AND quantity=?", t.City, line.Troop, line.Quantity)
+		} else {
+			removed, err = tx.ExecContext(ctx, "UPDATE city_troop SET quantity=? WHERE city_id=? AND troop_type_id=? AND quantity=?", line.Remaining, t.City, line.Troop, line.Remaining+line.Quantity)
+		}
+		if err != nil {
+			return out, err
+		}
+		if n, err := removed.RowsAffected(); err != nil || n != 1 {
+			return out, errors.Join(fmt.Errorf("marching garrison changed"), err)
+		}
+		for i, g := range source.Garrison {
+			if g.Troop == line.Troop {
+				if line.Remaining == 0 {
+					source.Garrison = slices.Delete(source.Garrison, i, i+1)
+				} else {
+					source.Garrison[i].Quantity = line.Remaining
+				}
+				break
+			}
+		}
 	}
-	if err != nil {
-		return out, err
-	}
-	if n, err := removed.RowsAffected(); err != nil || n != 1 {
-		return out, errors.Join(fmt.Errorf("marching garrison changed"), err)
-	}
+
 	if _, err = tx.ExecContext(ctx, `INSERT INTO world_event(world_id,city_id,peer_city_id,event_type,subject_type,subject_id,due_at,priority,publish_after)
  VALUES(?,?,?,?,2,?,?,40,UTC_TIMESTAMP(3))`, t.World, arrivalCity, arrivalPeer, arrivalType, marchID, q.Arrival); err != nil {
 		return out, err
@@ -322,18 +360,15 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 	if err = models.MistLedger(ctx, tx, t.World, t.City, 1, request, 1, 1, source.Economy.Balance, settled.Balance, at); err != nil {
 		return out, err
 	}
-	for i, g := range source.Garrison {
-		if g.Troop == troop {
-			if q.Remaining == 0 {
-				source.Garrison = append(source.Garrison[:i], source.Garrison[i+1:]...)
-			} else {
-				source.Garrison[i].Quantity = q.Remaining
-			}
-			break
+	source.Economy = settled
+	active := models.ActiveMarch{Scout: q.Scout, ID: marchID, Troop: p.snapshot.Troop, Code: p.snapshot.Code, Quantity: q.Quantity, Upkeep: p.snapshot.Upkeep, Due: q.Arrival}
+	if len(p.snapshot.Troops) != 0 {
+		for _, g := range p.snapshot.Troops {
+			active.Troops = append(active.Troops, models.GarrisonTroop{Troop: g.Troop, Code: g.Code, Quantity: g.Quantity, Upkeep: g.Upkeep})
 		}
 	}
-	source.Economy = settled
-	source.March = models.Marches(append(source.March.All(), models.ActiveMarch{Scout: q.Scout, ID: marchID, Troop: troop, Code: p.snapshot.Code, Quantity: q.Quantity, Upkeep: p.snapshot.Upkeep, Due: q.Arrival}))
+	source.March = models.Marches(append(source.March.All(), active))
+
 	if err = source.Save(ctx, tx, t.City, false); err != nil {
 		return out, err
 	}

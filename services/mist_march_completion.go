@@ -13,6 +13,7 @@ import (
 )
 
 type marchAuthority struct {
+	Rows                                     []marchTroopRow
 	ReturnCity, SourceCity, TargetOccupation int64
 	NoBattle                                 string
 	Scout                                    bool
@@ -30,7 +31,7 @@ type marchAuthority struct {
 // destination lock; no caller may acquire a second city here.
 func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, source int64, e event, status int) (marchAuthority, error) {
 	var m marchAuthority
-	var raw []byte
+	var raw, receipt []byte
 	var target, oldLoot, detailCount int64
 	var kind int
 	var capital bool
@@ -42,8 +43,8 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
  COALESCE(m.return_city_id,m.source_city_id),m.source_city_id,COALESCE(dest.occupation_report_id,0),m.no_battle_reason,
  mt.initial_quantity,mt.quantity,m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,
  m.loot_stone+m.loot_food+m.loot_crystal,(SELECT COUNT(*) FROM march_troop WHERE march_id=m.id),
- r.combat_formula_version,COALESCE(req.result->>'$.terms.formula','mist-battle-v1'),r.published_at,t.id,t.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),t.carry_capacity,t.upkeep_crop_per_hour
- FROM army_march m JOIN march_troop mt ON mt.march_id=m.id
+ req.result,r.combat_formula_version,COALESCE(req.result->>'$.terms.formula','mist-battle-v1'),r.published_at,t.id,t.code,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),t.carry_capacity,t.upkeep_crop_per_hour
+ FROM army_march m JOIN march_troop mt ON mt.march_id=m.id AND mt.troop_type_id=(SELECT MIN(first.troop_type_id) FROM march_troop first WHERE first.march_id=m.id)
  JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=? AND t.faction_id=?
  JOIN cfg_ruleset r ON r.id=t.ruleset_id AND r.status=1
  JOIN command_request req ON req.id=m.command_request_id AND req.world_id=m.world_id AND req.world_player_id=m.world_player_id AND req.command_type=4 AND req.effective_at=m.departure_at
@@ -66,7 +67,7 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
  LEFT JOIN player target_player ON target_player.id=tp.player_id
  WHERE m.id=? AND m.world_id=? AND m.world_player_id=? AND IF(?=0,m.source_city_id,home.id)=? AND (m.march_type IN (3,5,6) AND m.target_city_id IS NULL OR m.march_type IN (1,2,3) AND target_player.id IS NOT NULL) AND m.status=? AND m.completed_at IS NULL AND m.return_result IS NULL FOR UPDATE OF m,mt`,
 		src.Rule, src.Faction, e.Subject, src.World, src.Member, status, source, status).Scan(&from.X, &from.Y, &to.X, &to.Y, &from.Player, &to.Player, &from.Rule, &to.Rule, &m.Tile, &m.Name, &target, &kind, &capital, &terrain, &m.Departure, &m.Arrival, &m.Returning, &raw, &m.ReturnCity, &m.SourceCity, &m.TargetOccupation, &m.NoBattle, &m.Initial, &m.Quantity, &m.Loot.Wood, &m.Loot.Clay, &m.Loot.Iron, &m.Loot.Crop, &oldLoot, &detailCount,
-		&publishedFormula, &expected.Formula, &expected.Published, &expected.Troop, &expected.Code, &expected.Attack, &expected.Defense, &expected.Speed, &expected.Carry, &expected.Upkeep)
+		&receipt, &publishedFormula, &expected.Formula, &expected.Published, &expected.Troop, &expected.Code, &expected.Attack, &expected.Defense, &expected.Speed, &expected.Carry, &expected.Upkeep)
 	if err != nil {
 		return m, err
 	}
@@ -101,9 +102,52 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 	}
 	expected.Seconds = m.Arrival.Unix() - m.Departure.Unix()
 	a := src.March.Find(e.Subject)
-	if (m.ReturnCity == m.SourceCity && (a == nil || a.Scout != m.Scout || m.Scout && (m.Initial != 1 || m.Loot != (models.Goods{})) || a.Status != status || a.Troop != m.Terms.Troop || a.Code != m.Terms.Code || a.Upkeep != m.Terms.Upkeep || a.Quantity != m.Quantity || !a.Due.Equal(e.Due))) ||
-		!reflect.DeepEqual(expected, m.Terms) || publishedFormula != mistBattleVersion || (!gather && expected.Formula != mistBattleVersion && expected.Formula != mistBattleCountersVersion) || expected.Seconds <= 0 || expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || oldLoot != 0 || detailCount != 1 || m.Quantity <= 0 || m.Quantity > m.Initial {
-		return m, fmt.Errorf("invalid march terms or projection")
+	if expected.Formula == mistBattleWeightedVersion && m.Terms.Formula == expected.Formula {
+		if m.Scout || gather {
+			return m, ErrInvalid
+		}
+		var saved MarchReceipt
+		if err := decode(receipt, &saved); err != nil {
+			return m, err
+		}
+		rows, err := readMarchTroopRows(ctx, tx, e.Subject, true)
+		if err != nil {
+			return m, err
+		}
+		if int64(len(rows)) != detailCount || saved.MarchID != e.Subject || saved.City != m.SourceCity ||
+			!saved.Departure.Equal(m.Departure) || !saved.Preview.Arrival.Equal(m.Arrival) ||
+			saved.Preview.X != to.X || saved.Preview.Y != to.Y || saved.Preview.Target != target ||
+			storedMarchMode(saved.Preview.Mode) != expected.Mode || m.Terms.Mode != expected.Mode ||
+			saved.Preview.CampCode != expected.Camp.Code || m.Terms.Seconds != expected.Seconds ||
+			!m.Terms.Published.Equal(expected.Published) || m.Terms.Camp != expected.Camp ||
+			m.Terms.CampDefense != mistCampDefenseV3(expected.Camp) || m.Terms.Gather != (gatherTerms{}) ||
+			m.Terms.Troop != 0 || m.Terms.Code != "" || m.Terms.Attack != 0 || m.Terms.Defense != 0 || m.Terms.Upkeep != 0 || m.Terms.Carry != 0 {
+			return m, fmt.Errorf("invalid weighted march terms")
+		}
+		if err := checkWeightedReceipt(saved, m.Terms, rows); err != nil {
+			return m, err
+		}
+		m.Rows, m.Initial, m.Quantity = rows, saved.Preview.Quantity, 0
+		for _, row := range rows {
+			m.Quantity, err = mistMarchSum(m.Quantity, row.Live)
+			if err != nil {
+				return m, err
+			}
+		}
+		expected.Speed = m.Terms.Speed
+		if m.ReturnCity == m.SourceCity && (a == nil || a.Scout || a.Status != status || !a.Due.Equal(e.Due) ||
+			a.Quantity != m.Quantity || !reflect.DeepEqual(a.Troops, m.liveRoster())) {
+			return m, fmt.Errorf("invalid weighted march projection")
+		}
+	} else {
+		if (m.ReturnCity == m.SourceCity && (a == nil || a.Scout != m.Scout || m.Scout && (m.Initial != 1 || m.Loot != (models.Goods{})) || a.Status != status || a.Troop != m.Terms.Troop || a.Code != m.Terms.Code || a.Upkeep != m.Terms.Upkeep || a.Quantity != m.Quantity || !a.Due.Equal(e.Due))) ||
+			!reflect.DeepEqual(expected, m.Terms) || (!gather && expected.Formula != mistBattleVersion && expected.Formula != mistBattleCountersVersion) ||
+			expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || detailCount != 1 {
+			return m, fmt.Errorf("invalid march terms or projection")
+		}
+	}
+	if publishedFormula != mistBattleVersion || expected.Seconds <= 0 || oldLoot != 0 || m.Quantity <= 0 || m.Quantity > m.Initial {
+		return m, fmt.Errorf("invalid marching power or cargo")
 	}
 	seconds, err := mistMarchSeconds(from.X, from.Y, to.X, to.Y, expected.Speed)
 	if err != nil || seconds != expected.Seconds || from.Player != src.Player || from.Rule != src.Rule || !singleCity && to.Rule != src.Rule {
@@ -359,9 +403,23 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 // Battles and gathering share the same cargo and return event.
 func saveMarchCargo(ctx context.Context, tx *sql.Tx, e event, world, source int64, m marchAuthority, survivors int64, loot models.Goods) (sql.NullTime, error) {
 	var ret sql.NullTime
-	if _, err := tx.ExecContext(ctx, "UPDATE march_troop SET quantity=? WHERE march_id=? AND troop_type_id=?", survivors, e.Subject, m.Terms.Troop); err != nil {
-		return ret, err
+	if len(m.Rows) != 0 {
+		var total int64
+		for _, row := range m.Rows {
+			if _, err := tx.ExecContext(ctx, "UPDATE march_troop SET quantity=? WHERE march_id=? AND troop_type_id=? AND initial_quantity=?", row.Live, e.Subject, row.Troop, row.Initial); err != nil {
+				return ret, err
+			}
+			total += row.Live
+		}
+		if total != survivors {
+			return ret, fmt.Errorf("march survivors differ from roster")
+		}
+	} else {
+		if _, err := tx.ExecContext(ctx, "UPDATE march_troop SET quantity=? WHERE march_id=? AND troop_type_id=?", survivors, e.Subject, m.Terms.Troop); err != nil {
+			return ret, err
+		}
 	}
+
 	var status int
 	var done any
 	if survivors == 0 {

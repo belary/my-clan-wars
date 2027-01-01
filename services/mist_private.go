@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"my-clan-wars/models"
@@ -37,23 +38,25 @@ type PrivatePage[T any] struct {
 	Next        string    `json:"next_cursor,omitempty"`
 }
 type MarchView struct {
-	Siege        bool          `json:"siege,omitempty"`
-	Withdrawal   string        `json:"withdrawal,omitempty"`
-	Disbanded    int64         `json:"disbanded,string,omitempty"`
-	ResourceCode string        `json:"resource_code,omitempty"`
-	Raid         bool          `json:"raid,omitempty"`
-	Scout        bool          `json:"scout,omitempty"`
-	CampName     string        `json:"camp_name,omitempty"`
-	Kind         string        `json:"kind"`
-	X            int           `json:"x"`
-	Y            int           `json:"y"`
-	Due          time.Time     `json:"due_at"`
-	ID           int64         `json:"id,string,omitempty"`
-	Quantity     string        `json:"quantity,omitempty"`
-	Troop        string        `json:"troop_code,omitempty"`
-	Cargo        *models.Goods `json:"cargo,omitempty"`
-	Received     *models.Goods `json:"received,omitempty"`
-	Overflow     *models.Goods `json:"overflow,omitempty"`
+	Troops         []MarchTroopSelection `json:"troops,omitempty"`
+	ReturnedTroops []marchReturnedTroop  `json:"returned_troops,omitempty"`
+	Siege          bool                  `json:"siege,omitempty"`
+	Withdrawal     string                `json:"withdrawal,omitempty"`
+	Disbanded      int64                 `json:"disbanded,string,omitempty"`
+	ResourceCode   string                `json:"resource_code,omitempty"`
+	Raid           bool                  `json:"raid,omitempty"`
+	Scout          bool                  `json:"scout,omitempty"`
+	CampName       string                `json:"camp_name,omitempty"`
+	Kind           string                `json:"kind"`
+	X              int                   `json:"x"`
+	Y              int                   `json:"y"`
+	Due            time.Time             `json:"due_at"`
+	ID             int64                 `json:"id,string,omitempty"`
+	Quantity       string                `json:"quantity,omitempty"`
+	Troop          string                `json:"troop_code,omitempty"`
+	Cargo          *models.Goods         `json:"cargo,omitempty"`
+	Received       *models.Goods         `json:"received,omitempty"`
+	Overflow       *models.Goods         `json:"overflow,omitempty"`
 }
 type ReportView struct {
 	Siege          bool          `json:"siege,omitempty"`
@@ -205,12 +208,13 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 
 // Bound the incoming index scan before merging.
 const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
- CAST(mt.quantity AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid',
- COALESCE(m.terms_snapshot->>'$.gather.code',''),COALESCE(m.terms_snapshot->>'$.mode','')='siege',m.no_battle_reason
+ CAST((SELECT SUM(mt.quantity) FROM march_troop mt WHERE mt.march_id=m.id) AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid',
+ COALESCE(m.terms_snapshot->>'$.gather.code',''),COALESCE(m.terms_snapshot->>'$.mode','')='siege',m.no_battle_reason,
+ IF(m.terms_snapshot->>'$.formula'='mist-battle-v3',(SELECT JSON_ARRAYAGG(JSON_OBJECT('troop_code',t.code,'quantity',CAST(mt.quantity AS CHAR)))
+ FROM march_troop mt JOIN cfg_troop t ON t.id=mt.troop_type_id WHERE mt.march_id=m.id AND mt.quantity>0),NULL)
  FROM army_march m JOIN map_tile t ON t.id=m.target_tile_id AND t.world_id=m.world_id
- JOIN march_troop mt ON mt.march_id=m.id
  WHERE m.world_id=? AND m.world_player_id=? AND COALESCE(m.return_city_id,m.source_city_id)=?`
-const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,'',0,0,'',COALESCE(m.terms_snapshot->>'$.mode','')='siege',''` + incomingFrom
+const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL,'',0,0,'',COALESCE(m.terms_snapshot->>'$.mode','')='siege','',NULL` + incomingFrom
 const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
   JOIN city dest ON dest.id=m.target_city_id AND dest.world_id=m.world_id
@@ -280,14 +284,20 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 			var status int
 			var qty, code sql.NullString
 			var cargo models.Goods
-			var raw []byte
-			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName, &v.Scout, &v.Raid, &v.ResourceCode, &v.Siege, &v.Withdrawal); err != nil {
+			var raw, troops []byte
+			if err = rows.Scan(&v.ID, &status, &v.X, &v.Y, &v.Due, &qty, &code, &cargo.Wood, &cargo.Clay, &cargo.Iron, &cargo.Crop, &raw, &v.CampName, &v.Scout, &v.Raid, &v.ResourceCode, &v.Siege, &v.Withdrawal, &troops); err != nil {
 				return nil, last, err
 			}
 			if len(out) < q.Limit {
 				last = feedAnchor{At: v.Due, ID: v.ID}
 			}
 			v.Quantity, v.Troop = qty.String, code.String
+			if len(troops) > 0 {
+				if err = decode(troops, &v.Troops); err != nil {
+					return nil, last, err
+				}
+				sort.Slice(v.Troops, func(i, j int) bool { return v.Troops[i].Code < v.Troops[j].Code })
+			}
 			switch status {
 			case -1:
 				v.Kind = "incoming"
@@ -309,6 +319,7 @@ func (s *GameService) Marches(ctx context.Context, t MarchTarget, q FeedQuery) (
 					v.Kind = "returned"
 					v.Quantity = fmt.Sprint(r.Quantity)
 					v.Disbanded = r.Disbanded
+					v.ReturnedTroops = r.Troops
 					if !v.Scout {
 						v.Received = &r.Received
 						v.Overflow = &r.Overflow
