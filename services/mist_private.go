@@ -220,8 +220,9 @@ const incomingSQL = `SELECT m.id, -1,t.x,t.y,m.arrival_at,NULL,NULL,0,0,0,0,NULL
 const incomingFrom = ` FROM army_march m JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
  JOIN map_tile t ON t.id=c.tile_id AND t.world_id=m.world_id
   JOIN city dest ON dest.id=m.target_city_id AND dest.world_id=m.world_id
- WHERE m.world_id=? AND m.target_city_id=? AND m.status=0 AND m.is_scout=0
- AND m.return_city_id IS NULL AND dest.occupation_report_id=COALESCE(m.terms_snapshot->>'$.target_occupation',0)`
+ WHERE m.world_id=? AND m.target_city_id=? AND ` + incomingActive
+const incomingActive = `m.status=0 AND m.is_scout=0 AND m.return_city_id IS NULL
+ AND dest.occupation_report_id=COALESCE(m.terms_snapshot->>'$.target_occupation',0)`
 
 // IncomingAlert exposes only the nearest origin and ETA, plus the total number of armies.
 type IncomingAlert struct {

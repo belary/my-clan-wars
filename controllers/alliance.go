@@ -64,6 +64,21 @@ func (ctl Controller) OperationTarget(c *gin.Context) {
 	respond(c, out, err)
 }
 
+func (ctl Controller) ChangeDefenseRequest(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	var cmd services.DefenseRequestCommand
+	if !validBody(c, &cmd) {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	out, err := ctl.Game.ChangeDefenseRequest(c.Request.Context(), t, cmd)
+	respond(c, out, err)
+}
+
 func (ctl Controller) AllianceCapital(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	t, ok := trainingTarget(c)

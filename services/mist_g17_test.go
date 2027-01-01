@@ -286,7 +286,7 @@ func TestMySQLG17Upgrade(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n := scalar(t, db, "SELECT MAX(version) FROM schema_migration"); n != 31 {
+	if n := scalar(t, db, "SELECT MAX(version) FROM schema_migration"); n != settings.SchemaVersion {
 		t.Fatal(n)
 	}
 	f.clock.Store(team.Return.Unix())

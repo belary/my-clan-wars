@@ -70,6 +70,7 @@ func (ctl Controller) IncomingMarches(c *gin.Context) {
 }
 
 func (ctl Controller) DefenseOverview(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
 	t, ok := marchTarget(c)
 	if !ok {
 		return

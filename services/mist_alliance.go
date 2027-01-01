@@ -297,6 +297,10 @@ func changeMistAlliance(ctx context.Context, tx *sql.Tx, t TrainingTarget, c All
  WHERE world_id=? AND alliance_id=? AND membership_ended_at IS NULL`, at, t.World, id); err != nil {
 			return 0, err
 		}
+		if _, err = tx.ExecContext(ctx, `UPDATE mist_defense_request SET closed_at=?
+ WHERE world_id=? AND alliance_id=? AND closed_at IS NULL`, at, t.World, id); err != nil {
+			return 0, err
+		}
 		if c.Action == "disband" {
 			_, err = tx.ExecContext(ctx, "UPDATE alliance SET status=2,invited_member_id=NULL WHERE id=?", id)
 		}
@@ -423,7 +427,8 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 		var capital bool
 		err = tx.QueryRowContext(ctx, `SELECT c.is_capital FROM city c JOIN world_player wp ON wp.id=c.world_player_id
  JOIN player p ON p.id=wp.player_id WHERE c.id=? AND c.world_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, id, t.World).Scan(&capital)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital && kind != reinforcementCommand && !(kind == operationCommand && i == 1) {
+		allowBranch := kind == reinforcementCommand || i == 1 && (kind == operationCommand || kind == defenseRequestCommand)
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital && !allowBranch {
 			return event{}, ErrForbidden
 		}
 		if err != nil {

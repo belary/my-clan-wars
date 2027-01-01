@@ -82,6 +82,7 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.POST("/worlds/:world/cities/:city/alliance/capital", ctl.AllianceCapital)
 	g.GET("/worlds/:world/cities/:city/alliance/plans", ctl.Operations)
 	g.POST("/worlds/:world/cities/:city/alliance/plans", ctl.Operations)
+	g.POST("/worlds/:world/cities/:city/alliance/defense-requests", ctl.ChangeDefenseRequest)
 	g.GET("/worlds/:world/cities/:city/alliance/plans/target", ctl.OperationTarget)
 	g.GET("/worlds/:world/cities/:city/settlement", ctl.Settlement)
 	g.POST("/worlds/:world/cities/:city/settlement", ctl.Settlement)

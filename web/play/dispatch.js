@@ -14,6 +14,7 @@ function clearIncoming(s){
  $('incomingRows').replaceChildren()
  $('incomingStatus').textContent=''
  s.incomingSnapshot=null
+ s.defensePage=null
  s.incomingClocks=[]
 }
 async function syncIncoming(s){
@@ -40,19 +41,22 @@ async function syncIncoming(s){
 function renderDefenseOverview(s,page){
  const rows=$('incomingRows')
  const snapshot=Date.parse(page.server_time),received=performance.now()
- const key=JSON.stringify(page.items)
+ const requests=page.requests||[]
+ s.defensePage=page
+ const key=JSON.stringify([page.items,requests],(field,value)=>field==='token'?true:value)
  if(s.incomingSnapshot!==key){
   s.incomingSnapshot=key
   s.incomingClocks=[]
-  rows.replaceChildren(...page.items.map(city=>defenseAlertRow(s,city)))
+  rows.replaceChildren(...page.items.map(city=>defenseAlertRow(s,city)),...requests.map(request=>defenseRequestRow(s,request)))
  }
- $('incomingAlert').hidden=!page.items.length
+ $('incomingAlert').hidden=!page.items.length&&!requests.length
  $('incomingStatus').textContent=''
  const tick=()=>{
   const now=snapshot+(performance.now()-received)*(online.city.play_speed||1)
-  for(const {time,due} of s.incomingClocks){
+  for(const {time,due,button} of s.incomingClocks){
    const seconds=Math.ceil((due-now)/1000)
    time.textContent=seconds>0?clockLabel(seconds)+' 游戏时间后抵达':'等待结算'
+   if(button)button.disabled=seconds<=0
   }
  }
  clearInterval(s.incomingClock)
@@ -64,12 +68,23 @@ function defenseAlertRow(s,city){
   const heading=document.createElement('strong')
   heading.textContent=city.name+' · '+city.count+' 支来袭'
   row.append(heading)
-  for(const wave of [city.first,city.first_siege].filter(Boolean)){
+  const requested=s.defensePage.requests?.some(request=>request.own&&request.city_id===city.city_id)
+  for(const key of ['first','first_siege']){
+   const wave=city[key]
+   if(!wave)continue
    const line=document.createElement('div')
    const time=document.createElement('span')
    line.append((wave.siege?'攻城':'最近来袭')+' · ('+wave.x+', '+wave.y+') · ',time)
    row.append(line)
-   s.incomingClocks.push({time,due:Date.parse(wave.due_at)})
+   const clock={time,due:Date.parse(wave.due_at)}
+   if(wave.token&&!requested){
+    clock.button=defenseButton(line,'向盟友求援',()=>{
+     const latest=s.defensePage?.items.find(item=>item.city_id===city.city_id)?.[key]
+     if(!latest?.token||!confirm('向盟友分享 '+city.name+' 的'+(wave.siege?'攻城':'来袭')+'期限 '+allianceDate(wave.due_at)+'？'))return
+     void writeDefenseRequest(s,{action:'publish',target_city_id:city.city_id,wave_token:latest.token})
+    })
+   }
+   s.incomingClocks.push(clock)
   }
   const nav=document.createElement('nav')
   const action=(label,open)=>{
@@ -89,6 +104,49 @@ function defenseAlertRow(s,city){
   if(!city.capital)action('首都调兵',()=>$('transferOpen').click())
   row.append(nav)
   return row
+}
+
+function defenseButton(parent,label,action){
+ const button=document.createElement('button')
+ button.type='button'
+ button.textContent=label
+ button.onclick=action
+ parent.append(button)
+ return button
+}
+
+function defenseRequestRow(s,request){
+ const row=document.createElement('section')
+ const time=document.createElement('span')
+ row.append((request.own?'已求援':request.lord+' 求援')+' · '+capitalLabel(request)+' · '+(request.siege?'攻城':'来袭')+' · ',time)
+ s.incomingClocks.push({time,due:Date.parse(request.due_at)})
+ if(request.own)defenseButton(row,'撤销求援',()=>void writeDefenseRequest(s,{action:'cancel',target_city_id:request.city_id,version:request.version}))
+ else defenseButton(row,'查看求援',()=>$('allianceOpen').click())
+ return row
+}
+
+async function writeDefenseRequest(s,body){
+ if(!battleCurrent(s)||s.defenseWriting)return
+ const capital=online.guide.cities?.find(city=>city.capital)
+ if(!capital)return
+ const pending=s.defensePending
+ if(pending&&pending.action===body.action&&pending.target_city_id===body.target_city_id){
+  body=pending
+ }else{
+  body={...body,request_id:crypto.randomUUID()}
+ }
+ s.defensePending=body
+ s.defenseWriting=true
+ try{
+  await gameAPI('/cities/'+capital.id+'/alliance/defense-requests',body)
+  s.defensePending=null
+  if(battleCurrent(s))void syncIncoming(s)
+ }catch(error){
+  if(error.status&&!error.retryable)s.defensePending=null
+  if(battleCurrent(s))liveNotice(s.defensePending?'响应未确认，再点一次可重试原求援请求。':allianceError(error))
+ }finally{
+  s.defenseWriting=false
+ }
 }
 
 function openDefenseTraining(mode){
