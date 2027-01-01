@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict')
 const {chromium} = require('playwright')
-const [base, world, input] = process.argv.slice(2)
+const [base, world, input, transferFlag] = process.argv.slice(2)
+const transfer = transferFlag==='true'
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
 const players = JSON.parse(input)
 const [a,b,c] = players
@@ -30,7 +31,11 @@ async function login(player,city=player.id) {
  await player.page.goto(base+'/play/?world='+world+'&city='+city)
  await player.page.fill('#token',player.token)
  await player.page.click('#enter')
- await player.page.locator('#connect').waitFor({state:'hidden'})
+ try {
+  await player.page.locator('#connect').waitFor({state:'hidden'})
+ } catch (error) {
+  throw new Error('登录失败，城市 '+city+' · '+await player.page.locator('#loginHint').textContent(),{cause:error})
+ }
 }
 
 const text = (p,selector,value) => p.page.waitForFunction(
@@ -76,6 +81,42 @@ async function march(p,inf,cav,open) {
  await text(p,'#marchMessage','已受理行军')
  await p.page.click('#marchCancel')
  return receipt
+}
+
+const infantry = city => Number(city.garrison?.find(row=>row.troop_code==='obs_shield')?.quantity || 0)
+const cropRate = city => BigInt(city.economy.rate_per_hour.crop)
+
+async function stationFortGarrison(p, fort) {
+ const home = await read(p)
+ const branch = await read(p,'',fort)
+ await login(p,fort)
+ await p.page.click('#garrisonOpen')
+ await p.page.click('#transferOpen')
+ await p.page.locator('#transferDialog').waitFor()
+ assert.equal(await p.page.locator('#transferTarget').inputValue(),fort)
+ await p.page.fill('#transferTroops input[data-code=obs_shield]','2')
+ const quote = await command(p,'/troop-transfers/preview',()=>p.page.click('#transferForm button[type=submit]'))
+ assert.equal(quote.seconds,'1800')
+ assert.equal(quote.upkeep,'2000000')
+ await text(p,'#transferQuote','同秒抵达不保证先于攻城结算，建议提前抵达。')
+ const trip = await command(p,'/troop-transfers',()=>p.page.click('#transferConfirm'))
+ await text(p,'#transferHistory','前往分城')
+ assert.equal(trip.target_city_id,fort)
+ assert.equal(infantry(await read(p)),infantry(home)-2)
+ assert.equal(cropRate(await read(p)),cropRate(home))
+ assert.equal(infantry(await read(p,'',fort)),infantry(branch))
+ await advance(seconds(trip.arrival_at))
+ await login(p,fort)
+ await p.page.click('#garrisonOpen')
+ await p.page.click('#transferRecordsOpen')
+ await text(p,'#transferHistory','已入驻')
+ await text(p,'#transferHistory','岩盾卫 2')
+ assert.equal(infantry(await read(p,'',fort)),4)
+ const source = await read(p)
+ const target = await read(p,'',fort)
+ assert.equal(cropRate(source),cropRate(home)+2000000n)
+ assert.equal(cropRate(target),cropRate(branch)-2000000n)
+ return {arrival:trip.arrival_at, settledCrop:[source.economy.rate_per_hour.crop,target.economy.rate_per_hour.crop]}
 }
 
 async function run() {
@@ -165,9 +206,10 @@ async function run() {
   await a.page.click('#allianceOpen')
   await button(a,'派援军').click()
   assert.equal(await a.page.locator('#reinforcementDestination').inputValue(),fort)
-  await a.page.fill('#reinforcementQuantity','4')
+  const aidCount = transfer ? 2 : 4
+  await a.page.fill('#reinforcementQuantity',String(aidCount))
   await a.page.click('#reinforcementPreview')
-  await text(a,'#reinforcementTerms','每小时供粮 4')
+  await text(a,'#reinforcementTerms','每小时供粮 '+aidCount)
   const aid=await command(a,'/reinforcements',()=>a.page.click('#reinforcementSend'))
   assert.equal(aid.target_city_id,fort)
   await advance(seconds(shipment.arrival_at))
@@ -189,6 +231,7 @@ async function run() {
   await b.page.click('#trainingOrder')
   const recruits=await command(b,'/training',()=>b.page.click('#trainingConfirm'),fort)
   await advance(seconds(recruits.order.finish_at))
+  const landed = transfer ? await stationFortGarrison(b,fort) : undefined
   await advance(capturedAt+7201)
   await login(b,fort)
   await b.page.click('#allianceOpen')
@@ -203,19 +246,21 @@ async function run() {
   await b.page.click('#dispatchReports')
   await text(b,'#dispatchRows','守城成功')
   await text(b,'#dispatchRows','有效防御 279')
+  if (transfer) assert.equal(infantry(await read(b,'',fort)),2)
   await login(a)
   await a.page.click('#allianceOpen')
-  await text(a,'#reinforcementTeams','损失 2 · 余兵 2')
+  const returnedAid = transfer ? 1 : 2
+  await text(a,'#reinforcementTeams','损失 '+returnedAid+' · 余兵 '+returnedAid)
   await advance(seconds(aid.return_at))
   await login(a)
   await a.page.click('#allianceOpen')
-  await text(a,'#reinforcementTeams','归队 2')
+  await text(a,'#reinforcementTeams','归队 '+returnedAid)
   const rank=(await read(a,'/guide')).season.ranks.find(rank=>rank.alliance_id===alliance)
   const at=seconds(aid.return_at)
   assert.equal(BigInt(rank.score_units),BigInt((at-harborAt)*10+(at-capturedAt)*12))
   assert.deepEqual(errors,[])
   console.log(JSON.stringify({arrival:[attack.terms.arrival_at,siege.terms.arrival_at,counter.terms.arrival_at],
-   received:delivered.received,overflow:delivered.overflow,aidReturned:2,fortressScoreUnits:(at-capturedAt)*12}))
+   received:delivered.received,overflow:delivered.overflow,aidReturned:returnedAid,landed,fortressScoreUnits:(at-capturedAt)*12}))
  } finally {
   await browser.close()
  }

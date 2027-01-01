@@ -1,6 +1,6 @@
 'use strict'
 
-const transferDialog = $('transferDialog')
+const transferDialog = document.getElementById('transferDialog')
 let transferDestination
 
 function transferConnect() {

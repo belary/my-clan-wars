@@ -12,7 +12,7 @@
 
 **联盟协同与战略城协防**　G16 核心验收 4/4，验收时使用 MySQL v30。盟友在联盟面板约定两波抵达，分别确认混编出征。占领战略城后可派驻协防及发送市场补给。[G16 实测](docs/VALIDATION.md#g16) · [试玩与升级](docs/STARTUP_AND_UPGRADE.md#g16-play)
 
-**首都调兵与分城常驻**　G17 接入 MySQL v31。首都可调步兵与轻骑到本人分城，成功入驻时切换供粮城市。[当前验收](docs/VALIDATION.md#g17) · [升级与试玩](docs/STARTUP_AND_UPGRADE.md#g17-play)
+**首都调兵与分城常驻**　G17 核心验收 4/4，使用 MySQL v31。首都可调步兵与轻骑到本人分城，成功入驻时切换供粮城市。[G17 实测](docs/VALIDATION.md#g17) · [升级与试玩](docs/STARTUP_AND_UPGRADE.md#g17-play)
 
 **联盟与援军**　G10 开发版 v24，核心验收 4/4。两人结盟，全盟同时派驻一队。派出城按出发人数供粮到归队，盟友可遣返，驻防满两游戏小时自动返程。[G10 试玩](docs/STARTUP_AND_UPGRADE.md#g10-play) · [设计与验收](docs/plans/2026-12-30-g10-alliance-and-reinforcements.md)
 

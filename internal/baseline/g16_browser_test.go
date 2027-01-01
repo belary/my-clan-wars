@@ -21,6 +21,15 @@ import (
 )
 
 func TestG16Browser(t *testing.T) {
+	playAllianceSiege(t, false)
+}
+
+func TestG17Browser(t *testing.T) {
+	playAllianceSiege(t, true)
+}
+
+func playAllianceSiege(t *testing.T, transfer bool) {
+	t.Helper()
 	if os.Getenv("SLG_TEST_BROWSER") != "1" {
 		t.Skip("requires local Chrome and Playwright")
 	}
@@ -31,7 +40,7 @@ func TestG16Browser(t *testing.T) {
 	clock.Store(start.Unix())
 	game.Now = func() time.Time { return time.Unix(clock.Load(), 0).UTC() }
 	game.CityActors = true
-	world, err := game.CreateMistSeasonWorld(ctx, "G16 Browser", 42, os.DirFS("../../docs/design"), services.MistSeasonConfig{DurationHours: 72, Rates: [3]int{10, 12, 16}})
+	world, err := game.CreateMistSeasonWorld(ctx, t.Name(), 42, os.DirFS("../../docs/design"), services.MistSeasonConfig{DurationHours: 72, Rates: [3]int{10, 12, 16}})
 	must(t, err)
 	must(t, game.SetTrainingIntake(ctx, world, true))
 	db := game.DB
@@ -56,8 +65,12 @@ func TestG16Browser(t *testing.T) {
 		must(t, err)
 		_, err = tx.Exec("UPDATE city_building SET level=5 WHERE city_id=? AND slot_no=2", p.City)
 		must(t, err)
+		infantry := []int{10, 4, 4}[i]
+		if transfer && i == 1 {
+			infantry += 2
+		}
 		_, err = tx.Exec(`INSERT INTO city_troop(city_id,troop_type_id,quantity)
- SELECT ?,id,IF(unit_class=1,?,2) FROM cfg_troop WHERE faction_id=? AND unit_class IN (1,3)`, p.City, []int{10, 4, 4}[i], obsidian)
+ SELECT ?,id,IF(unit_class=1,?,2) FROM cfg_troop WHERE faction_id=? AND unit_class IN (1,3)`, p.City, infantry, obsidian)
 		must(t, err)
 		must(t, saveG16FixtureCity(ctx, tx, p.City))
 		must(t, tx.Commit())
@@ -103,7 +116,7 @@ func TestG16Browser(t *testing.T) {
 	must(t, err)
 	deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(deadline, "node", "scripts/check-g16.js", server.URL, fmt.Sprint(world), string(input)).CombinedOutput()
+	out, err := exec.CommandContext(deadline, "node", "scripts/check-g16.js", server.URL, fmt.Sprint(world), string(input), strconv.FormatBool(transfer)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("Chrome: %v %s", err, out)
 	}

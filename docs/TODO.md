@@ -104,21 +104,21 @@ G09.1～G09.4 已通过。逐项进度见[设计清单](plans/2026-12-30-g09-cit
 
 ## 后续玩法 · [G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) · 已完成，4/4
 
-当前范围为[玩法设计、数值算例及核心验收清单](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。当前开发版使用 MySQL v30。每项完成后同步必要文档，提交并推送当前功能分支。
+G16 验收使用 MySQL v30。各项已验收并提交推送。[玩法设计、数值算例及核心验收清单](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)
 
 - [x] G16.1 联盟作战计划与参与入口，玩家自行选兵并确认。
 - [x] G16.2 多方协同进攻与各自战报，按实际抵达顺序结算。
 - [x] G16.3 战略分城援军派驻、协防、易主履约和归队。
 - [x] G16.4 多账户真实试玩，核对攻占、防守、市场补给与赛季积分。
 
-## 后续玩法 · [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md) · 已确认，3/4
+## 已完成 · [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md) 4/4
 
-基线 `8a9de8c`、MySQL v30。确认后按[核心验收清单](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)逐项实施，当前只评审玩法、数值和事务边界。
+基线为 `8a9de8c`、MySQL v30。当前开发版为 MySQL v31。[实测记录](VALIDATION.md#g17)
 
 - [x] G17.1 本人分城选兵、行程与供粮报价。
 - [x] G17.2 首都派出、分城入驻、供粮交接与整队折返。
 - [x] G17.3 同秒反攻、易主与盟友联防对账。
-- [ ] G17.4 多账户真实试玩与重登核对。
+- [x] G17.4 多账户真实试玩与重登核对。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
