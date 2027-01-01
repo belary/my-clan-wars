@@ -63,6 +63,7 @@ type TroopTransferQuote struct {
 	SourceNet int64           `json:"source_net,string"`
 	TargetNet int64           `json:"target_net,string"`
 	Available int64           `json:"available_crop,string"`
+	Shortfall int64           `json:"shortfall,string"`
 	Incoming  *time.Time      `json:"incoming_at,omitempty"`
 	Version   string          `json:"version"`
 }
@@ -197,13 +198,19 @@ func troopTransferPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, src, d
 		return q, err
 	}
 	q.Available, err = budget.available()
-	if err != nil {
+	if err != nil && !errors.Is(err, ErrCrop) {
 		return q, err
 	}
 	if q.Available < q.Upkeep {
-		return q, ErrCrop
+		if !preview {
+			return q, ErrCrop
+		}
+		q.Shortfall = q.Upkeep - q.Available
 	}
 	if preview {
+		if err = transferSlot(ctx, tx, a.World, a.Member); err != nil {
+			return q, err
+		}
 		var incoming sql.NullTime
 		err = tx.QueryRowContext(ctx, "SELECT MIN(m.arrival_at)"+incomingFrom, t.World, b.ID).Scan(&incoming)
 		if err != nil {
@@ -218,5 +225,8 @@ func troopTransferPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, src, d
 		Troops                                           []transferTroop
 	}{t.World, a.ID, b.ID, b.Occupation, q.Seconds, q.Available, q.Troops})
 	q.Version = key.hash
+	if q.Shortfall > 0 {
+		q.Version = ""
+	}
 	return q, err
 }

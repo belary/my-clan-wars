@@ -14,7 +14,7 @@ func (t FinishTarget) payableEvent(ctx context.Context, tx *sql.Tx, head event, 
 		return event{}, ErrBlocked
 	}
 	e := head
-	if e.Type == 2 || pairedEvent(e) || e.Type == 4 || e.Type == campArrivalEvent {
+	if e.Type == 2 || pairedEvent(e) || e.Type == 4 || e.Type == campArrivalEvent || e.Type == transferReturnEvent {
 		err := tx.QueryRowContext(ctx, `SELECT id,subject_id,event_type,subject_type,priority,status,retry_count,due_at,retry_after
  FROM world_event WHERE world_id=? AND city_id=? AND event_type=1 AND subject_type=1 AND subject_id=?`,
 			t.World, t.City, t.Order).Scan(&e.ID, &e.Subject, &e.Type, &e.SubjectType, &e.Priority, &e.Status, &e.Retries, &e.Due, &e.Retry)

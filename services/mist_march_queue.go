@@ -54,7 +54,7 @@ func lockMistPairTimed(ctx context.Context, tx *sql.Tx, worldID, first, second i
 }
 
 func pairedEvent(e event) bool {
-	return e.Type == 3 || e.Type == reinforcementReturnEvent || e.Type == caravanArrivalEvent
+	return e.Type == 3 || e.Type == reinforcementReturnEvent || e.Type == caravanArrivalEvent || e.Type == transferArrivalEvent
 }
 
 func earlierEvent(a, b event) bool {
@@ -167,6 +167,8 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 		subjectType = 3
 	} else if e.Type == caravanArrivalEvent {
 		subjectType = caravanSubject
+	} else if e.Type == transferArrivalEvent {
+		subjectType = transferSubject
 	}
 	if w.Status != 1 || w.Speed != "1.00" || current.Status != 0 || current.SubjectType != subjectType ||
 		current.Subject != e.Subject || !current.Due.Equal(e.Due) || current.Priority != e.Priority ||
@@ -203,6 +205,8 @@ func (s *GameService) marchPrerequisite(ctx context.Context, worldID int64, e ev
 			err = completeReinforcementReturn(ctx, tx, e, main, peer, now)
 		} else if e.Type == caravanArrivalEvent {
 			err = completeCaravanArrival(ctx, tx, worldID, e, peer, main, now)
+		} else if e.Type == transferArrivalEvent {
+			err = completeTransferArrival(ctx, tx, e, peer, main, now)
 		} else {
 			err = s.completeMarchArrival(ctx, tx, w, e, peer, main, now, timer, &hint, turn)
 		}

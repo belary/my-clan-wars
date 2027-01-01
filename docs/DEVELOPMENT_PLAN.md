@@ -2,13 +2,13 @@
 
 ## 2027-01-01 当前开发顺序
 
-当前推进 [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md)，**已确认，实施中**。当前基线 `8a9de8c`、MySQL v30。设计包含[调兵时机与粮力算例](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#numbers)及[四项验收清单](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)，v31 迁移在 G17.2 接入。
+当前推进 [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md)，**已确认，实施中**。当前基线 `8a9de8c`、MySQL v30。设计包含[调兵时机与粮力算例](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#numbers)及[四项验收清单](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)，开发版 v31 迁移已在 G17.2 接入。
 
-[G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) **已完成，核心验收 4/4**。以 `c0a2de4`、MySQL v29 为基线。当前开发库使用 MySQL v30。
+[G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) **已完成，核心验收 4/4**。以 `c0a2de4`、MySQL v29 为基线。G16 验收库使用 MySQL v30。
 
 [G15 多兵种混编出征与克制机制](plans/2027-01-01-g15-mixed-marches-and-counters.md) **核心验收 4/4**。复用 MySQL v29。混编普通攻击、袭掠与攻城已开放，旧行军按原公式履约。见[实测](VALIDATION.md#g15)。
 
-功能分支当前为 MySQL v30，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
+功能分支当前为 MySQL v31，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
 
 [G14 市场、商队与资源交易](plans/2026-12-31-g14-market-and-caravans.md)已完成，**核心验收 4/4**。开发版为 MySQL v29。
 
@@ -37,7 +37,7 @@
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
 | [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](VALIDATION.md#w09) |
 | [站内战果提醒](VALIDATION.md#battle-notifications) | 4/4。战报与双方提醒同事务落库，按本城显示未读数，双方独立已读。与 S12、W07～W09 分开计数 |
-| [下一阶段玩法](#gameplay) | 开发版 v30，G11～G16 各完成核心验收 4/4。[G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)已确认，1/4 |
+| [下一阶段玩法](#gameplay) | 开发版 v31，G11～G16 各完成核心验收 4/4。[G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)已确认，2/4 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 
 <a id="gameplay"></a>

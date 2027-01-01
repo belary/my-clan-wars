@@ -101,6 +101,8 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.GET("/worlds/:world/cities/:city/market/result", ctl.MarketResult)
 	g.POST("/worlds/:world/cities/:city/market/preview", ctl.PreviewMarket)
 	g.POST("/worlds/:world/cities/:city/troop-transfers/preview", ctl.PreviewTroopTransfer)
+	g.POST("/worlds/:world/cities/:city/troop-transfers", ctl.StartTroopTransfer)
+	g.GET("/worlds/:world/cities/:city/troop-transfers", ctl.TroopTransfers)
 	g.GET("/worlds/:world/cities/:city/training/options", ctl.TrainingOptions)
 	g.GET("/worlds/:world/cities/:city/training/preview", ctl.TrainingPreview)
 	g.GET("/worlds/:world/cities/:city/training/result", ctl.TrainingResult)
@@ -166,6 +168,7 @@ var gameErrors = []struct {
 	{services.ErrSeasonFinalizing, 503, "season_finalizing", true},
 	{services.ErrMarketOfferClosed, 409, "market_offer_closed", false},
 	{services.ErrMarketRequired, 409, "market_required", false},
+	{services.ErrTransferBusy, 409, "troop_transfer_busy", false},
 	{services.ErrMarketMerchants, 409, "market_merchants", false},
 	{services.ErrMarketProtected, 409, "market_protected", false},
 	{services.ErrStrategicCitiesFull, 409, "strategic_cities_full", false},

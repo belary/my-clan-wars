@@ -16,6 +16,10 @@ func (s State) Upkeep() (int64, error) {
 	if total < 0 {
 		return 0, fmt.Errorf("invalid reinforcement upkeep")
 	}
+	if s.TransferUpkeep < 0 || s.TransferUpkeep > math.MaxInt64-total {
+		return 0, fmt.Errorf("invalid troop transfer upkeep")
+	}
+	total += s.TransferUpkeep
 	for _, troop := range s.Garrison {
 		if troop.Troop <= last || troop.Code == "" || troop.Quantity <= 0 || troop.Upkeep <= 0 ||
 			troop.Quantity > (math.MaxInt64-total)/troop.Upkeep {

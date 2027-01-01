@@ -113,7 +113,7 @@
 | [G14 市场、商队与资源交易](2026-12-31-g14-market-and-caravans.md) | 给新分城混装补给，与盟友协作，在世界市场用木材换铁 | 沿用 G10～G13 的盟籍、城市、易主与赛后经营，复用双城事务及事件队列。核心验收 4/4，四个 Chrome 会话通过 |
 | [G15 多兵种混编出征与克制机制](2027-01-01-g15-mixed-marches-and-counters.md) | 步骑合用一个攻击位，普通攻击、袭掠和攻城可选混编，战后逐类归队 | 核心验收 4/4。复用 v29 行军明细，按步骑攻击贡献加权，重点核对兵力守恒、并发扣兵和旧单履约 |
 | [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md) | 两人约定目标与抵达时间，独立派队削兵、攻城，随后协防和补给 | MySQL v30，[核心验收 4/4](2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。按计划入口、独立战报、战略城援军、多账户试玩推进 |
-| [G17 首都调兵与分城常驻](2027-01-01-g17-capital-to-branch-troop-transfer.md) | 从首都调步骑到本人分城，抵达后由当地供粮，配合盟友援军守城 | 基线 `8a9de8c`、v30。[核心验收 1/4](2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)，已确认。重点核对入驻、整队折返、同秒攻城与两城粮耗 |
+| [G17 首都调兵与分城常驻](2027-01-01-g17-capital-to-branch-troop-transfer.md) | 从首都调步骑到本人分城，抵达后由当地供粮，配合盟友援军守城 | 基线 `8a9de8c`、v30。[核心验收 2/4](2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)，已确认。重点核对入驻、整队折返、同秒攻城与两城粮耗 |
 
 <a id="combat-number-candidates"></a>
 

@@ -20,8 +20,10 @@ const baseColumns = `s.world_id,s.world_player_id,s.player_id,s.faction_id,s.rul
  s.buildings,s.active_order,s.next_event_at,s.read_rev`
 
 const reinforcementUpkeep = "COALESCE((SELECT SUM(initial_quantity*upkeep) FROM city_reinforcement WHERE world_id=%s AND source_city_id=%s AND settled_at IS NULL),0)"
+const transferUpkeep = "COALESCE((SELECT SUM(upkeep) FROM mist_troop_transfer WHERE world_id=? AND source_city_id=? AND settled_at IS NULL),0)"
 const Columns = baseColumns + ",s.active_training,s.garrison,s.active_march,s.governance_mode,s.governance_effective_at,s.governance_version," +
-	"COALESCE((SELECT SUM(initial_quantity*upkeep) FROM city_reinforcement WHERE world_id=s.world_id AND source_city_id=s.city_id AND settled_at IS NULL),0)"
+	"COALESCE((SELECT SUM(initial_quantity*upkeep) FROM city_reinforcement WHERE world_id=s.world_id AND source_city_id=s.city_id AND settled_at IS NULL),0)," +
+	"COALESCE((SELECT SUM(upkeep) FROM mist_troop_transfer WHERE world_id=s.world_id AND source_city_id=s.city_id AND settled_at IS NULL),0)"
 
 type Record struct {
 	State
@@ -29,7 +31,7 @@ type Record struct {
 }
 
 func (s *Record) Dest() []any {
-	return append(s.baseDest(), &s.training, &s.garrison, &s.march, &s.Governance.Mode, &s.Governance.Effective, &s.Governance.Version, &s.ReinforcementUpkeep)
+	return append(s.baseDest(), &s.training, &s.garrison, &s.march, &s.Governance.Mode, &s.Governance.Effective, &s.Governance.Version, &s.ReinforcementUpkeep, &s.TransferUpkeep)
 }
 
 func (s *Record) baseDest() []any {

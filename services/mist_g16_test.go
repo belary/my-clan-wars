@@ -27,7 +27,7 @@ func TestMySQLG16Upgrade(t *testing.T) {
 	base := mistFixtureWithMigrations(t, func(db *sql.DB) error {
 		err := settings.MigrateFS(ctx, db, g16Version29FS{source})
 		if errors.Is(err, fs.ErrNotExist) {
-			return nil
+			_, err = db.Exec(emptyTransferView)
 		}
 		return err
 	})
@@ -56,10 +56,11 @@ func TestMySQLG16Upgrade(t *testing.T) {
 	rebuildAidCity(t, f.fixture, f.a.City)
 	rebuildAidCity(t, f.fixture, f.b.City)
 	attack, wake := hcSend(t, base, MarchTarget(f.c), f.b.City, 5, "g16-legacy-march")
+	exec(t, db, "DROP VIEW mist_troop_transfer")
 	if err := settings.MigrateFS(ctx, db, source); err != nil {
 		t.Fatal(err)
 	}
-	if n := scalar(t, db, "SELECT MAX(version) FROM schema_migration"); n != 30 {
+	if n := scalar(t, db, "SELECT MAX(version) FROM schema_migration"); n != settings.SchemaVersion {
 		t.Fatal(n)
 	}
 	if n := scalar(t, db, "SELECT target_occupation_report_id IS NULL FROM city_reinforcement WHERE id=?", team); n != 1 {

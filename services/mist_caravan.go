@@ -90,7 +90,7 @@ func findMarketReceipt(ctx context.Context, tx *sql.Tx, t TrainingTarget, reques
 	return kind, hash, raw, err
 }
 
-func (s *GameService) marketPairWrite(ctx context.Context, t TrainingTarget, peer int64, key buildKey, kind int, out *MarketReceipt, apply marketPairMutation) error {
+func (s *GameService) marketPairWrite(ctx context.Context, t TrainingTarget, peer int64, key buildKey, kind int, out any, apply marketPairMutation) error {
 	ctx, cancel := s.databaseContext(ctx)
 	defer cancel()
 	replay := func(tx *sql.Tx) (bool, error) {
@@ -127,7 +127,7 @@ func (s *GameService) marketPairWrite(ctx context.Context, t TrainingTarget, pee
 	return ErrBacklog
 }
 
-func (s *GameService) marketPairAttempt(ctx context.Context, t TrainingTarget, peer int64, key buildKey, kind int, out *MarketReceipt, replay func(*sql.Tx) (bool, error), apply marketPairMutation) (event, error) {
+func (s *GameService) marketPairAttempt(ctx context.Context, t TrainingTarget, peer int64, key buildKey, kind int, out any, replay func(*sql.Tx) (bool, error), apply marketPairMutation) (event, error) {
 	turn, err := s.enterCities(ctx, t.World, t.City, peer)
 	if err != nil {
 		return event{}, err

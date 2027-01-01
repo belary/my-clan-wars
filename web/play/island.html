@@ -403,6 +403,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <p id="trainingSummary"></p>
   <div id="garrisonTable" hidden></div>
   <button id="transferOpen" type="button" hidden>调兵到分城</button>
+  <button id="transferRecordsOpen" type="button" hidden>查看调兵记录</button>
  </div>
  <button id="trainingCheck" type="button" hidden>核对原训练</button>
  <button id="trainingRetry" type="button" hidden>重试原训练</button>
@@ -714,6 +715,10 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
  </form>
  <p id="transferMessage" role="status"></p>
  <p id="transferQuote" hidden></p>
+ <button id="transferConfirm" type="button" hidden>确认调兵</button>
+ <button id="transferRetry" type="button" hidden>按原请求号核对</button>
+ <h3>调兵记录</h3>
+ <div id="transferHistory"></div>
 </dialog>
 <script src="market.js"></script>
 <script src="troop-transfer.js"></script>

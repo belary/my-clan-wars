@@ -71,6 +71,7 @@ type State struct {
 	Economy             models.MistEconomy
 	Governance          models.Governance
 	ReinforcementUpkeep int64 `json:"reinforcement_upkeep,string,omitempty"`
+	TransferUpkeep      int64 `json:"transfer_upkeep,string,omitempty"`
 	Buildings           []Building
 	Training            *models.TrainingOrder  `json:"training,omitempty"`
 	March               *models.MarchGroup     `json:"active_march,omitempty"`
@@ -244,7 +245,8 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 		return s, err
 	}
 	if training {
-		if err = tx.QueryRowContext(ctx, "SELECT "+fmt.Sprintf(reinforcementUpkeep, "?", "?"), s.World, city).Scan(&s.ReinforcementUpkeep); err != nil {
+		if err = tx.QueryRowContext(ctx, "SELECT "+fmt.Sprintf(reinforcementUpkeep, "?", "?")+","+transferUpkeep,
+			s.World, city, s.World, city).Scan(&s.ReinforcementUpkeep, &s.TransferUpkeep); err != nil {
 			return s, err
 		}
 	}
@@ -256,6 +258,7 @@ func derive(ctx context.Context, tx *sql.Tx, city int64, r models.MistEconomy, t
 // Reconstruct all mutable details independently of the stock projection.
 func DeriveBattle(ctx context.Context, tx *sql.Tx, city int64, locked State, arrival time.Time, m *Memory) (State, error) {
 	s := State{World: locked.World, Member: locked.Member, Player: locked.Player, Faction: locked.Faction, Rule: locked.Rule, Published: locked.Published, Revision: 1, Economy: locked.Economy, Governance: locked.Governance, ReinforcementUpkeep: locked.ReinforcementUpkeep, Due: sql.NullTime{Time: arrival, Valid: true}}
+	s.TransferUpkeep = locked.TransferUpkeep
 	empty := m != nil && !m.warmAssets() && locked.Active == nil && locked.Training == nil && locked.March == nil && len(locked.Garrison) == 0
 	if empty {
 		// A single indexed authority read proves the absence of all dynamic
