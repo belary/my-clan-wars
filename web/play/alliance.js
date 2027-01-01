@@ -63,6 +63,12 @@ async function refreshAlliance(){
  finally{s.loading=false}
 }
 
+function clearReinforcementQuote(){
+ if(alliancePanel)alliancePanel.quote=null
+ $('reinforcementTerms').textContent=''
+ $('reinforcementSend').disabled=true
+}
+
 function renderAlliance(){
  const s=alliancePanel, a=s.view?.current
  $('allianceIdentity').replaceChildren()
@@ -150,12 +156,20 @@ function renderOperations(s,busy,capital){
  $('operationForm').hidden=!capital
  $('operationLookup').disabled=busy
  $('operationPublish').disabled=busy
+ const strategic=(online.guide.season?.cities||[]).filter(city=>city.city_id&&!city.owned&&!view?.aid_targets?.some(target=>target.city_id===city.city_id))
+ const picker=$('operationStrategic')
+ $('operationStrategicPicker').hidden=strategic.length===0
+ const options=strategic.map(city=>[city.title,city.x+','+city.y])
+ if(JSON.stringify(options)!==s.strategicOptions){
+  s.strategicOptions=JSON.stringify(options)
+  picker.replaceChildren(new Option('按坐标选择',''),...options.map(([label,value])=>new Option(label,value)))
+ }
  const list=$('operationPlans')
  list.replaceChildren()
  if(!view?.partner_id)return
  for(const plan of view.plans){
   const item=document.createElement('article')
-  allianceLine(item,capitalLabel(plan.target)+' · 当前城主 '+plan.target.lord+(operationStatus[plan.status]?' · '+operationStatus[plan.status]:''))
+  allianceLine(item,operationCityLabel(plan.target)+' · 当前城主 '+plan.target.lord+(operationStatus[plan.status]?' · '+operationStatus[plan.status]:''))
   for(const wave of plan.waves){
    const own=wave.member_id===view.member_id
    allianceLine(item,(own?'本人':'盟友')+' · '+operationModes[wave.mode]+' · '+operationStatus[wave.status]+' · 计划 '+allianceDate(wave.planned_arrival_at))
@@ -207,6 +221,10 @@ function renderOperations(s,busy,capital){
    allianceButton(item,'取消未出发波次',()=>allianceWrite('/alliance/plans',{action:'cancel',alliance_id:view.alliance_id,plan_id:plan.id}),busy)
   list.append(item)
  }
+}
+
+function operationCityLabel(target){
+ return (target.strategic_title?target.strategic_title+' · ':'')+capitalLabel(target)
 }
 
 function clearOperationTarget(s){
@@ -266,6 +284,14 @@ $('allianceOpen').onclick=()=>void openAlliance()
 $('allianceRefresh').onclick=()=>void refreshAlliance()
 $('allianceRetry').onclick=()=>void allianceWrite()
 for(const id of ['operationX','operationY'])$(id).oninput=()=>clearOperationTarget(alliancePanel)
+$('operationStrategic').onchange=()=>{
+ const value=$('operationStrategic').value
+ if(!value)return
+ const [x,y]=value.split(',')
+ $('operationX').value=x
+ $('operationY').value=y
+ $('operationLookup').click()
+}
 $('operationLookup').onclick=async()=>{
  const s=alliancePanel
  if(!s||s.busy)return
@@ -275,7 +301,7 @@ $('operationLookup').onclick=async()=>{
   const target=await gameAPI(s.path+'/alliance/plans/target?'+new URLSearchParams({x,y}))
   if(s!==alliancePanel||x!==$('operationX').value||y!==$('operationY').value)return
   s.operationTarget=target
-  $('operationTarget').textContent=capitalLabel(target)+' · '+target.lord+
+  $('operationTarget').textContent=operationCityLabel(target)+' · '+target.lord+
    (target.siege_protected_until?' · 攻城保护至 '+allianceDate(target.siege_protected_until):'')
   for(const id of ['operationOwn','operationPartner'])
    $(id).replaceChildren(...Object.entries(operationModes).filter(([mode])=>mode!=='siege'||target.siege).map(([mode,label])=>new Option(label,mode)))
@@ -326,11 +352,6 @@ $('allianceInvite').onclick=()=>{
  void allianceWrite('/alliance',body)
 }
 
-function clearReinforcementQuote(){
- if(alliancePanel)alliancePanel.quote=null
- $('reinforcementTerms').textContent=''
- $('reinforcementSend').disabled=true
-}
 $('reinforcementTroop').onchange=clearReinforcementQuote
 $('reinforcementDestination').onchange=clearReinforcementQuote
 $('reinforcementQuantity').oninput=clearReinforcementQuote

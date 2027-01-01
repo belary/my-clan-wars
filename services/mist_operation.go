@@ -27,6 +27,7 @@ type OperationCommand struct {
 
 type OperationTarget struct {
 	AllianceCity
+	Title             string     `json:"strategic_title,omitempty"`
 	Lord              string     `json:"lord"`
 	Siege             bool       `json:"siege"`
 	ProtectedUntil    *time.Time `json:"siege_protected_until,omitempty"`
@@ -100,12 +101,14 @@ func operationTarget(ctx context.Context, tx *sql.Tx, world, member, partner, ci
 	if err != nil {
 		return out, err
 	}
-	var season, bound bool
+	var season bool
+	var slot int
 	if err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mist_season WHERE world_id=?),
- EXISTS(SELECT 1 FROM mist_strategic_city WHERE world_id=? AND city_id=?)`, world, world, out.City).Scan(&season, &bound); err != nil {
+ COALESCE((SELECT slot FROM mist_strategic_city WHERE world_id=? AND city_id=?),0)`, world, world, out.City).Scan(&season, &slot); err != nil {
 		return out, err
 	}
-	if !season || bound {
+	out.Title = operationStrategicTitle(slot)
+	if !season || slot != 0 {
 		var target int64
 		if season {
 			target = out.City
@@ -122,6 +125,13 @@ func operationTarget(ctx context.Context, tx *sql.Tx, world, member, partner, ci
 	key, err := commandKey("", struct{ World, City, Owner, Occupation int64 }{world, out.City, out.owner, out.occupation})
 	out.Version = key.hash
 	return out, err
+}
+
+func operationStrategicTitle(slot int) string {
+	if slot >= 1 && slot <= len(strategicCityNames) {
+		return strategicCityNames[slot-1]
+	}
+	return ""
 }
 
 func (s *GameService) OperationTarget(ctx context.Context, t TrainingTarget, x, y int) (OperationTarget, error) {
@@ -313,9 +323,10 @@ func (s *GameService) Operations(ctx context.Context, t TrainingTarget) (Operati
 		return out, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.creator_member_id,p.cancelled_at IS NOT NULL,
- c.id,c.name,t.x,t.y,wp.lord_name,p.target_occupation_report_id<>c.occupation_report_id
+ c.id,c.name,t.x,t.y,wp.lord_name,p.target_occupation_report_id<>c.occupation_report_id,COALESCE(sc.slot,0)
  FROM mist_operation_plan p JOIN city c ON c.world_id=p.world_id AND c.id=p.target_city_id
  JOIN map_tile t ON t.world_id=c.world_id AND t.id=c.tile_id JOIN world_player wp ON wp.world_id=c.world_id AND wp.id=c.world_player_id
+ LEFT JOIN mist_strategic_city sc ON sc.world_id=c.world_id AND sc.city_id=c.id
  WHERE p.world_id=? AND p.alliance_id=? AND p.membership_ended_at IS NULL
  ORDER BY EXISTS(SELECT 1 FROM mist_operation_wave v LEFT JOIN army_march m ON m.id=v.march_id
  WHERE v.plan_id=p.id AND (m.status IN (0,1) OR
@@ -328,9 +339,11 @@ func (s *GameService) Operations(ctx context.Context, t TrainingTarget) (Operati
 	for rows.Next() {
 		var p OperationPlan
 		var cancelled, changed bool
-		if err = rows.Scan(&p.ID, &p.Creator, &cancelled, &p.Target.City, &p.Target.Name, &p.Target.X, &p.Target.Y, &p.Target.Lord, &changed); err != nil {
+		var slot int
+		if err = rows.Scan(&p.ID, &p.Creator, &cancelled, &p.Target.City, &p.Target.Name, &p.Target.X, &p.Target.Y, &p.Target.Lord, &changed, &slot); err != nil {
 			return out, err
 		}
+		p.Target.Title = operationStrategicTitle(slot)
 		p.Status = "open"
 		if cancelled {
 			p.Status = "cancelled"

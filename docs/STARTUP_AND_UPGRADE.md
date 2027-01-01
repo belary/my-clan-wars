@@ -2,9 +2,11 @@
 
 适用于 Windows 本地开发、试玩和隔离环境打包，最新开发源码迁移为 **30**。API、Worker、合并服务和金币管理命令均要求版本 30。日常功能开发从 `dev` 运行源码命令，解压后的命令见[包内启动清单](../deploy/START.md)。办公室原 v16、v19 试玩库使用[对应的历史构建和配置](handoffs/2026-12-30-office.md#office-worktrees)。
 
-## G16 开发库升级
+<a id="g16-play"></a>
 
-备份目标 v29 库并停止旧 API、Worker 或合并服务。用 v30 构建迁移，再以同版启动。旧首都援军与无计划行军继续履约。见 [G16 设计](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md)。
+## G16 开发库升级与试玩
+
+备份目标 v29 库并停止旧 API、Worker 或合并服务。用 v30 构建迁移，再以同版启动。旧首都援军与无计划行军继续履约。使用 `-action init-mist -season-hours 72` 创建隔离赛季世界。两位同阵营玩家结盟，A 和对手 C 依次拓荒港口和要塞，B 留出分城名额。在联盟面板用坐标或战略城下拉框选目标，设定两波抵达时刻。双方各自预览编制并按建议时间确认。夺城后从计划卡片打开援军和市场，等反攻结算后核对兵力、到货及积分。见 [G16 设计](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md)。
 
 <a id="g15-play"></a>
 

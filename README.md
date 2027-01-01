@@ -10,13 +10,15 @@
 
 **城市治理**　[G09 设计与验收](docs/plans/2026-12-30-g09-city-governance.md) · [独立库试玩](docs/STARTUP_AND_UPGRADE.md#g09-play)。商业提高建材自然产出，军事缩短新训练耗时。每城选择一项，等待 1 游戏小时后免费切换，已开放消费的世界可付 1 枚金币提前切换。
 
+**联盟协同与战略城协防**　G16 核心验收 4/4，功能分支使用 MySQL v30。盟友在联盟面板约定两波抵达，分别确认混编出征。占领战略城后可派驻协防及发送市场补给。[G16 实测](docs/VALIDATION.md#g16) · [试玩与升级](docs/STARTUP_AND_UPGRADE.md#g16-play)
+
 **联盟与援军**　G10 开发版 v24，核心验收 4/4。两人结盟，全盟同时派驻一队。派出城按出发人数供粮到归队，盟友可遣返，驻防满两游戏小时自动返程。[G10 试玩](docs/STARTUP_AND_UPGRADE.md#g10-play) · [设计与验收](docs/plans/2026-12-30-g10-alliance-and-reinforcements.md)
 
 **攻城占领**　G12 开发版 v26，核心验收 4/4。每个世界的第一座分城成为争夺城，允许多方出兵，同城按抵达顺序逐场结算。[G12 试玩](docs/STARTUP_AND_UPGRADE.md#g12-play) · [设计与验收](docs/plans/2026-12-31-g12-siege-and-world-objective.md)
 
 **拓荒与分城**　G11 历史验收版本为 v25。首都行宫 1 级解锁，四资源各 300 派队。抵达空草地后建立分城，两城各自经营和计算派队额度。[G11 试玩](docs/STARTUP_AND_UPGRADE.md#g11-play) · [设计与验收](docs/plans/2026-12-31-g11-settlement-and-second-city.md)
 
-**首次启动或换机**　先读[G12 最新接手文档](docs/handoffs/2026-12-31-g12.md)和[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)，核对本机试玩素材与存档。当前开发分支使用独立 v26 库。原 v16、v19 存档继续使用对应版本的构建。
+**首次启动或换机**　当前功能分支使用独立 v30 库。按[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)核对试玩素材、版本和存档。原 v16、v19 存档继续使用对应构建。
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
