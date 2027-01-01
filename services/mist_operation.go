@@ -35,12 +35,26 @@ type OperationTarget struct {
 }
 
 type OperationWave struct {
-	Member  int64      `json:"member_id,string"`
-	Mode    string     `json:"mode"`
-	Planned time.Time  `json:"planned_arrival_at"`
-	March   int64      `json:"march_id,string,omitempty"`
-	Status  string     `json:"status"`
-	Arrival *time.Time `json:"arrival_at,omitempty"`
+	Member     int64            `json:"member_id,string"`
+	Mode       string           `json:"mode"`
+	Planned    time.Time        `json:"planned_arrival_at"`
+	March      int64            `json:"march_id,string,omitempty"`
+	Status     string           `json:"status"`
+	Arrival    *time.Time       `json:"arrival_at,omitempty"`
+	Departure  *time.Time       `json:"departure_at,omitempty"`
+	Return     *time.Time       `json:"return_at,omitempty"`
+	Source     AllianceCity     `json:"source"`
+	Troops     []OperationTroop `json:"troops,omitempty"`
+	Loss       int64            `json:"loss,string"`
+	Result     int              `json:"result,omitempty"`
+	Occupied   bool             `json:"occupied,omitempty"`
+	Withdrawal string           `json:"withdrawal,omitempty"`
+	Report     int64            `json:"own_report_id,string,omitempty"`
+}
+
+type OperationTroop struct {
+	Code    string `json:"troop_code"`
+	Initial int64  `json:"quantity,string"`
 }
 
 type OperationPlan struct {
@@ -325,17 +339,22 @@ func (s *GameService) Operations(ctx context.Context, t TrainingTarget) (Operati
 	}
 	rows.Close()
 	for i := range out.Plans {
-		if err = operationWaves(ctx, tx, t.World, out.Now, &out.Plans[i]); err != nil {
+		if err = operationWaves(ctx, tx, t.World, out.Member, out.Now, &out.Plans[i]); err != nil {
 			return out, err
 		}
 	}
 	return out, nil
 }
 
-func operationWaves(ctx context.Context, tx *sql.Tx, world int64, now time.Time, p *OperationPlan) error {
-	rows, err := tx.QueryContext(ctx, `SELECT v.world_player_id,v.mode,v.planned_arrival_at,COALESCE(m.id,0),m.arrival_at,m.status
+func operationWaves(ctx context.Context, tx *sql.Tx, world, viewer int64, now time.Time, p *OperationPlan) error {
+	rows, err := tx.QueryContext(ctx, `SELECT v.world_player_id,v.mode,v.planned_arrival_at,COALESCE(m.id,0),m.arrival_at,m.status,m.departure_at,m.return_at,
+ COALESCE(c.id,0),COALESCE(c.name,''),COALESCE(t.x,0),COALESCE(t.y,0),COALESCE(m.no_battle_reason,''),
+ COALESCE(b.id,0),COALESCE(b.result,0),COALESCE(b.casualties->>'$.AttackerLoss',0)
  FROM mist_operation_wave v LEFT JOIN army_march m ON m.id=v.march_id AND m.world_id=? AND m.world_player_id=v.world_player_id
- WHERE v.plan_id=? ORDER BY COALESCE(m.arrival_at,v.planned_arrival_at),v.world_player_id`, world, p.ID)
+ LEFT JOIN city c ON c.id=m.source_city_id AND c.world_id=m.world_id
+ LEFT JOIN map_tile t ON t.id=c.tile_id AND t.world_id=c.world_id
+ LEFT JOIN battle_report b ON b.world_id=m.world_id AND b.march_id=m.id AND b.attacker_id=m.world_player_id
+ WHERE v.plan_id=? ORDER BY COALESCE(m.arrival_at,v.planned_arrival_at),m.id,v.world_player_id`, world, p.ID)
 	if err != nil {
 		return err
 	}
@@ -343,14 +362,22 @@ func operationWaves(ctx context.Context, tx *sql.Tx, world int64, now time.Time,
 	open := false
 	for rows.Next() {
 		var v OperationWave
-		var arrival sql.NullTime
+		var arrival, departure, returning sql.NullTime
 		var status sql.NullInt64
-		if err = rows.Scan(&v.Member, &v.Mode, &v.Planned, &v.March, &arrival, &status); err != nil {
+		if err = rows.Scan(&v.Member, &v.Mode, &v.Planned, &v.March, &arrival, &status, &departure, &returning,
+			&v.Source.City, &v.Source.Name, &v.Source.X, &v.Source.Y, &v.Withdrawal, &v.Report, &v.Result, &v.Loss); err != nil {
 			return err
 		}
 		switch {
 		case v.March != 0:
-			v.Arrival = &arrival.Time
+			v.Arrival, v.Departure = &arrival.Time, &departure.Time
+			if returning.Valid {
+				v.Return = &returning.Time
+			}
+			v.Occupied = v.Mode == modeSiege && v.Result == 1
+			if v.Member != viewer {
+				v.Report = 0
+			}
 			v.Status = "settled"
 			if status.Int64 == 0 {
 				v.Status = "outbound"
@@ -369,6 +396,36 @@ func operationWaves(ctx context.Context, tx *sql.Tx, world int64, now time.Time,
 	}
 	if p.Status == "open" && !open {
 		p.Status = "closed"
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	rows.Close()
+	for i := range p.Waves {
+		v := &p.Waves[i]
+		if v.March != 0 {
+			if err = operationRoster(ctx, tx, v); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func operationRoster(ctx context.Context, tx *sql.Tx, v *OperationWave) error {
+	rows, err := tx.QueryContext(ctx, `SELECT t.code,mt.initial_quantity
+ FROM march_troop mt JOIN cfg_troop t ON t.id=mt.troop_type_id WHERE mt.march_id=? ORDER BY mt.troop_type_id`, v.March)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var troop OperationTroop
+		if err = rows.Scan(&troop.Code, &troop.Initial); err != nil {
+			return err
+		}
+		v.Troops = append(v.Troops, troop)
+
 	}
 	return rows.Err()
 }

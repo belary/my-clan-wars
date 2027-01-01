@@ -297,7 +297,10 @@ async function marchPreview(){
    const arrival=Date.parse(q.arrival_at)
    const offset=(arrival-planned)/1000
    extra.push('计划抵达 '+local(planned)+' · 建议发兵 '+local(planned-Number(q.seconds)*1000),
-    offset?'现在出发预计'+(offset<0?'提前 ':'迟到 ')+Math.abs(offset)+' 秒，可能改变交战顺序':'预计按时抵达')
+    offset?'现在出发预计'+(offset<0?'提前 ':'迟到 ')+Math.abs(offset)+' 秒':'预计按时抵达')
+   const otherAt=Date.parse(s.operation?.otherAt)
+   if(Number.isFinite(otherAt)&&(arrival===otherAt||(arrival<otherAt)!==s.operation.plannedBefore))
+    extra.push('预计与盟友同秒抵达或改变先后顺序。')
   }
   if(gather){
    const key=q.resource_code,per=BigInt(q.max_carry)/BigInt(quantity),cap=BigInt(q.gather_cap)

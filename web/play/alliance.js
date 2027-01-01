@@ -150,6 +150,21 @@ function renderOperations(s,busy,capital){
   for(const wave of plan.waves){
    const own=wave.member_id===view.member_id
    allianceLine(item,(own?'本人':'盟友')+' · '+operationModes[wave.mode]+' · '+operationStatus[wave.status]+' · 计划 '+allianceDate(wave.planned_arrival_at))
+   if(wave.march_id){
+    allianceLine(item,capitalLabel(wave.source)+' · '+wave.troops.map(t=>battleTroopName(t.troop_code)+' '+t.quantity).join('、'))
+    if(wave.result)
+     allianceLine(item,(wave.occupied?'攻占成功':({1:'胜利',2:'失败',3:'平局'})[wave.result])+
+      ' · 战损 '+wave.loss+' · 实到 '+allianceDate(wave.arrival_at))
+    if(wave.withdrawal)
+     allianceLine(item,({target_occupied:'目标易主',source_occupied:'出发城失守',siege_unavailable:'攻城条件变化'})[wave.withdrawal]+' · 未战返程')
+    if(wave.status==='returning')allianceLine(item,'预计归队 '+allianceDate(wave.return_at))
+    if(own&&wave.own_report_id&&(wave.source.city_id===online.city.id||capital))
+     allianceButton(item,'查看本人战报',()=>{
+      allianceDialog.close()
+      $('dispatch').showModal()
+      void dispatchLoad('reports/'+wave.own_report_id)
+     },busy)
+   }
    if(wave.status==='outbound'){
     const line=allianceLine(item,'')
     line.dataset.aidTime=wave.arrival_at
@@ -159,7 +174,9 @@ function renderOperations(s,busy,capital){
     if(wave.mode==='siege'&&!capital)allianceLine(item,'攻城请切换到首都。')
     else allianceButton(item,'从本城出征',()=>{
      allianceDialog.close()
-     march.openTarget(plan.target.x,plan.target.y,wave.mode,{id:plan.id})
+     const other=plan.waves.find(item=>item!==wave)
+     march.openTarget(plan.target.x,plan.target.y,wave.mode,{id:plan.id,otherAt:other?.arrival_at||other?.planned_arrival_at,
+      plannedBefore:Date.parse(wave.planned_arrival_at)<Date.parse(other?.planned_arrival_at)})
     },busy||!!march?.pending)
    }
   }

@@ -6,7 +6,7 @@
 
 2027-01-01 · [G15 多兵种混编出征与克制机制](2027-01-01-g15-mixed-marches-and-counters.md)，**核心验收 4/4**。开发版 MySQL v29。两会话试玩与新旧队并存履约已通过。
 
-下一项为 [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md)，**已确认，核心验收 1/4**。基于 `c0a2de4`。试玩先看盟友能否安排先后手、夺城后能否靠援军和市场补给守住积分产出。暂不扩大联盟或援军名额。
+下一项为 [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md)，**已确认，核心验收 2/4**。基于 `c0a2de4`。试玩先看盟友能否安排先后手、夺城后能否靠援军和市场补给守住积分产出。暂不扩大联盟或援军名额。
 
 12-30 历史基线 · G05、G06 均实施 4/4。G05 基线 `feat/w07-world-features-integration` / `baadb00` / MySQL v19，[G06](../VALIDATION.md#g06-4) 验收使用 v20，G08 合入时为 v22。
 
@@ -110,7 +110,7 @@
 | [G13 战略城争夺与赛季胜利积分](2026-12-31-g13-strategic-cities-and-season-victory.md) | 两盟争三城，按实际控制时间累积积分，到期比总分 | 复用 G10～G12，一城占一个分城名额。核心验收 4/4，四人两盟终榜与手算一致 |
 | [G14 市场、商队与资源交易](2026-12-31-g14-market-and-caravans.md) | 给新分城混装补给，与盟友协作，在世界市场用木材换铁 | 沿用 G10～G13 的盟籍、城市、易主与赛后经营，复用双城事务及事件队列。核心验收 4/4，四个 Chrome 会话通过 |
 | [G15 多兵种混编出征与克制机制](2027-01-01-g15-mixed-marches-and-counters.md) | 步骑合用一个攻击位，普通攻击、袭掠和攻城可选混编，战后逐类归队 | 核心验收 4/4。复用 v29 行军明细，按步骑攻击贡献加权，重点核对兵力守恒、并发扣兵和旧单履约 |
-| [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md) | 两人约定目标与抵达时间，独立派队削兵、攻城，随后协防和补给 | MySQL v30，[核心验收 1/4](2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。按计划入口、独立战报、战略城援军、多账户试玩推进 |
+| [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md) | 两人约定目标与抵达时间，独立派队削兵、攻城，随后协防和补给 | MySQL v30，[核心验收 2/4](2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。按计划入口、独立战报、战略城援军、多账户试玩推进 |
 
 <a id="combat-number-candidates"></a>
 

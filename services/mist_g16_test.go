@@ -179,3 +179,189 @@ func TestMySQLG16Operation(t *testing.T) {
 		t.Fatal(n)
 	}
 }
+func g16Found(t *testing.T, f *fixture, home TrainingTarget) TrainingTarget {
+	t.Helper()
+	trip := startSettlement(t, f, home, settlementCells(t, f, home)[0])
+	f.clock.Store(trip.Arrival.Unix())
+	if err := f.s.HandleWake(t.Context(), settlementWake(t, f, home, trip.ID, settlementArrivalEvent)); err != nil {
+		t.Fatal(err)
+	}
+	home.City = scalar(t, f.s.DB, "SELECT new_city_id FROM mist_settlement WHERE id=?", trip.ID)
+	return home
+}
+
+func g16Roster(t *testing.T, f *fixture, city TrainingTarget, inf, cav int) {
+	t.Helper()
+	exec(t, f.s.DB, `INSERT INTO city_building(city_id,building_type_id,slot_no,level)
+ SELECT ?,b.id,30,1 FROM cfg_building b JOIN game_world w ON w.ruleset_id=b.ruleset_id
+ WHERE w.id=? AND b.code='rally' ON DUPLICATE KEY UPDATE level=1`, city.City, f.world)
+	exec(t, f.s.DB, "DELETE FROM city_troop WHERE city_id=?", city.City)
+	for _, troop := range []struct {
+		code string
+		n    int
+	}{{"obs_shield", inf}, {"obs_light_cav", cav}} {
+		if troop.n > 0 {
+			exec(t, f.s.DB, `INSERT INTO city_troop(city_id,troop_type_id,quantity) SELECT ?,t.id,?
+ FROM cfg_troop t JOIN game_world w ON w.ruleset_id=t.ruleset_id WHERE w.id=? AND t.code=?`, city.City, troop.n, f.world, troop.code)
+		}
+	}
+	rebuildAidCity(t, f, city.City)
+}
+
+func g16Attack(t *testing.T, f *fixture, from TrainingTarget, sel MarchSelection, request string) (MarchReceipt, Wake) {
+	t.Helper()
+	q, err := f.s.MarchPreview(t.Context(), MarchTarget(from), sel)
+	if err != nil {
+		t.Fatal(err)
+	}
+	march, err := f.s.March(t.Context(), MarchTarget(from), MarchCommand{MarchSelection: sel, Target: q.Target, Request: request, Version: q.Version})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return march, hcEvent(t, f, march.MarchID, 3)
+}
+
+func TestMySQLG16TwoWaves(t *testing.T) {
+	for _, scenario := range []struct {
+		name      string
+		gap       int64
+		reverse   bool
+		defenders int
+	}{
+		{"planned-minute", 60, false, 8}, {"same-second-reversed-wake", 0, false, 8}, {"siege-first-withdraw", 0, true, 3},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			f, homes := seasonFixture(t)
+			a, b, c := homes[0], homes[1], homes[2]
+			ctx, db := t.Context(), f.s.DB
+			team := createAlliance(t, f, a, b, "g16ab")
+			if _, err := f.s.ChangeAlliance(ctx, b, acceptAllianceCmd(team, a)); err != nil {
+				t.Fatal(err)
+			}
+			createAlliance(t, f, c, homes[3], "g16cd")
+			f.clock.Add(24 * 3600)
+			g16Found(t, f, a)
+			fort := g16Found(t, f, c)
+			f.clock.Add(7200)
+			for _, spot := range []struct {
+				city TrainingTarget
+				x, y int
+			}{{a, 58, 60}, {b, 62, 60}, {fort, 60, 60}} {
+				exec(t, db, "UPDATE map_tile SET can_found_city=1 WHERE world_id=? AND x=? AND y=?", f.world, spot.x, spot.y)
+				exec(t, db, "UPDATE city SET tile_id=(SELECT id FROM map_tile WHERE world_id=? AND x=? AND y=?) WHERE id=?", f.world, spot.x, spot.y, spot.city.City)
+			}
+			exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
+			g16Roster(t, f, a, 6, 2)
+			g16Roster(t, f, b, 4, 2)
+			g16Roster(t, f, fort, scenario.defenders, 0)
+			sel := marchSelectionFor(t, f, fort.City, 0)
+			sel.Code = ""
+			sel.Troops = []MarchTroopSelection{{"obs_shield", 6}, {"obs_light_cav", 2}}
+			siege := sel
+			siege.Mode = modeSiege
+			siege.Troops = []MarchTroopSelection{{"obs_shield", 4}, {"obs_light_cav", 2}}
+			qa, err := f.s.MarchPreview(ctx, MarchTarget(a), sel)
+			if err != nil {
+				t.Fatal(err)
+			}
+			qb, err := f.s.MarchPreview(ctx, MarchTarget(b), siege)
+			if err != nil {
+				t.Fatal(err)
+			}
+			arrival := f.clock.Load() + max(qa.Seconds, qb.Seconds) + 60
+			dest, err := f.s.OperationTarget(ctx, a, sel.X, sel.Y)
+			if err != nil || !dest.Siege {
+				t.Fatal(dest, err)
+			}
+			view, err := f.s.Operations(ctx, a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			plan, err := f.s.ChangeOperation(ctx, a, OperationCommand{Request: "g16-plan", Action: "create", Alliance: team.Alliance, Partner: view.Partner,
+				Target: dest.City, Version: dest.Version, OwnMode: modeAttack, PartnerMode: modeSiege,
+				OwnArrival: time.Unix(arrival, 0), PartnerArrival: time.Unix(arrival+scenario.gap, 0)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sel.Plan, siege.Plan = plan.ID, plan.ID
+			var ma, mb MarchReceipt
+			var wa, wb Wake
+			departA, departB := arrival-qa.Seconds, arrival+scenario.gap-qb.Seconds
+			if scenario.gap == 0 && departA != departB {
+				t.Fatalf("fixture routes differ: %d %d", departA, departB)
+			}
+			departFirst := func() { f.clock.Store(departA); ma, wa = g16Attack(t, f, a, sel, "g16-a") }
+			departSecond := func() { f.clock.Store(departB); mb, wb = g16Attack(t, f, b, siege, "g16-b") }
+			if departB < departA || departA == departB && scenario.reverse {
+				departSecond()
+				departFirst()
+			} else {
+				departFirst()
+				departSecond()
+			}
+			if scenario.gap == 0 {
+				f.clock.Store(arrival)
+				late := wb
+				if scenario.reverse {
+					late = wa
+				}
+				if err = f.s.HandleWake(ctx, late); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				f.clock.Store(arrival)
+				if err = f.s.HandleWake(ctx, wa); err != nil {
+					t.Fatal(err)
+				}
+				if n := scalar(t, db, "SELECT SUM(quantity) FROM city_troop WHERE city_id=?", fort.City); n != 3 {
+					t.Fatal(n)
+				}
+			}
+			f.clock.Store(arrival + scenario.gap)
+			for _, wake := range []Wake{wa, wb, wb} {
+				if err = f.s.HandleWake(ctx, wake); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if n := scalar(t, db, "SELECT occupation_report_id FROM city WHERE id=?", fort.City); n == 0 {
+				t.Fatal(n)
+			}
+			if scenario.reverse {
+				if n := scalar(t, db, "SELECT COUNT(*) FROM army_march WHERE id=? AND no_battle_reason='target_occupied'", ma.MarchID); n != 1 {
+					t.Fatal(n)
+				}
+				return
+			}
+			f.clock.Store(max(ma.Preview.ExpectedReturn.Unix(), mb.Preview.ExpectedReturn.Unix()))
+			if err = f.s.Tick(ctx); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range []struct {
+				home    TrainingTarget
+				reports int
+			}{{a, 1}, {b, 1}, {c, 2}} {
+				page, err := f.s.Reports(ctx, MarchTarget(p.home), FeedQuery{Limit: 10})
+				if err != nil || len(page.Items) != p.reports {
+					t.Fatal(page, err)
+				}
+			}
+			if n := scalar(t, db, "SELECT COUNT(*) FROM battle_notification"); n != 4 {
+				t.Fatal(n)
+			}
+			if n := scalar(t, db, "SELECT COUNT(*) FROM city_troop WHERE city_id=? AND quantity=1", b.City); n != 2 {
+				t.Fatal(n)
+			}
+			final, err := f.s.Operations(ctx, a)
+			if err != nil || len(final.Plans) != 1 {
+				t.Fatal(final, err)
+			}
+			waves := final.Plans[0].Waves
+			if len(waves) != 2 || waves[0].Loss != 8 || waves[0].Report == 0 || !waves[1].Occupied || waves[1].Loss != 4 || waves[1].Report != 0 {
+				t.Fatal(waves)
+			}
+			if n := scalar(t, db, "SELECT COUNT(*) FROM mist_strategic_city WHERE city_id=? AND beneficiary_alliance_id=? AND settled_at=?", fort.City, team.Alliance, mb.Preview.Arrival); n != 1 {
+				t.Fatal(n)
+			}
+		})
+	}
+}
