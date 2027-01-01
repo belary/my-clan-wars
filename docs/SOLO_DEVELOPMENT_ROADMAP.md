@@ -1,6 +1,6 @@
 # 《雾海诸邦》独立开发路线图
 
-> 2027-01-01 · 功能分支 `8a9de8c`，MySQL v30。[G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md)核心验收 4/4。下一项推荐 [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md)，待确认。当前顺序见[玩法路线图](plans/2026-12-29-gameplay-roadmap.md)和[开发计划](DEVELOPMENT_PLAN.md#gameplay)。以下为历史排期。
+> 2027-01-01 · 功能分支 `8a9de8c`，MySQL v30。[G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md)核心验收 4/4。当前推进 [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md)，已确认。当前顺序见[玩法路线图](plans/2026-12-29-gameplay-roadmap.md)和[开发计划](DEVELOPMENT_PLAN.md#gameplay)。以下为历史排期。
 
 > 2026-12-28 · 当前研发顺序见[办公室接手](handoffs/2026-12-28-office.md)。训练和行军各完成 16/16，城市 Actor 核心 12/12，S12 围栏版长窗、分攻、消息和撤回通过；真实两机、网络分区与长稳留上线前。世界通知与百科独立分支 5/8，之后从 W07 集成。正式世界按现实时间运行，以下独立历法、季节设计和第一周排期保留为历史提案。
 

@@ -113,6 +113,7 @@ async function mountCity(city){
   if(typeof dispatchConnect==='function')dispatchConnect(city)
   if(typeof settlementConnect==='function')settlementConnect()
   if(typeof marketConnect==='function')marketConnect()
+  if(typeof transferConnect==='function')transferConnect()
 }
 
 async function switchCity(id){

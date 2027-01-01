@@ -402,6 +402,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <p id="trainingBatch"></p>
   <p id="trainingSummary"></p>
   <div id="garrisonTable" hidden></div>
+  <button id="transferOpen" type="button" hidden>调兵到分城</button>
  </div>
  <button id="trainingCheck" type="button" hidden>核对原训练</button>
  <button id="trainingRetry" type="button" hidden>重试原训练</button>
@@ -703,7 +704,19 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 <script src="gold.js"></script>
 <script src="governance.js"></script>
 <script src="alliance.js"></script>
+<dialog id="transferDialog" aria-labelledby="transferTitle">
+ <form method="dialog"><button type="submit">关闭</button></form>
+ <h2 id="transferTitle">调兵到分城</h2>
+ <form id="transferForm">
+  <label>本人分城 <select id="transferTarget" required></select></label>
+  <div id="transferTroops"></div>
+  <button type="submit">预览调兵</button>
+ </form>
+ <p id="transferMessage" role="status"></p>
+ <p id="transferQuote" hidden></p>
+</dialog>
 <script src="market.js"></script>
+<script src="troop-transfer.js"></script>
 <script src="training.js"></script>
 <script src="march.js"></script>
 <script src="dispatch.js"></script>
