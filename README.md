@@ -24,6 +24,8 @@
 
 **首次启动或换机**　当前功能分支使用独立 v32 库。按启动与升级手册核对试玩素材、版本和存档。原 v16、v19 存档继续使用对应构建。[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)
 
+数据库关系图随功能交付更新，按模块展示世界、城市、结算、联盟与赛季等关联。 [数据库关系图](docs/DATABASE_RELATIONSHIPS.md)
+
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 
 **2026-12-26 · [多城攻守专项](docs/plans/2026-12-25-march-concurrency.md#checks)完成 6/6。** [故障恢复](docs/plans/2026-12-26-hc05-results.md)与[关键档位复验](docs/plans/2026-12-26-hc06-results.md)通过。已测单机同秒 100 路，热点 API 仍可能返回积压。队列深度默认 8，32 仅供测试。

@@ -1,5 +1,7 @@
 # 数据库表与字段说明
 
+查看当前开发分支的整体关联、事件主体映射及 G18 求援关系，请打开 [数据库关系图](DATABASE_RELATIONSHIPS.md)。
+
 基础字段字典对应迁移 1～19。v19 有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
 [训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前开发程序要求 [v32](../migrations/000032_mist_defense_request.up.sql)，`mist_defense_request` 以世界与目标城为主键，关联原波次、占领代次和发布命令。求援失效由当前城主、联盟关系与原行军状态判断。 [G18 验收](VALIDATION.md#g18) · [行军 v13 差异](#march-proposal)
@@ -45,7 +47,7 @@
 - 1 资源单位等于 1,000,000 微单位。旧规则 city_resource 的产率单位为微单位每秒。四资源产率和仓容根据已生效建筑计算，库存小数余数另存 carry 字段，分母为 3600。
 - BIGINT 编号及资源数在 HTTP JSON 中使用字符串。账号 player.id、成员 world_player.id 和城市 city.id 各自独立。
 - 已发布规则配置存 MySQL。首次发布 mist-economy-v1 才校验 CSV 并入库，日常重启不重灌数值。dev-economy-v1 保留原五资源。
-- 下表关联由服务校验。唯一键和 CHECK 约束保留，迁移 3 已移除数据库外键。训练预览、受理与回执已接通隔离验证，训练完工及持续军粮已通过隔离验证，行军、战斗与归队已完成隔离验收，联盟仍预留。
+- 下表关联由服务校验。唯一键和 CHECK 约束保留，迁移 3 已移除数据库外键。联盟、行军、援军和求援的当前关系见 [数据库关系图](DATABASE_RELATIONSHIPS.md)。
 
 ## 业务链路与排查
 
@@ -67,8 +69,8 @@
 
 | 表 | 用途 | 当前范围 |
 |---|---|---|
-| [alliance](#alliance) | 联盟 | 预留，业务未开放 |
-| [alliance_member](#alliance_member) | 联盟成员 | 预留，业务未开放 |
+| [alliance](#alliance) | 联盟 | v24 起支持两人联盟 |
+| [alliance_member](#alliance_member) | 联盟成员 | 当前成员资格 |
 | [army_march](#army_march) | 行军 | [v13](#march-proposal) 去程、返程及完成 |
 | [battle_report](#battle_report) | 战报 | [v13](#march-proposal) 每场唯一，[参与方查询已通过](VALIDATION.md#m14) |
 | [battle_notification](#battle-notification) | 站内战果提醒 | v17，接收方独立已读 |
@@ -76,7 +78,7 @@
 | [cfg_building_level](#cfg_building_level) | 建筑等级配置 | 当前使用 |
 | [cfg_faction](#cfg_faction) | 阵营 | 当前使用 |
 | [cfg_ruleset](#cfg_ruleset) | 规则集 | 当前使用 |
-| [cfg_troop](#cfg_troop) | 兵种配置 | 新规则发布两个首兵供训练受理使用 |
+| [cfg_troop](#cfg_troop) | 兵种配置 | 四资源规则的两阵营步兵和轻骑 |
 | [city](#city) | 城市 | 当前使用 |
 | [city_actor_material_revision](#actor-schema) | 建筑与配置代次 | v14，控制建筑资料复用 |
 | [city_actor_asset_revision](#actor-schema) | 驻军、订单和行军代次 | v15，控制动态资产复用 |
@@ -102,7 +104,7 @@
 
 ## alliance
 
-联盟。当前仅有预留结构。
+联盟。v24 起启用，`invited_member_id` 可记录候选成员。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
@@ -117,7 +119,7 @@
 
 ## alliance_member
 
-联盟成员。当前仅有预留结构。
+当前联盟成员资格。离盟时删除成员关系，历史作战记录仍保留。
 
 | 字段 | MySQL 类型 | 可空 | 默认值 | 说明 |
 |---|---|---|---|---|
