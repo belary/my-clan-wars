@@ -3,6 +3,7 @@ package baseline
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -128,7 +129,7 @@ func TestMarchProcessRecovery(t *testing.T) {
 			}
 			var saved services.MarchReceipt
 			b.check(t, cityPath+"/marches/result?request_id=crash-march", "", 200, &saved)
-			if saved != r {
+			if !reflect.DeepEqual(saved, r) {
 				t.Fatal(saved, r)
 			}
 			must(t, db.QueryRow("SELECT COUNT(*) FROM battle_report WHERE march_id=?", r.MarchID).Scan(&count))

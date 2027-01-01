@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"my-clan-wars/services"
@@ -23,35 +24,60 @@ func marchCoordinate(s string) (int, bool) {
 	return n, err == nil && strconv.Itoa(n) == s && n >= 0 && n < 128
 }
 
+func validMarchTroopQuery(q url.Values) bool {
+	if q.Has("troops") {
+		return len(q["troops"]) == 1 && !q.Has("troop_code") && !q.Has("quantity")
+	}
+	return len(q["troop_code"]) == 1 && len(q["quantity"]) == 1
+}
+
 func marchSelection(query url.Values) (services.MarchSelection, bool) {
 	if len(query["x"]) != 1 || len(query["y"]) != 1 ||
-		len(query["troop_code"]) != 1 || len(query["quantity"]) != 1 {
+		!validMarchTroopQuery(query) {
 		return services.MarchSelection{}, false
 	}
 	x, okX := marchCoordinate(query.Get("x"))
 	y, okY := marchCoordinate(query.Get("y"))
 	quantity, okQ := decimal(query.Get("quantity"))
 	sel := services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}
+	fields := len(query)
+	if query.Has("troops") {
+		parts := strings.Split(query.Get("troops"), ",")
+		if len(parts) > 2 {
+			return sel, false
+		}
+		for _, part := range parts {
+			code, value, ok := strings.Cut(part, ":")
+			n, valid := decimal(value)
+			if !ok || !valid {
+				return sel, false
+			}
+			sel.Troops = append(sel.Troops, services.MarchTroopSelection{Code: code, Quantity: n})
+		}
+		okQ = true
+		fields++
+	}
+
 	if values, ok := query["mode"]; ok {
 		if len(values) != 1 || values[0] == "" {
 			return sel, false
 		}
 		sel.Mode = values[0]
-		delete(query, "mode")
+		fields--
 	}
 	if values, ok := query["scout"]; ok {
 		if len(values) != 1 || values[0] != "true" || quantity != 1 {
 			return sel, false
 		}
 		sel.Scout = true
-		delete(query, "scout")
+		fields--
 	}
-	if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "resource" && len(query["resource_code"]) == 1 && query.Get("resource_code") != "" {
+	if fields == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "resource" && len(query["resource_code"]) == 1 && query.Get("resource_code") != "" {
 		sel.TargetType, sel.ResourceCode = "resource", query.Get("resource_code")
-	} else if len(query) == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "camp" &&
+	} else if fields == 6 && len(query["target_type"]) == 1 && query.Get("target_type") == "camp" &&
 		len(query["camp_code"]) == 1 && query.Get("camp_code") != "" {
 		sel.TargetType, sel.CampCode = "camp", query.Get("camp_code")
-	} else if len(query) != 4 {
+	} else if fields != 4 {
 		return sel, false
 	}
 	return sel, okX && okY && okQ
@@ -72,7 +98,53 @@ func (ctl Controller) MarchPreview(c *gin.Context) {
 	respond(c, result, err)
 }
 
-// Every field is scalar. Reject duplicate keys as well as unknown fields.
+// The bounded roster uses the same strict field checks as the command.
+func readMarchTroops(dec *json.Decoder) ([]services.MarchTroopSelection, bool) {
+	token, err := dec.Token()
+	if err != nil || token != json.Delim('[') {
+		return nil, false
+	}
+	var troops []services.MarchTroopSelection
+	for dec.More() {
+		token, err = dec.Token()
+		if len(troops) == 2 || err != nil || token != json.Delim('{') {
+			return nil, false
+		}
+		var troop services.MarchTroopSelection
+		var quantity string
+		seen := map[string]bool{}
+		for dec.More() {
+			token, err = dec.Token()
+			key, ok := token.(string)
+			if err != nil || !ok || seen[key] {
+				return nil, false
+			}
+			seen[key] = true
+			switch key {
+			case "troop_code":
+				err = dec.Decode(&troop.Code)
+			case "quantity":
+				err = dec.Decode(&quantity)
+			default:
+				return nil, false
+			}
+			if err != nil {
+				return nil, false
+			}
+		}
+		token, err = dec.Token()
+		var ok bool
+		troop.Quantity, ok = decimal(quantity)
+		if err != nil || token != json.Delim('}') || !ok || troop.Code == "" {
+			return nil, false
+		}
+		troops = append(troops, troop)
+	}
+	token, err = dec.Token()
+	return troops, err == nil && token == json.Delim(']') && len(troops) > 0
+}
+
+// Reject duplicate keys as well as unknown fields.
 // Counts and IDs use decimal strings so a browser cannot round them.
 func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 	var cmd services.MarchCommand
@@ -109,6 +181,13 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			receiver = &cmd.ResourceCode
 		case "camp_code":
 			receiver = &cmd.CampCode
+		case "troops":
+			var ok bool
+			cmd.Troops, ok = readMarchTroops(dec)
+			if !ok {
+				return cmd, false
+			}
+			continue
 		case "troop_code":
 			receiver = &cmd.Code
 		case "quantity":
@@ -133,27 +212,35 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 	cmd.X, cmd.Y = *x, *y
 	var okQuantity bool
 	cmd.Quantity, okQuantity = decimal(quantity)
+	fieldCount := len(fields)
+	if fields["troops"] {
+		if fields["troop_code"] || fields["quantity"] {
+			return cmd, false
+		}
+		okQuantity = true
+		fieldCount++
+	}
 	if fields["mode"] {
 		if cmd.Mode == "" {
 			return cmd, false
 		}
-		delete(fields, "mode")
+		fieldCount--
 	}
 	if fields["scout"] {
-		if !cmd.Scout || cmd.Quantity != 1 {
+		if !cmd.Scout || cmd.Quantity != 1 || len(cmd.Troops) != 0 {
 			return cmd, false
 		}
-		delete(fields, "scout")
+		fieldCount--
 	}
 	if cmd.TargetType == "resource" {
-		return cmd, okQuantity && len(fields) == 8 && !fields["target_city_id"] && !fields["camp_code"] && cmd.ResourceCode != ""
+		return cmd, okQuantity && fieldCount == 8 && !fields["target_city_id"] && !fields["camp_code"] && cmd.ResourceCode != ""
 	}
 	if cmd.TargetType == "camp" {
-		return cmd, okQuantity && len(fields) == 8 && !fields["target_city_id"] && cmd.CampCode != ""
+		return cmd, okQuantity && fieldCount == 8 && !fields["target_city_id"] && cmd.CampCode != ""
 	}
 	var okTarget bool
 	cmd.Target, okTarget = decimal(target)
-	return cmd, okTarget && okQuantity && len(fields) == 7 && !fields["target_type"] && !fields["camp_code"]
+	return cmd, okTarget && okQuantity && fieldCount == 7 && !fields["target_type"] && !fields["camp_code"]
 }
 
 func (ctl Controller) March(c *gin.Context) {

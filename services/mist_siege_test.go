@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -140,7 +141,7 @@ func TestMySQLSiegeAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	replay, err := f.s.March(ctx, MarchTarget(f.first), cmd)
-	if err != nil || replay != r {
+	if err != nil || !reflect.DeepEqual(replay, r) {
 		t.Fatal(replay, err)
 	}
 	if _, err = f.s.StartSettlement(ctx, f.first, "while-sieging", sel.X, sel.Y); !errors.Is(err, ErrConflict) {
@@ -179,7 +180,7 @@ func TestMySQLSiegeMigration(t *testing.T) {
 		}
 	}
 	replay, err := f.s.March(ctx, from, cmd)
-	if err != nil || replay != r {
+	if err != nil || !reflect.DeepEqual(replay, r) {
 		t.Fatal(replay, err)
 	}
 	report := scalar(t, db, "SELECT id FROM battle_report WHERE march_id=?", r.MarchID)

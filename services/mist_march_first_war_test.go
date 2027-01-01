@@ -385,7 +385,7 @@ func m15ConcurrentDeparture(t *testing.T, s *GameService, players [2]TrainingTar
 		m15Check(t, e)
 	}
 	for _, o := range orders {
-		if o != orders[0] {
+		if !reflect.DeepEqual(o, orders[0]) {
 			t.Fatal("divergent receipts", orders)
 		}
 	}

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -141,7 +142,7 @@ func marchBrokerRecovery(t *testing.T, gate string, cfg config.Config) {
 	for _, n := range apis {
 		var saved services.MarchReceipt
 		n.check(t, fmt.Sprintf("/api/v1/worlds/%d/cities/%d/marches/result?request_id=crash-march", d.world, r.City), "", 200, &saved)
-		if saved != r {
+		if !reflect.DeepEqual(saved, r) {
 			t.Fatal("receipt changed")
 		}
 	}

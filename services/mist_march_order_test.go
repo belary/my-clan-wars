@@ -90,7 +90,7 @@ func TestMySQLMarchDeparture(t *testing.T) {
 	}
 	cmd := MarchCommand{MarchSelection: sel, Target: q.Target, Request: "depart", Version: q.Version}
 	got, err := f.s.March(ctx, from, cmd)
-	if err != nil || got.MarchID <= 0 || got.Preview != q {
+	if err != nil || got.MarchID <= 0 || !reflect.DeepEqual(got.Preview, q) {
 		t.Fatal(got, q, err)
 	}
 	out := f.city(t)
@@ -228,7 +228,7 @@ func TestMySQLMarchMode(t *testing.T) {
 	cmd.Version = raid.Version
 	sent, err := s.March(ctx, home, cmd)
 	hcPrivateOK(t, err)
-	if got, err := s.MarchResult(ctx, home, cmd.Request); err != nil || got != sent || got.Preview != raid {
+	if got, err := s.MarchResult(ctx, home, cmd.Request); err != nil || !reflect.DeepEqual(got, sent) || !reflect.DeepEqual(got.Preview, raid) {
 		t.Fatal(got, err)
 	}
 	cmd.Mode = modeAttack

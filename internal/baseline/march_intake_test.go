@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -115,12 +116,12 @@ func marchIntakeRestart(t *testing.T, bin string, broker config.Config) {
 		t.Helper()
 		var saved services.MarchReceipt
 		a.check(t, path+"/result?request_id=first", "", 200, &saved)
-		if saved != first {
+		if !reflect.DeepEqual(saved, first) {
 			t.Fatal("changed receipt", saved)
 		}
 		saved = services.MarchReceipt{}
 		b.check(t, path, original, 200, &saved)
-		if saved != first {
+		if !reflect.DeepEqual(saved, first) {
 			t.Fatal("changed replay", saved)
 		}
 		a.expect(t, path, body("first", first.Preview.Version, 2), 409, "request_id_conflict")
@@ -285,7 +286,7 @@ func m16ClosedBurst(t *testing.T, d *dataset, a, b *cacheNode, path, old, newBod
 			if r.Code != 409 || r.ErrorCode != "march_disabled" || r.Retryable {
 				t.Fatal("closed", r)
 			}
-		} else if r.Code != 200 || r.Data != first {
+		} else if r.Code != 200 || !reflect.DeepEqual(r.Data, first) {
 			t.Fatal("replay", r)
 		}
 	}

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -58,7 +59,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		if err = decode(defender, &intel); err != nil {
 			return err
 		}
-		if reinforcement.Valid || a.Terms != m.Terms || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
+		if reinforcement.Valid || !reflect.DeepEqual(a.Terms, m.Terms) || a.Quantity != 1 || winner != scoutSuccess || result != (mistBattleResult{Winner: scoutSuccess}) || result != combatLog || taken != (models.Goods{}) || intel.X != m.X || intel.Y != m.Y || !intel.ReturnAt.Equal(e.Due) || intel.CampCode != m.Terms.Camp.Code {
 			return fmt.Errorf("invalid scout report")
 		}
 		return nil
@@ -78,7 +79,7 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	if reinforcement.Valid != (d.Aid != nil) || d.Aid != nil && d.Aid.Team != reinforcement.Int64 {
 		return fmt.Errorf("reinforcement identity differs from snapshot")
 	}
-	if a.Terms != m.Terms || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
+	if !reflect.DeepEqual(a.Terms, m.Terms) || a.Quantity != m.Initial || d.Troop.Quantity < 0 || d.Protection < 0 {
 		return fmt.Errorf("invalid battle snapshot")
 	}
 	var expected mistBattleResult

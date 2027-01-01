@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -135,7 +136,7 @@ func TestMarchTwoAPIs(t *testing.T) {
 		}
 	}
 	first := replies[0].Data
-	if replies[0].Code != 200 || replies[1].Code != 200 || first != replies[1].Data ||
+	if replies[0].Code != 200 || replies[1].Code != 200 || !reflect.DeepEqual(first, replies[1].Data) ||
 		!(replies[2].Code == 200 && replies[3].Code == 409 || replies[2].Code == 409 && replies[3].Code == 200) ||
 		replies[4].Code != 200 {
 		t.Fatal(replies)
@@ -169,7 +170,7 @@ func TestMarchTwoAPIs(t *testing.T) {
 	a.as(tokens[3]).check(t, path(3)+"/result?request_id=lost-commit", "", 200, &original)
 	var replay services.MarchReceipt
 	a.as(tokens[3]).check(t, path(3), lost, 200, &replay)
-	if original != replay || replay.MarchID == 0 {
+	if !reflect.DeepEqual(original, replay) || replay.MarchID == 0 {
 		t.Fatal(original, replay)
 	}
 	execSQL("UPDATE game_world SET march_enabled=0 WHERE id=?", d.world)
@@ -178,7 +179,7 @@ func TestMarchTwoAPIs(t *testing.T) {
 	execSQL("UPDATE army_march SET status=2,completed_at=arrival_at WHERE id=?", original.MarchID)
 	execSQL("UPDATE march_troop SET quantity=0 WHERE march_id=?", original.MarchID)
 	a.as(tokens[3]).check(t, path(3), lost, 200, &replay)
-	if original != replay {
+	if !reflect.DeepEqual(original, replay) {
 		t.Fatal(original, replay)
 	}
 	must(t, db.QueryRow("SELECT COUNT(*) FROM army_march WHERE world_id=?", d.world).Scan(&count))

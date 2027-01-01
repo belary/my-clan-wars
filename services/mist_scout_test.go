@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -86,7 +87,7 @@ func TestMySQLScoutParallel(t *testing.T) {
 	if a.err != nil || !errors.Is(b.err, ErrMarchFull) {
 		t.Fatal(a, b)
 	}
-	if replay, err := s.March(ctx, home, a.cmd); err != nil || replay != a.r {
+	if replay, err := s.March(ctx, home, a.cmd); err != nil || !reflect.DeepEqual(replay, a.r) {
 		t.Fatal(replay, err)
 	}
 	if _, err := s.MarchPreview(ctx, home, camps[3]); !errors.Is(err, ErrMarchFull) {
@@ -163,7 +164,7 @@ func TestMySQLScoutLimitsAndRecovery(t *testing.T) {
 	win, err := s.March(ctx, home, scoutOrder(t, f, home, 0, attack, "hit-first"))
 	hcPrivateOK(t, err)
 	other := camps[0]
-	if other == goblin {
+	if reflect.DeepEqual(other, goblin) {
 		other = camps[1]
 	}
 	other.Scout = false

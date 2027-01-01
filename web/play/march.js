@@ -2,6 +2,12 @@
 // One pending command per authenticated home. The origin lock only suppresses
 // duplicate browser writes. MySQL still arbitrates different clients.
 let march=null
+const mixedMarchesEnabled=false
+const marchCountText=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
+const marchCodeText=v=>typeof v==='string'&&/^[a-z0-9_]{1,32}$/.test(v)
+function marchRosterKey(troops){
+ return JSON.stringify(troops?.map(t=>[t.troop_code,t.quantity]).sort())
+}
 const marchErrors={
  siege_protected:'争夺城仍在占领保护期，请查看世界目标倒计时。',
  gather_busy:'本城已有采集队，归队后才可再派。请在行军与战报查看进度。',
@@ -45,11 +51,16 @@ function marchRead(s){
  const decimal=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
  const camp=b?.target_type==='camp'
  const raid=b?.mode==='raid',gather=b?.mode==='gather',siege=b?.mode==='siege'
+ const mixed=Array.isArray(b?.troops)
+ const validTroops=mixed?
+  !gather&&!b.scout&&!('quantity' in b)&&!('troop_code' in b)&&b.troops.length>=1&&b.troops.length<=2&&
+  b.troops.every(t=>t&&Object.keys(t).length===2&&marchCodeText(t.troop_code)&&decimal(t.quantity))&&
+  new Set(b.troops.map(t=>t.troop_code)).size===b.troops.length:
+  !('troops' in (b||{}))&&decimal(b?.quantity)&&marchCodeText(b?.troop_code)
  if(gather&&(b.target_type!=='resource'||!resourceKeys.includes(b.resource_code)||'target_city_id' in b||'camp_code' in b))throw Error()
- if(!b||Object.keys(b).length!==(camp||gather?8:7)+(b.scout===true?1:0)+(raid||gather||siege?1:0)||('mode' in b&&(!raid&&!gather&&!siege||'scout' in b||siege&&camp))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
-    !decimal(b.quantity)||!gather&&(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
+ if(!b||Object.keys(b).length!==(camp||gather?8:7)-(mixed?1:0)+(b.scout===true?1:0)+(raid||gather||siege?1:0)||('mode' in b&&(!raid&&!gather&&!siege||'scout' in b||siege&&camp))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+    !validTroops||!gather&&(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
        :!decimal(b.target_city_id)||'target_type' in b||'camp_code' in b)||
-    typeof b.troop_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.troop_code)||
     typeof b.request_id!=='string'||!/^[a-f0-9-]{36}$/.test(b.request_id)||
     typeof b.quote_version!=='string'||!/^[a-f0-9]{64}$/.test(b.quote_version))throw Error()
  return b
@@ -62,7 +73,11 @@ function marchCounts(city,limits){
 }
 function marchTroopOptions(s){
  const scout=$('marchMission').value==='scout',roster=online.city.garrison||[]
- const key=JSON.stringify([scout,roster])
+ const mixed=mixedMarchesEnabled&&!scout&&$('marchMission').value!=='gather'
+ $('marchRoster').hidden=!mixed
+ $('marchTroopLabel').hidden=$('marchQuantityLabel').hidden=mixed
+ const prior=new Map([...$('marchRoster').querySelectorAll('input')].map(input=>[input.dataset.code,input.value]))
+ const key=JSON.stringify([scout,mixed,roster])
  if(s.troopRoster===key)return
  s.troopRoster=key
  const selected=$('marchTroop').value
@@ -72,6 +87,19 @@ function marchTroopOptions(s){
   return new Option(name+' × '+g.quantity,g.troop_code)
  }))
  if(options.some(g=>g.troop_code===selected))$('marchTroop').value=selected
+ if(mixed){
+  $('marchRoster').replaceChildren(...options.map((g,index)=>{
+   const label=document.createElement('label')
+   const input=document.createElement('input')
+   label.textContent=battleTroopName(g.troop_code)+' · 可用 '+g.quantity
+   input.dataset.code=g.troop_code
+   input.inputMode='numeric'
+   input.maxLength=19
+   input.value=prior.get(g.troop_code)??(index===0?'1':'0')
+   label.append(input)
+   return label
+  }))
+ }
 }
 function marchRender(){
  const s=march,c=online.city
@@ -162,6 +190,7 @@ function marchConnect(city){
    $('marchMission').value=mission
    marchTroopOptions(s)
    $('marchQuantity').value='1'
+   for(const [i,input] of [...$('marchRoster').querySelectorAll('input')].entries())input.value=i===0?'1':'0'
    const camp=typeof campAt==='function'?campAt(x,y):null
    if(camp){
     const g=online.city.garrison?.find(g=>g.troop_code===$('marchTroop').value)
@@ -205,7 +234,15 @@ function marchStorageFailure(s){
 function marchSelection(){
  const coord=id=>/^(0|[1-9]\d{0,2})$/.test($(id).value)?Number($(id).value):NaN
  const x=coord('marchX'),y=coord('marchY')
- const sel={x,y,troop_code:$('marchTroop').value,quantity:$('marchQuantity').value}
+ const sel={x,y}
+ if($('marchRoster').hidden){
+  sel.troop_code=$('marchTroop').value
+  sel.quantity=$('marchQuantity').value
+ }else{
+  sel.troops=[...$('marchRoster').querySelectorAll('input')]
+   .filter(input=>input.value!==''&&input.value!=='0')
+   .map(input=>({troop_code:input.dataset.code,quantity:input.value}))
+ }
  const camp=typeof campAt==='function'?campAt(x,y):null
  if($('marchMission').value==='scout')sel.scout=true
  if($('marchMission').value==='raid')sel.mode='raid'
@@ -229,13 +266,19 @@ async function marchPreview(){
  if(![x,y].every(v=>v>=0&&v<=127))return marchText('坐标须为 0 至 127 的整数。')
  if(selection.mode==='gather'&&!selection.resource_code)return marchText('请在世界地图选择个人资源点。')
  if(selection.scout&&!g)return marchText('侦察需要 1 名驻军步兵。')
- if(!g||!/^[1-9]\d{0,18}$/.test(quantity)||BigInt(quantity)>BigInt(g.quantity))return marchText('人数须为正整数且不能超过驻军。')
+ const picks=selection.troops||[{troop_code,quantity}]
+ if(!picks.length||picks.some(p=>{
+  const available=c.garrison?.find(t=>t.troop_code===p.troop_code)
+  return !available||!marchCountText(p.quantity)||BigInt(p.quantity)>BigInt(available.quantity)
+ }))return marchText('至少派出一名士兵，每类人数不能超过该类驻军。')
  const serial=s.serial
  s.read=new AbortController()
  marchText('正在核对出征条件…')
  marchRender()
  try{
-  const q=await gameAPI(online.path+'/marches/preview?'+new URLSearchParams(selection),null,AbortSignal.any([s.read.signal,AbortSignal.timeout(10000)]))
+  const query={...selection}
+  if(query.troops)query.troops=query.troops.map(t=>t.troop_code+':'+t.quantity).join(',')
+  const q=await gameAPI(online.path+'/marches/preview?'+new URLSearchParams(query),null,AbortSignal.any([s.read.signal,AbortSignal.timeout(10000)]))
   if(!marchCurrent(s)||s.serial!==serial)return
   const camp=selection.target_type==='camp',gather=selection.mode==='gather'
   if((q.mode==='siege')!==(selection.mode==='siege')||(q.mode==='gather')!==gather||q.resource_code!==selection.resource_code)throw Error()
@@ -257,7 +300,10 @@ async function marchPreview(){
   $('marchTerms').textContent=[
    name+point+(gather?' · 个人资源点':camp?' · 中立营地':' · 城号 '+q.target_city_id),
    (q.scout?'侦察队':'攻击队')+'已用 '+q.used+'/'+q.limit,
-   (gather?'采集 ':q.scout?'侦察 ':q.mode==='raid'?'袭掠 ':'出征 ')+quantity+' 人 · 本兵种留守 '+q.remaining+' 人',
+   (gather?'采集 ':q.scout?'侦察 ':q.mode==='raid'?'袭掠 ':'出征 ')+q.quantity+' 人',
+   ...(q.troops?q.troops.map(t=>battleTroopName(t.troop_code)+' · 派出 '+t.quantity+' · 留守 '+t.remaining):['本兵种留守 '+q.remaining+' 人']),
+   ...(q.speed_milli?['队伍速度 '+q.speed_milli/1000+' 格/小时 · 步攻 '+(q.attack_inf||'0')+' · 骑攻 '+(q.attack_cav||'0'),
+    '队伍耗粮 '+trainingAmount(q.team_upkeep_per_hour)+' / 小时']:[]),
    '全军持续耗粮 '+trainingAmount(q.upkeep_per_hour)+' / 小时'+(q.scout?'': ' · 最大负重 '+trainingAmount(q.max_carry)),
    ...extra,
    ...(q.mode==='siege'?['胜利后接管分城，占用唯一分城名额，无战利品。若途中目标易主，全队空手返程。']:[]),
@@ -296,7 +342,7 @@ async function marchAction(action){
     return
    }
    if(action==='send'){
-    if(s.quote!==quote||Object.entries(marchSelection()).some(([k,v])=>quote[k]!==v))return
+    if(s.quote!==quote||Object.entries(marchSelection()).some(([k,v])=>(k==='troops'?marchRosterKey(quote[k])!==marchRosterKey(v):quote[k]!==v)))return
     marchInvalidate()
     if(stored){s.pending=stored;marchText('请先核对原号。');return}
     const body={...quote,request_id:crypto.randomUUID()}
@@ -340,15 +386,16 @@ async function marchResolve(s,send){
   catch(e){
    if(!marchCurrent(s))return
    s.retry=e.code==='march_receipt_unavailable'
-   marchText(s.retry?'暂未查到回执。仅可按原号重试 ('+b.x+', '+b.y+') '+b.troop_code+' × '+b.quantity+'。':'结果待核对，恢复连接后请查原号回执。')
+   marchText(s.retry?'暂未查到回执。仅可按原号重试 ('+b.x+', '+b.y+') '+(b.troops?b.troops.map(t=>battleTroopName(t.troop_code)+' × '+t.quantity).join('、'):b.troop_code+' × '+b.quantity)+'。':'结果待核对，恢复连接后请查原号回执。')
    return
   }
  }
  if(!marchCurrent(s))return
  const terms=receipt.terms
- if(receipt.city_id!==online.city.id||receipt.troop_code!==b.troop_code||!terms||
+ if(receipt.city_id!==online.city.id||!terms||
+    (b.troops?marchRosterKey(terms.troops)!==marchRosterKey(b.troops):receipt.troop_code!==b.troop_code||terms.quantity!==b.quantity)||
     (terms.mode==='siege')!==(b.mode==='siege')||(terms.mode==='raid')!==(b.mode==='raid')||(terms.mode==='gather')!==(b.mode==='gather')||
-    !['scout','x','y','quantity','target_city_id','target_type','camp_code','resource_code','quote_version'].every(k=>terms[k]===b[k])){
+    !['scout','x','y','target_city_id','target_type','camp_code','resource_code','quote_version'].every(k=>terms[k]===b[k])){
   marchText('回执与原出征不符，已保留原号，请核对城市状态。')
   return
  }

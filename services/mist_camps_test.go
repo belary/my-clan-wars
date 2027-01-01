@@ -3,6 +3,7 @@ package services
 import (
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 	"time"
 
@@ -70,7 +71,7 @@ func TestMySQLCampLoop(t *testing.T) {
 		}
 		cmd := MarchCommand{MarchSelection: sel, Request: req, Version: preview.Version}
 		receipt, err := f.s.March(ctx, tgt, cmd)
-		if err != nil || receipt.Preview != preview {
+		if err != nil || !reflect.DeepEqual(receipt.Preview, preview) {
 			t.Fatal(receipt, err)
 		}
 		return cmd, receipt
@@ -184,7 +185,7 @@ func TestMySQLCampLoop(t *testing.T) {
 		if _, err := f.s.MarchPreview(ctx, tgt, original.MarchSelection); !errors.Is(err, ErrCampRecovering) {
 			t.Fatal(err)
 		}
-		if replay, err := f.s.March(ctx, tgt, original); err != nil || replay != first {
+		if replay, err := f.s.March(ctx, tgt, original); err != nil || !reflect.DeepEqual(replay, first) {
 			t.Fatal(replay, err)
 		}
 		original.Request = "camp-during-recovery"

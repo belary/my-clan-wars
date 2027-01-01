@@ -102,7 +102,7 @@ func loadActiveMarch(ctx context.Context, tx *sql.Tx, src citystate.State, sourc
 	expected.Seconds = m.Arrival.Unix() - m.Departure.Unix()
 	a := src.March.Find(e.Subject)
 	if (m.ReturnCity == m.SourceCity && (a == nil || a.Scout != m.Scout || m.Scout && (m.Initial != 1 || m.Loot != (models.Goods{})) || a.Status != status || a.Troop != m.Terms.Troop || a.Code != m.Terms.Code || a.Upkeep != m.Terms.Upkeep || a.Quantity != m.Quantity || !a.Due.Equal(e.Due))) ||
-		expected != m.Terms || publishedFormula != mistBattleVersion || (!gather && expected.Formula != mistBattleVersion && expected.Formula != mistBattleCountersVersion) || expected.Seconds <= 0 || expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || oldLoot != 0 || detailCount != 1 || m.Quantity <= 0 || m.Quantity > m.Initial {
+		!reflect.DeepEqual(expected, m.Terms) || publishedFormula != mistBattleVersion || (!gather && expected.Formula != mistBattleVersion && expected.Formula != mistBattleCountersVersion) || expected.Seconds <= 0 || expected.Attack <= 0 || expected.Defense <= 0 || expected.Upkeep <= 0 || expected.Carry <= 0 || oldLoot != 0 || detailCount != 1 || m.Quantity <= 0 || m.Quantity > m.Initial {
 		return m, fmt.Errorf("invalid march terms or projection")
 	}
 	seconds, err := mistMarchSeconds(from.X, from.Y, to.X, to.Y, expected.Speed)

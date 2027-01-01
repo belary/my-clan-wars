@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func TestMySQLMarchArrival(t *testing.T) {
 	if len(a.Garrison) != 1 || a.Garrison[0].Quantity != 2 || a.ActiveMarch == nil || a.ActiveMarch.Status != 1 || a.TroopUpkeep != 5*u || d.TroopUpkeep != 0 {
 		t.Fatal(a, d)
 	}
-	if old, err := f.s.March(ctx, from, cmd); err != nil || old != r {
+	if old, err := f.s.March(ctx, from, cmd); err != nil || !reflect.DeepEqual(old, r) {
 		t.Fatal(old, err)
 	}
 }
@@ -225,7 +226,7 @@ func TestMySQLMarchArrivalOutcomes(t *testing.T) {
 			if got := scalar(t, db, "SELECT loot_wood+loot_clay+loot_iron+loot_crop FROM army_march WHERE id=?", r.MarchID); got != 0 {
 				t.Fatal(got)
 			}
-			if old, err := f.s.March(t.Context(), from, cmd); err != nil || old != r {
+			if old, err := f.s.March(t.Context(), from, cmd); err != nil || !reflect.DeepEqual(old, r) {
 				t.Fatal(old, err)
 			}
 		})

@@ -152,7 +152,7 @@ func TestMySQLG06MixedDefense(t *testing.T) {
 				if final := f.city(t); final.ActiveMarch != nil || final.TroopUpkeep != (18-tc.lossA*map[string]int64{"obs_shield": 1, "obs_light_cav": 2}[tc.code])*models.Unit {
 					t.Fatal(final.ActiveMarch, final.TroopUpkeep)
 				}
-				if replay, err := f.s.March(ctx, from, cmd); err != nil || replay != r {
+				if replay, err := f.s.March(ctx, from, cmd); err != nil || !reflect.DeepEqual(replay, r) {
 					t.Fatal(replay, err)
 				}
 			}
@@ -184,7 +184,7 @@ func TestMySQLG06LegacySingleReturn(t *testing.T) {
 	if err := db.QueryRow("SELECT JSON_ARRAY(attacker_snapshot,defender_snapshot,casualties,loot,combat_log) FROM battle_report WHERE march_id=?", r.MarchID).Scan(&current); err != nil || !bytes.Equal(old, current) {
 		t.Fatal("historic report changed", err)
 	}
-	if replay, err := f.s.March(ctx, from, cmd); err != nil || replay != r {
+	if replay, err := f.s.March(ctx, from, cmd); err != nil || !reflect.DeepEqual(replay, r) {
 		t.Fatal(replay, err)
 	}
 	page, err := f.s.Reports(ctx, from, FeedQuery{Limit: 1})

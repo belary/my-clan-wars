@@ -3,6 +3,7 @@ package services
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -127,7 +128,7 @@ func TestMySQLMarchReturn(t *testing.T) {
 					t.Fatal("report was modified", err)
 				}
 			}
-			if old, err := service.March(ctx, from, cmd); err != nil || old != r {
+			if old, err := service.March(ctx, from, cmd); err != nil || !reflect.DeepEqual(old, r) {
 				t.Fatal(old, err)
 			}
 			if tc.name == "actor-rollback" {

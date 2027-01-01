@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"sort"
 	"time"
 
 	"my-clan-wars/internal/citystate"
@@ -36,10 +37,15 @@ const (
 	raidMarchType = 2
 )
 
+type MarchTroopSelection struct {
+	Code     string `json:"troop_code"`
+	Quantity int64  `json:"quantity,string"`
+}
 type MarchSelection struct {
-	ResourceCode string `json:"resource_code,omitempty"`
-	Mode         string `json:"mode,omitempty"`
-	Scout        bool   `json:"scout,omitempty"`
+	Troops       []MarchTroopSelection `json:"troops,omitempty"`
+	ResourceCode string                `json:"resource_code,omitempty"`
+	Mode         string                `json:"mode,omitempty"`
+	Scout        bool                  `json:"scout,omitempty"`
 	X, Y         int
 	Code         string
 	Quantity     int64
@@ -75,52 +81,88 @@ func (c *MarchSelection) normalize() bool {
 	default:
 		return false
 	}
+	if c.Troops != nil {
+		if c.Code != "" || c.Quantity != 0 || c.Scout || c.Mode == modeGather || len(c.Troops) < 1 || len(c.Troops) > 2 {
+			return false
+		}
+		for _, troop := range c.Troops {
+			if !validTrainingCode(troop.Code) || troop.Quantity <= 0 {
+				return false
+			}
+		}
+		if len(c.Troops) == 1 {
+			c.Code, c.Quantity, c.Troops = c.Troops[0].Code, c.Troops[0].Quantity, nil
+		} else {
+			a, b := c.Troops[0], c.Troops[1]
+			if a.Code == b.Code {
+				return false
+			}
+			if a.Code > b.Code {
+				c.Troops = []MarchTroopSelection{b, a}
+			}
+		}
+	}
+
 	return c.X >= 0 && c.X < mistMarchMapSize && c.Y >= 0 && c.Y < mistMarchMapSize &&
-		validTrainingCode(c.Code) && c.Quantity > 0 && (!c.Scout || c.Quantity == 1) &&
+		(len(c.Troops) == 2 || validTrainingCode(c.Code) && c.Quantity > 0 && (!c.Scout || c.Quantity == 1)) &&
 		(c.Mode == modeGather || c.TargetType == "" && c.CampCode == "" || c.isCamp() && validTrainingCode(c.CampCode))
 }
 
+type marchTroopQuote struct {
+	Troop int64 `json:"troop_id,string"`
+	MarchTroopSelection
+	Remaining int64 `json:"remaining,string"`
+}
 type MarchPreview struct {
-	ResourceCode     string    `json:"resource_code,omitempty"`
-	GatherCap        int64     `json:"gather_cap,string,omitempty"`
-	GatherAmount     int64     `json:"gather_amount,string,omitempty"`
-	Formula          string    `json:"formula,omitempty"`
-	Mode             string    `json:"mode,omitempty"`
-	Scout            bool      `json:"scout,omitempty"`
-	Used             int       `json:"used"`
-	Limit            int       `json:"limit"`
-	BreaksProtection bool      `json:"breaks_protection,omitempty"`
-	Target           int64     `json:"target_city_id,string,omitempty"`
-	TargetType       string    `json:"target_type,omitempty"`
-	CampCode         string    `json:"camp_code,omitempty"`
-	CampName         string    `json:"camp_name,omitempty"`
-	X                int       `json:"x"`
-	Y                int       `json:"y"`
-	Quantity         int64     `json:"quantity,string"`
-	Remaining        int64     `json:"remaining,string"`
-	Seconds          int64     `json:"seconds"`
-	MaxCarry         int64     `json:"max_carry,string"`
-	Upkeep           int64     `json:"upkeep_per_hour,string"`
-	Arrival          time.Time `json:"arrival_at"`
-	ExpectedReturn   time.Time `json:"expected_return_at"`
-	Version          string    `json:"quote_version"`
+	Troops           []marchTroopQuote `json:"troops,omitempty"`
+	TeamUpkeep       int64             `json:"team_upkeep_per_hour,string,omitempty"`
+	AttackInf        int64             `json:"attack_inf,string,omitempty"`
+	AttackCav        int64             `json:"attack_cav,string,omitempty"`
+	Speed            int64             `json:"speed_milli,omitempty"`
+	ResourceCode     string            `json:"resource_code,omitempty"`
+	GatherCap        int64             `json:"gather_cap,string,omitempty"`
+	GatherAmount     int64             `json:"gather_amount,string,omitempty"`
+	Formula          string            `json:"formula,omitempty"`
+	Mode             string            `json:"mode,omitempty"`
+	Scout            bool              `json:"scout,omitempty"`
+	Used             int               `json:"used"`
+	Limit            int               `json:"limit"`
+	BreaksProtection bool              `json:"breaks_protection,omitempty"`
+	Target           int64             `json:"target_city_id,string,omitempty"`
+	TargetType       string            `json:"target_type,omitempty"`
+	CampCode         string            `json:"camp_code,omitempty"`
+	CampName         string            `json:"camp_name,omitempty"`
+	X                int               `json:"x"`
+	Y                int               `json:"y"`
+	Quantity         int64             `json:"quantity,string"`
+	Remaining        int64             `json:"remaining,string"`
+	Seconds          int64             `json:"seconds"`
+	MaxCarry         int64             `json:"max_carry,string"`
+	Upkeep           int64             `json:"upkeep_per_hour,string"`
+	Arrival          time.Time         `json:"arrival_at"`
+	ExpectedReturn   time.Time         `json:"expected_return_at"`
+	Version          string            `json:"quote_version"`
 }
 
 type marchSnapshot struct {
-	TargetOccupation int64          `json:"target_occupation,string,omitempty"`
-	Gather           gatherTerms    `json:"gather,omitzero"`
-	Mode             string         `json:"mode,omitempty"`
-	Formula          string         `json:"formula"`
-	Published        time.Time      `json:"published_at"`
-	Troop            int64          `json:"troop_id,string"`
-	Code             string         `json:"troop_code"`
-	Attack           int            `json:"attack"`
-	Defense          int            `json:"defense"`
-	Speed            int64          `json:"speed_milli"`
-	Carry            int64          `json:"carry_per_troop,string"`
-	Upkeep           int64          `json:"upkeep_per_troop,string"`
-	Seconds          int64          `json:"seconds"`
-	Camp             campDefinition `json:"camp,omitzero"`
+	Troops           []marchTroopTerms `json:"troops,omitempty"`
+	FullCarry        int64             `json:"full_carry,string,omitempty"`
+	TeamUpkeep       int64             `json:"team_upkeep_per_hour,string,omitempty"`
+	CampDefense      [2]int64          `json:"camp_defense_x2,omitzero"`
+	TargetOccupation int64             `json:"target_occupation,string,omitempty"`
+	Gather           gatherTerms       `json:"gather,omitzero"`
+	Mode             string            `json:"mode,omitempty"`
+	Formula          string            `json:"formula"`
+	Published        time.Time         `json:"published_at"`
+	Troop            int64             `json:"troop_id,string"`
+	Code             string            `json:"troop_code"`
+	Attack           int               `json:"attack"`
+	Defense          int               `json:"defense"`
+	Speed            int64             `json:"speed_milli"`
+	Carry            int64             `json:"carry_per_troop,string"`
+	Upkeep           int64             `json:"upkeep_per_troop,string"`
+	Seconds          int64             `json:"seconds"`
+	Camp             campDefinition    `json:"camp,omitzero"`
 }
 
 type marchPlan struct {
@@ -219,6 +261,55 @@ func marchProtection(ctx context.Context, tx *sql.Tx, world, member, source, tar
 	return own, nil
 }
 
+func loadMarchTroopTerms(ctx context.Context, tx *sql.Tx, city int64, state citystate.State, pick MarchTroopSelection, scout bool) (marchTroopTerms, int64, error) {
+	var item marchTroopTerms
+	troop := mistTroopDefinition{Code: pick.Code}
+	var speed, troopID int64
+	err := tx.QueryRowContext(ctx, `SELECT t.id,f.code,t.unit_class,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),
+ t.carry_capacity,t.upkeep_crop_per_hour FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
+ WHERE t.ruleset_id=? AND t.faction_id=? AND t.code=?
+ AND ((t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')))
+ OR (t.unit_class=3 AND ((f.code='obsidian' AND t.code='obs_light_cav') OR (f.code='forest' AND t.code='for_light_cav'))))`,
+		state.Rule, state.Faction, pick.Code).Scan(&troopID, &troop.Faction, &troop.UnitClass, &troop.Attack, &troop.Defense, &speed, &troop.Carry, &troop.Upkeep)
+	if errors.Is(err, sql.ErrNoRows) {
+		return item, 0, ErrForbidden
+	}
+	if err != nil {
+		return item, 0, err
+	}
+	if scout && troop.UnitClass != 1 {
+		return item, 0, ErrInvalid
+	}
+	if speed <= 0 || speed%1000 != 0 || troop.Defense <= 0 {
+		return item, 0, ErrInvalid
+	}
+	troop.Speed = int(speed / 1000)
+	var available int64
+	for _, g := range state.Garrison {
+		if g.Troop == troopID {
+			if g.Code != troop.Code || g.Upkeep != troop.Upkeep {
+				return item, 0, fmt.Errorf("invalid marching troop projection")
+			}
+			available = g.Quantity
+		}
+	}
+	var stored int64
+	if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT quantity FROM city_troop WHERE city_id=? AND troop_type_id=?),0)", city, troopID).Scan(&stored); err != nil {
+		return item, 0, err
+	}
+	if stored != available {
+		return item, 0, fmt.Errorf("marching garrison differs from authority")
+	}
+	if pick.Quantity > available {
+		return item, 0, ErrMarchTroops
+	}
+	if troop.Attack <= 0 || troop.Carry <= 0 || troop.Upkeep <= 0 {
+		return item, 0, ErrInvalid
+	}
+	item = marchTroopTerms{Troop: troopID, Code: troop.Code, Class: troop.UnitClass, Quantity: pick.Quantity, Attack: troop.Attack, Defense: troop.Defense, Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep}
+	return item, available - pick.Quantity, nil
+}
+
 func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, state citystate.State, selection MarchSelection, at time.Time) (marchPlan, error) {
 	var out marchPlan
 	source, _, err := loadMarchCity(ctx, tx, t.World, t.City, 0, 0)
@@ -278,53 +369,43 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if rally < 1 {
 		return out, ErrPrerequisite
 	}
-	troop := mistTroopDefinition{Code: selection.Code}
-	var speed, troopID int64
-	err = tx.QueryRowContext(ctx, `SELECT t.id,f.code,t.unit_class,t.attack,t.defense,CAST(t.speed_tiles_per_hour*1000 AS UNSIGNED),
- t.carry_capacity,t.upkeep_crop_per_hour FROM cfg_troop t JOIN cfg_faction f ON f.id=t.faction_id AND f.ruleset_id=t.ruleset_id
- WHERE t.ruleset_id=? AND t.faction_id=? AND t.code=?
- AND ((t.unit_class=1 AND ((f.code='obsidian' AND t.code='obs_shield') OR (f.code='forest' AND t.code='for_spear')))
- OR (t.unit_class=3 AND ((f.code='obsidian' AND t.code='obs_light_cav') OR (f.code='forest' AND t.code='for_light_cav'))))`,
-		state.Rule, state.Faction, selection.Code).Scan(&troopID, &troop.Faction, &troop.UnitClass, &troop.Attack, &troop.Defense, &speed, &troop.Carry, &troop.Upkeep)
-	if errors.Is(err, sql.ErrNoRows) {
-		return out, ErrForbidden
+	picks := selection.Troops
+	weighted := len(picks) > 0
+	if !weighted {
+		picks = []MarchTroopSelection{{Code: selection.Code, Quantity: selection.Quantity}}
 	}
+	troops := make([]marchTroopTerms, 0, len(picks))
+	remaining := make(map[int64]int64, len(picks))
+	for _, pick := range picks {
+		troop, left, err := loadMarchTroopTerms(ctx, tx, t.City, state, pick, selection.Scout)
+		if err != nil {
+			return out, err
+		}
+		troop.DefInf, troop.DefCav = mistDefenseV3(troop.Code)
+		troops = append(troops, troop)
+		remaining[troop.Troop] = left
+	}
+	sort.Slice(troops, func(i, j int) bool { return troops[i].Troop < troops[j].Troop })
+	first := troops[0]
+	totals, err := totalMarchTroops(troops)
 	if err != nil {
 		return out, err
 	}
-	if selection.Scout && troop.UnitClass != 1 {
-		return out, ErrInvalid
-	}
-	if speed <= 0 || speed%1000 != 0 || troop.Defense <= 0 {
-		return out, ErrInvalid
-	}
-	troop.Speed = int(speed / 1000)
-	var available int64
-	for _, g := range state.Garrison {
-		if g.Troop == troopID {
-			if g.Code != troop.Code || g.Upkeep != troop.Upkeep {
-				return out, fmt.Errorf("invalid marching troop projection")
-			}
-			available = g.Quantity
+	var left int64
+	for _, n := range remaining {
+		left, err = mistMarchSum(left, n)
+		if err != nil {
+			return out, err
 		}
 	}
-	var stored int64
-	if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT quantity FROM city_troop WHERE city_id=? AND troop_type_id=?),0)", t.City, troopID).Scan(&stored); err != nil {
-		return out, err
-	}
-	if stored != available {
-		return out, fmt.Errorf("marching garrison differs from authority")
-	}
-	if selection.Quantity > available {
-		return out, ErrMarchTroops
-	}
-	departure := mistMarchSource{source, troop.Faction, rally, available, false}
+	departure := mistMarchSource{source, "mist", rally, totals.Quantity, false}
+	route := mistTroopDefinition{Code: first.Code, Faction: departure.Faction, Speed: int(totals.Speed / 1000), Attack: 1, Upkeep: 1}
 	var terms mistMarchTerms
 	var breaksProtection bool
 	if selection.singleCity() {
-		terms, err = prepareMistDeparture(t.World, t.Player, departure, selection.X, selection.Y, troop, selection.Quantity, at, w.End.Time)
+		terms, err = prepareMistDeparture(t.World, t.Player, departure, selection.X, selection.Y, route, totals.Quantity, at, w.End.Time)
 	} else {
-		terms, err = prepareMistMarch(t.World, t.Player, departure, target, troop, selection.Quantity, at, w.End.Time)
+		terms, err = prepareMistMarch(t.World, t.Player, departure, target, route, totals.Quantity, at, w.End.Time)
 		if err == nil {
 			breaksProtection, err = marchProtection(ctx, tx, t.World, state.Member, t.City, target.ID, at, selection.Scout)
 		}
@@ -341,18 +422,27 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 	if err != nil {
 		return out, err
 	}
+	terms.MaxCarry = totals.Carry
 	if selection.Scout || selection.Mode == modeSiege {
 		terms.MaxCarry = 0
 	}
 	out.tile = tile
 	out.snapshot = marchSnapshot{
 		TargetOccupation: occupation, Mode: selection.Mode, Formula: mistBattleCountersVersion, Published: state.Published,
-		Troop: troopID, Code: troop.Code, Attack: troop.Attack, Defense: troop.Defense,
-		Speed: speed, Carry: troop.Carry, Upkeep: troop.Upkeep, Seconds: terms.Seconds, Camp: camp,
+		Troop: first.Troop, Code: first.Code, Attack: first.Attack, Defense: first.Defense,
+		Speed: totals.Speed, Carry: first.Carry, Upkeep: first.Upkeep, Seconds: terms.Seconds, Camp: camp,
 	}
 	if selection.Mode == modeGather {
 		out.snapshot.Formula = gatherVersion
 		out.snapshot.Gather = gatherTerms{selection.ResourceCode, gatherCap, int64(gatherRecovery / time.Second)}
+	}
+	if weighted {
+		out.snapshot.Formula = mistBattleWeightedVersion
+		out.snapshot.Troops = troops
+		out.snapshot.Troop, out.snapshot.Code, out.snapshot.Attack, out.snapshot.Defense = 0, "", 0, 0
+		out.snapshot.Carry, out.snapshot.Upkeep = 0, 0
+		out.snapshot.FullCarry, out.snapshot.TeamUpkeep = totals.Carry, totals.Upkeep
+		out.snapshot.CampDefense = mistCampDefenseV3(camp)
 	}
 	key, err := commandKey("", struct {
 		World, Member, Source, Tile, Target int64
@@ -369,8 +459,15 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		Formula: out.snapshot.Formula,
 		Mode:    mode,
 		Scout:   selection.Scout, Used: slots.used, Limit: slots.limit, BreaksProtection: breaksProtection, Target: target.ID, TargetType: selection.TargetType, CampCode: camp.Code, CampName: camp.Name,
-		X: selection.X, Y: selection.Y, Quantity: selection.Quantity, Remaining: terms.Remaining,
+		X: selection.X, Y: selection.Y, Quantity: totals.Quantity, Remaining: left,
 		Seconds: terms.Seconds, MaxCarry: terms.MaxCarry, Upkeep: upkeep, Arrival: terms.Arrival, ExpectedReturn: terms.ExpectedReturn, Version: key.hash,
+	}
+	if weighted {
+		out.preview.TeamUpkeep, out.preview.Speed = totals.Upkeep, totals.Speed
+		out.preview.AttackInf, out.preview.AttackCav = totals.Inf, totals.Cav
+		for _, troop := range troops {
+			out.preview.Troops = append(out.preview.Troops, marchTroopQuote{troop.Troop, MarchTroopSelection{troop.Code, troop.Quantity}, remaining[troop.Troop]})
+		}
 	}
 	if selection.Mode == modeGather {
 		out.preview.ResourceCode = selection.ResourceCode

@@ -627,8 +627,9 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <label style="grid-column:1/-1">行军任务<select id="marchMission"><option value="attack">攻击 / 讨伐</option><option value="raid">袭掠</option><option value="siege">攻城</option><option value="scout">侦察 · 1 人</option><option value="gather">采集</option></select></label>
   <label>目标 X<input id="marchX" type="number" min="0" max="127" step="1"></label>
   <label>目标 Y<input id="marchY" type="number" min="0" max="127" step="1"></label>
-  <label>驻军<select id="marchTroop"></select></label>
-  <label>出征人数<input id="marchQuantity" maxlength="19" inputmode="numeric" value="1"></label>
+  <label id="marchTroopLabel">驻军<select id="marchTroop"></select></label>
+  <label id="marchQuantityLabel">出征人数<input id="marchQuantity" maxlength="19" inputmode="numeric" value="1"></label>
+  <div id="marchRoster" hidden style="grid-column:1/-1"></div>
  </fieldset>
  <p id="marchTerms" hidden></p>
  <p id="marchMessage" role="status"></p>

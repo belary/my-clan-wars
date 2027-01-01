@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 )
@@ -52,7 +53,7 @@ func TestMySQLMarchProtection(t *testing.T) {
 	f.clock.Store(r.Preview.ExpectedReturn.Unix())
 	hcPrivateOK(t, s.Tick(ctx))
 	replay, err := s.March(ctx, b, cmd)
-	if err != nil || replay != r {
+	if err != nil || !reflect.DeepEqual(replay, r) {
 		t.Fatal("original receipt changed", replay, err)
 	}
 	// A new request is blocked even though the march slot is free.
