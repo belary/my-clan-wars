@@ -128,3 +128,18 @@ func (ctl Controller) MarketOffer(c *gin.Context) {
 	}
 	respond(c, out, err)
 }
+
+func (ctl Controller) MarketTarget(c *gin.Context) {
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	x, xerr := strconv.Atoi(c.Query("x"))
+	y, yerr := strconv.Atoi(c.Query("y"))
+	if xerr != nil || yerr != nil {
+		responses.Fail(c, 400, "invalid target coordinates")
+		return
+	}
+	out, err := ctl.Game.MarketTarget(c.Request.Context(), t, x, y)
+	respond(c, out, err)
+}

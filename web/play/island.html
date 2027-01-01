@@ -306,6 +306,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   </form>
   <div id="noticeTools" hidden></div>
   <div id="encyclopediaTools" hidden></div>
+  <button id="marketOpen" type="button" hidden>市场与商队</button>
   <button id="settlementOpen" type="button" hidden>行宫 · 拓荒</button>
   <span id="liveStatus" hidden></span>
   <div id="playSpeed" role="group" aria-label="世界速度" title="影响全世界资源、建造、训练和行军，离线仍生效。耗时显示现实时间，产率按游戏小时计算。" hidden>
@@ -365,14 +366,15 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #governanceDialog select{margin-left:6px;padding:4px 8px;border:1px solid #795d26;border-radius:4px;background:#fff8e7;color:inherit}
 #governanceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #governanceDialog [hidden]{display:none}
-#allianceDialog{box-sizing:border-box;width:min(560px,94vw);max-height:90dvh;border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220;padding:20px}
-#allianceDialog::backdrop{background:#0c2d3b88}
-#allianceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
+#marketDialog,#allianceDialog{box-sizing:border-box;width:min(560px,94vw);max-height:90dvh;border:3px solid #795d26;border-radius:6px;background:#fff1ce;color:#493220;padding:20px}
+#marketDialog::backdrop,#allianceDialog::backdrop{background:#0c2d3b88}
+#marketDialog .actions,#allianceDialog .actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0}
 #allianceDialog input[type=number]{width:68px}
-#allianceDialog article{border-top:1px solid #bda87c;padding:8px 0}
+#marketDialog article,#allianceDialog article{border-top:1px solid #bda87c;padding:8px 0}
 #allianceDialog p{margin:6px 0}
-#allianceDialog button{padding:6px 10px;border:1px solid #795d26;border-radius:4px;background:#f4d279;color:#352b1c}
-#allianceDialog [hidden]{display:none}
+#marketDialog button,#allianceDialog button{padding:6px 10px;border:1px solid #795d26;border-radius:4px;background:#f4d279;color:#352b1c}
+#marketDialog input[type=number]{width:75px}
+#marketDialog [hidden],#allianceDialog [hidden]{display:none}
 </style>
 <section id="governanceBar" aria-label="城市治理" hidden>
  <button type="button" id="governanceOpen">城市治理</button>
@@ -430,6 +432,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <div id="siegeObjective" hidden><span id="siegeStatus"></span> <button id="siegeLocate" type="button">定位</button> <button id="siegeAttack" type="button">攻城</button></div>
   <button id="raidMap" type="button" hidden>袭掠</button>
   <button id="scoutMap" hidden>侦察</button>
+  <button id="marketMap" type="button" hidden>运送资源</button>
   <button id="settlementMap" type="button" hidden>可拓荒</button>
   <button id="landAction">地块详情</button>
   <div id="campBrief" hidden>
@@ -458,6 +461,59 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <nav id="categories"></nav>
   <div id="options"></div>
 </dialog>
+<dialog id="marketDialog" aria-labelledby="marketTitle">
+  <form method="dialog"><button type="submit">关闭</button></form>
+  <h2 id="marketTitle">市场与商队</h2>
+  <p id="marketStatus"></p>
+  <div class="actions" aria-label="市场功能">
+    <button type="button" data-market-tab="ship">发货</button>
+    <button type="button" data-market-tab="trade">挂牌交易</button>
+    <button type="button" data-market-tab="records">运输记录</button>
+  </div>
+  <p id="marketMessage" role="status"></p>
+  <button id="marketRetry" type="button" hidden>查询或重试原请求</button>
+  <section id="marketShip">
+    <form id="marketShipForm">
+      <label>收货城市 <select id="marketDestination"></select></label>
+      <div id="marketCoordinates">
+        <label>横坐标 <input type="number" id="marketX" min="0" max="127"></label>
+        <label>纵坐标 <input type="number" id="marketY" min="0" max="127"></label>
+      </div>
+      <div class="actions">
+        <label>木材 <input id="marketWood" type="number" min="0" max="6000" value="0" required></label>
+        <label>黏土 <input id="marketClay" type="number" min="0" max="6000" value="0" required></label>
+        <label>铁矿 <input id="marketIron" type="number" min="0" max="6000" value="0" required></label>
+        <label>粮食 <input id="marketCrop" type="number" min="0" max="6000" value="0" required></label>
+      </div>
+      <button id="marketPreview" type="submit">预览运输</button>
+    </form>
+  </section>
+  <section id="marketTrade" hidden>
+    <form id="marketOfferForm">
+      <div class="actions">
+        <label>付出 <select id="marketGive" aria-label="付出资源"></select></label>
+        <label>数量 <input id="marketGiveAmount" type="number" min="1" max="6000" value="200" required></label>
+        <label>换取 <select id="marketWant" aria-label="换取资源"></select></label>
+        <label>数量 <input id="marketWantAmount" type="number" min="1" max="6000" value="150" required></label>
+      </div>
+      <p id="marketReserve"></p>
+      <button id="marketPublish" type="submit">发布报价</button>
+    </form>
+    <h3>我的挂牌</h3>
+    <div id="marketOwnOffers"></div>
+    <h3>世界挂牌</h3>
+    <label>按卖家所求资源筛选 <select id="marketFilter"></select></label>
+    <button id="marketRefresh" type="button">刷新</button>
+    <div id="marketOffers"></div>
+    <button id="marketMore" type="button" hidden>下一页</button>
+  </section>
+  <section id="marketRecords" hidden></section>
+  <section id="marketConfirmation" hidden aria-live="polite">
+    <p id="marketTerms"></p>
+    <button id="marketConfirm" type="button">确认</button>
+  </section>
+</dialog>
+
 <dialog id="allianceDialog" aria-labelledby="allianceTitle">
  <form method="dialog"><button type="submit">关闭</button></form>
  <h2 id="allianceTitle">联盟与援军</h2>
@@ -617,6 +673,7 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 <script src="gold.js"></script>
 <script src="governance.js"></script>
 <script src="alliance.js"></script>
+<script src="market.js"></script>
 <script src="training.js"></script>
 <script src="march.js"></script>
 <script src="dispatch.js"></script>

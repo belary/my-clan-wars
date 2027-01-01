@@ -51,6 +51,7 @@ func mountPlay(r *gin.Engine, notices, encyclopedia bool) {
 	r.StaticFile("/play/dispatch.js", "web/play/dispatch.js")
 	r.StaticFile("/play/training.js", "web/play/training.js")
 	r.StaticFile("/play/online.js", "web/play/online.js")
+	r.StaticFile("/play/market.js", "web/play/market.js")
 	r.StaticFile("/play/settlement.js", "web/play/settlement.js")
 	for _, file := range []string{"island.js", "village.js", "world.js"} {
 		r.StaticFile("/play/"+file, dir+file)

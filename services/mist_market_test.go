@@ -46,6 +46,23 @@ func TestMySQLMarketPreview(t *testing.T) {
 		scalar(t, f.s.DB, "SELECT COUNT(*) FROM mist_caravan") != 0 {
 		t.Fatal("preview changed persisted state")
 	}
+	exec(t, f.s.DB, `UPDATE city_building cb JOIN cfg_building b ON b.id=cb.building_type_id
+ SET cb.level=3 WHERE cb.city_id=? AND b.code='main'`, a.City)
+	rebuildAidCity(t, f, a.City)
+	order, err := f.s.Build(ctx, a.World, a.Player, a.City, SiteCommand{Slot: 19, Code: "market", TargetLevel: 2}, "upgrade-market")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, err := f.s.Market(ctx, a); err != nil || status.Available != 1 {
+		t.Fatal(status, err)
+	}
+	f.clock.Store(order.FinishAt.Unix())
+	if err := f.s.Tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if status, err := f.s.Market(ctx, a); err != nil || status.Available != 2 {
+		t.Fatal(status, err)
+	}
 }
 
 func TestMarketDistances(t *testing.T) {
@@ -138,6 +155,12 @@ func TestMySQLMarketShipment(t *testing.T) {
 }
 
 func TestMySQLMarketOccupation(t *testing.T) {
+	t.Run("deliver-after-capture", func(t *testing.T) { verifyMarketOccupation(t, false) })
+	t.Run("deliver-at-capture-second", func(t *testing.T) { verifyMarketOccupation(t, true) })
+}
+
+func verifyMarketOccupation(t *testing.T, sameSecond bool) {
+	t.Helper()
 	f := newSiegeFixture(t)
 	ctx, db := t.Context(), f.s.DB
 	buildTestMarket(t, f.fixture, f.owner.City, 1)
@@ -147,7 +170,18 @@ func TestMySQLMarketOccupation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.clock.Store(siege.Preview.Arrival.Unix() - 1)
+	depart := siege.Preview.Arrival.Add(-time.Second)
+	if sameSecond {
+		quote, err := f.s.PreviewMarket(ctx, f.owner, MarketShipment{Target: f.branch.City, Wood: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		depart = siege.Preview.Arrival.Add(-quote.Arrival.Sub(quote.Departure))
+		if depart.Before(f.s.now()) {
+			t.Fatal("shipment cannot catch up to the siege in this fixture")
+		}
+	}
+	f.clock.Store(depart.Unix())
 	send := func(source, target TrainingTarget, request string) MarketCaravan {
 		t.Helper()
 		options := MarketShipment{Target: target.City, Wood: 20}
@@ -163,13 +197,16 @@ func TestMySQLMarketOccupation(t *testing.T) {
 	}
 	inbound := send(f.owner, f.branch, "inbound-before-occupation")
 	outbound := send(f.branch, f.owner, "outbound-before-occupation")
+	if sameSecond && (!inbound.Arrival.Equal(siege.Preview.Arrival) || !outbound.Arrival.Equal(siege.Preview.Arrival)) {
+		t.Fatal("expected same-second arrival for the siege and both shipments")
+	}
 	f.clock.Store(siege.Preview.Arrival.Unix())
 	if err := f.s.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
 	captor := TrainingTarget{f.world, f.first.Player, f.branch.City}
 	status, err := f.s.Market(ctx, captor)
-	if err != nil || status.Outbound != 1 || status.Available != 0 {
+	if err != nil || status.Outbound+status.Returning != 1 || status.Available != 0 {
 		t.Fatal(status, err)
 	}
 	f.clock.Store(max(inbound.Return.Unix(), outbound.Return.Unix()) + 60)
@@ -189,7 +226,7 @@ func TestMySQLMarketOccupation(t *testing.T) {
 	if _, err := restarted.MarketCaravans(ctx, f.branch); !errors.Is(err, ErrForbidden) {
 		t.Fatal(err)
 	}
-	if receipt, err := restarted.MarketResult(ctx, f.branch, "outbound-before-occupation"); err != nil || receipt.Caravans[0].ID != outbound.ID {
+	if receipt, err := restarted.MarketResult(ctx, f.branch, "outbound-before-occupation"); err != nil || receipt.Caravans[0].ID != outbound.ID || receipt.Caravans[0].Status != 2 {
 		t.Fatal(receipt, err)
 	}
 }
@@ -366,5 +403,50 @@ func TestMySQLMarketAcceptCancelRace(t *testing.T) {
 	count := scalar(t, db, "SELECT COUNT(*) FROM mist_caravan WHERE offer_id=?", offer.Offer)
 	if state == 1 && count != 2 || state == 2 && count != 0 || state == 0 {
 		t.Fatal(state, count)
+	}
+}
+
+func TestMySQLMarketLastMerchant(t *testing.T) {
+	f := mistFixture(t)
+	seller, buyer, ally := governanceTarget(f), addMarchCity(t, f, "last-merchant-buyer"), addMarchCity(t, f, "last-merchant-ally")
+	ctx, db := t.Context(), f.s.DB
+	buildTestMarket(t, f, seller.City, 1)
+	buildTestMarket(t, f, buyer.City, 1)
+	team := createAlliance(t, f, buyer, ally, "transport")
+	if _, err := f.s.ChangeAlliance(ctx, ally, acceptAllianceCmd(team, buyer)); err != nil {
+		t.Fatal(err)
+	}
+	f.clock.Add(24 * 3600)
+	offer, err := f.s.CreateMarketOffer(ctx, seller, MarketOfferInput{GiveType: 1, GiveAmount: 200, WantType: 3, WantAmount: 150, Request: "one-merchant-offer"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	trade, err := f.s.PreviewMarketTrade(ctx, buyer, offer.Offer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shipment := MarketShipment{Target: ally.City, Crop: 100}
+	quote, err := f.s.PreviewMarket(ctx, buyer, shipment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := make(chan error, 2)
+	go func() {
+		_, err := f.s.AcceptMarketOffer(ctx, buyer, offer.Offer, MarketOfferAction{Request: "one-merchant-buy", Version: trade.Version})
+		results <- err
+	}()
+	go func() {
+		_, err := f.s.StartMarketShipment(ctx, buyer, MarketDispatch{MarketShipment: shipment, Request: "one-merchant-ship", Version: quote.Version})
+		results <- err
+	}()
+	x, y := <-results, <-results
+	if x != nil {
+		x, y = y, x
+	}
+	if x != nil || !errors.Is(y, ErrMarketMerchants) {
+		t.Fatal(x, y)
+	}
+	if scalar(t, db, "SELECT COUNT(*) FROM mist_caravan WHERE world_id=? AND source_city_id=?", f.world, buyer.City) != 1 {
+		t.Fatal("merchant allocated twice")
 	}
 }

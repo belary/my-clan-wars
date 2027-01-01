@@ -87,6 +87,7 @@ func routes(s *services.GameService, authenticate resolver, development bool) *g
 	g.POST("/worlds/:world/cities/:city/reinforcements", ctl.Reinforcements)
 	g.POST("/worlds/:world/cities/:city/reinforcements/preview", ctl.PreviewReinforcement)
 	g.GET("/worlds/:world/cities/:city/market", ctl.Market)
+	g.GET("/worlds/:world/cities/:city/market/target", ctl.MarketTarget)
 	g.GET("/worlds/:world/cities/:city/market/offers", ctl.MarketOffers)
 	g.POST("/worlds/:world/cities/:city/market/offers", ctl.MarketOffers)
 	g.POST("/worlds/:world/cities/:city/market/offers/:offer/preview", ctl.MarketOffer)

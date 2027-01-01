@@ -53,6 +53,8 @@ func (m MarketShipment) goods() (models.Goods, int64, error) {
 }
 
 type MarketQuote struct {
+	ExpectedReceived *models.Goods `json:"expected_received,omitempty"`
+	ExpectedOverflow *models.Goods `json:"expected_overflow,omitempty"`
 	MarketShipment
 	Merchants int       `json:"merchants"`
 	Available int       `json:"available"`
@@ -182,8 +184,8 @@ func marketQuote(ctx context.Context, tx *sql.Tx, a, b marketCity, req MarketShi
 	if err != nil {
 		return q, err
 	}
-	q = MarketQuote{req, needed, available, int64(needed) * status.Capacity, status.Speed,
-		math.Hypot(float64(a.X-b.X), float64(a.Y-b.Y)), at, at.Add(duration), at.Add(2 * duration), key.hash}
+	q = MarketQuote{MarketShipment: req, Merchants: needed, Available: available, Capacity: int64(needed) * status.Capacity, Speed: status.Speed,
+		Distance: math.Hypot(float64(a.X-b.X), float64(a.Y-b.Y)), Departure: at, Arrival: at.Add(duration), Return: at.Add(2 * duration), Version: key.hash}
 	if end.Valid && q.Return.After(end.Time) {
 		return MarketQuote{}, ErrUnavailable
 	}
@@ -256,7 +258,25 @@ func (s *GameService) PreviewMarket(ctx context.Context, t TrainingTarget, req M
 	if err := tx.QueryRowContext(ctx, "SELECT end_at FROM game_world WHERE id=?", t.World).Scan(&end); err != nil {
 		return MarketQuote{}, err
 	}
-	return marketQuote(ctx, tx, a, b, req, stock, at, end, 0)
+	q, err := marketQuote(ctx, tx, a, b, req, stock, at, end, 0)
+	if err != nil || a.Member != b.Member {
+		return q, err
+	}
+	destination, err := marketStock(ctx, tx, b.ID)
+	if err != nil {
+		return q, err
+	}
+	goods, _, err := req.goods()
+	if err != nil {
+		return q, err
+	}
+	result, err := returnMistLoot(destination, q.Arrival, goods)
+	if err != nil {
+		return q, err
+	}
+	q.ExpectedReceived = &result.Received
+	q.ExpectedOverflow = &result.Overflow
+	return q, nil
 }
 
 func marketStock(ctx context.Context, tx *sql.Tx, city int64) (models.MistEconomy, error) {

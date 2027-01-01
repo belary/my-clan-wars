@@ -112,6 +112,7 @@ async function mountCity(city){
   if(typeof explorationConnect==='function')explorationConnect()
   if(typeof dispatchConnect==='function')dispatchConnect(city)
   if(typeof settlementConnect==='function')settlementConnect()
+  if(typeof marketConnect==='function')marketConnect()
 }
 
 async function switchCity(id){
