@@ -2,15 +2,15 @@
 
 ## 2027-01-01 当前开发顺序
 
-**优先评审 [G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md)，待确认，未实施。** 基线 `634247f`、MySQL v31。先核对[守城算例](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#numbers)与首版三项取舍，确认后再按[四项清单](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#checks)推进。
+**G18 双城来袭预警与联盟求援已完成，核心验收 4/4。** 开发版为 MySQL v32。下一阶段冻结新玩法、架构重构及性能专项，转入项目总结、个人学习和从初始城开始的独立赛季试玩。 [G18 验收](VALIDATION.md#g18)
 
-**G17 首都调兵与分城常驻已完成，核心验收 4/4。** 起始基线为 `8a9de8c`、MySQL v30，当前开发版为 v31。已验证供粮交接、整队折返、同秒攻城顺序及三个账户联合守城。[G17 验收](VALIDATION.md#g17)
+**G17 首都调兵与分城常驻已完成，核心验收 4/4。** 起始基线为 `8a9de8c`、MySQL v30，验收使用 v31。已验证供粮交接、整队折返、同秒攻城顺序及三个账户联合守城。[G17 验收](VALIDATION.md#g17)
 
 [G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) **已完成，核心验收 4/4**。以 `c0a2de4`、MySQL v29 为基线。G16 验收库使用 MySQL v30。
 
 [G15 多兵种混编出征与克制机制](plans/2027-01-01-g15-mixed-marches-and-counters.md) **核心验收 4/4**。复用 MySQL v29。混编普通攻击、袭掠与攻城已开放，旧行军按原公式履约。见[实测](VALIDATION.md#g15)。
 
-功能分支当前为 MySQL v31，G09～G12 各完成 4/4，main 仍为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已确认，**G13 核心验收 4/4**。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
+G09～G12 各完成 4/4，main 为 v22。[G13 战略城争夺与赛季胜利积分](plans/2026-12-31-g13-strategic-cities-and-season-victory.md)已完成核心验收 4/4。使用独立 MySQL、四人两盟 Chrome 会话及本机 60 倍速合并服务验证。
 
 [G14 市场、商队与资源交易](plans/2026-12-31-g14-market-and-caravans.md)已完成，**核心验收 4/4**。开发版为 MySQL v29。
 
@@ -39,7 +39,7 @@
 | [结算与跨页扫描、城市 Actor](plans/2026-12-27-march-settlement-implementation.md#checks) | S1～S12 核心完成，12/12。v14～15 按代次复用建筑、驻军和订单，v16 实现 MySQL 双城归属校验与接管。[最终围栏版 50×60 秒](VALIDATION.md#actor-results) 3000/3000 窗内完成、9.948 ms/战、P95 503.5 ms、零积压。S12 分攻页界 18.022/17.892 ms、同片消息及撤回均通过；非生产环境放行 |
 | [世界通知与游戏百科](plans/2026-12-27-world-features-implementation.md) | `feat/w07-world-features-integration` 已完成 W01、W03～W09（8/8）。W07 试玩接线、W08 隔离及读取开销、W09 关闭与原 v16 回退全部验收。两个功能默认关闭，W02 已取消。[验收记录](VALIDATION.md#w09) |
 | [站内战果提醒](VALIDATION.md#battle-notifications) | 4/4。战报与双方提醒同事务落库，按本城显示未读数，双方独立已读。与 S12、W07～W09 分开计数 |
-| [战争决策与地图玩法](#gameplay) | 开发版 v31，G11～G17 各完成核心验收 4/4。[G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#checks)待确认，0/4 |
+| [战争决策与地图玩法](#gameplay) | 开发版 v32，G11～G18 各完成核心验收 4/4。进入学习与独立赛季试玩 |
 | 上线前 | 用户已决定届时再做方案 C 第 10 步。单独确认范围后比较同负载成本并探测容量，保留真实两机接管、网络分区、D6 生产前验证及消息确认专项。E1 保持截止 |
 
 <a id="gameplay"></a>
@@ -73,7 +73,7 @@ G14 已激活市场建筑，玩家可在首都和分城间调拨资源、给盟�
 
 **G17 · 核心验收 4/4**　每人一队从首都单向调入本人分城。成功入驻后由分城供粮，分城易主或抵达时持续产粮不足则全队返回首都。调兵预览提示同秒抵达无法保证先于攻城，建议提前抵达。[详细规则和验收清单](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md)
 
-**G18 · 待确认，核心验收 0/4**　本人可在任一城看双城来袭，对首都或战略分城的一波来袭主动求援。盟友手动确认，按实际驻防时段校验能否参战。G18.1 拟复用 v31 只读查询，G18.2 拟以 v32 保存求援。沿用现有调兵队列、援军名额和供粮规则。[方案与验收清单](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md)
+**G18 · 核心验收 4/4**　本人可在任一城看双城来袭，对首都或战略分城的一波来袭主动求援。盟友手动确认，按实际驻防时段校验能否参战。MySQL v32 保存求援，沿用原援军名额及供粮。 [设计与验收清单](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md)
 
 <a id="gold"></a>
 

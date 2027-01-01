@@ -21,19 +21,25 @@ import (
 )
 
 func TestG16Browser(t *testing.T) {
-	playAllianceSiege(t, false)
+	playAllianceSiege(t, "g16")
 }
 
 func TestG17Browser(t *testing.T) {
-	playAllianceSiege(t, true)
+	playAllianceSiege(t, "g17")
 }
 
-func playAllianceSiege(t *testing.T, transfer bool) {
+func TestG18Browser(t *testing.T) {
+	t.Run("request", func(t *testing.T) { playAllianceSiege(t, "g18") })
+	t.Run("without-aid", func(t *testing.T) { playAllianceSiege(t, "g18-control") })
+}
+
+func playAllianceSiege(t *testing.T, scenario string) {
 	t.Helper()
 	if os.Getenv("SLG_TEST_BROWSER") != "1" {
 		t.Skip("requires local Chrome and Playwright")
 	}
 	ctx := t.Context()
+	defense := scenario == "g18" || scenario == "g18-control"
 	game, _ := migratedGame(t)
 	var clock atomic.Int64
 	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -66,7 +72,7 @@ func playAllianceSiege(t *testing.T, transfer bool) {
 		_, err = tx.Exec("UPDATE city_building SET level=5 WHERE city_id=? AND slot_no=2", p.City)
 		must(t, err)
 		infantry := []int{10, 4, 4}[i]
-		if transfer && i == 1 {
+		if scenario == "g17" && i == 1 || defense && i == 2 {
 			infantry += 2
 		}
 		_, err = tx.Exec(`INSERT INTO city_troop(city_id,troop_type_id,quantity)
@@ -98,7 +104,7 @@ func playAllianceSiege(t *testing.T, transfer bool) {
 				w.WriteHeader(400)
 				return
 			}
-			id, err := seedG16Fort(r.Context(), game, world, players, obsidian)
+			id, err := seedG16Fort(r.Context(), game, world, players, obsidian, defense)
 			if err != nil {
 				http.Error(w, err.Error(), 500)
 				return
@@ -114,30 +120,34 @@ func playAllianceSiege(t *testing.T, transfer bool) {
 	defer server.Close()
 	input, err := json.Marshal(players)
 	must(t, err)
-	deadline, cancel := context.WithTimeout(ctx, 120*time.Second)
+	deadline, cancel := context.WithTimeout(ctx, 150*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(deadline, "node", "scripts/check-g16.js", server.URL, fmt.Sprint(world), string(input), strconv.FormatBool(transfer)).CombinedOutput()
+	out, err := exec.CommandContext(deadline, "node", "scripts/check-g16.js", server.URL, fmt.Sprint(world), string(input), scenario).CombinedOutput()
 	if err != nil {
 		t.Fatalf("Chrome: %v %s", err, out)
 	}
 	t.Log(string(out))
 }
 
-func seedG16Fort(ctx context.Context, game *services.GameService, world int64, players []g15Player, faction int64) (int64, error) {
+func seedG16Fort(ctx context.Context, game *services.GameService, world int64, players []g15Player, faction int64, defense bool) (int64, error) {
 	tx, err := game.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer tx.Rollback()
 	var city int64
+	owner, enemyY, garrison := players[2].Player, 58, 8
+	if defense {
+		owner, enemyY, garrison = players[1].Player, 57, 2
+	}
 	if err = tx.QueryRowContext(ctx, `SELECT c.id FROM mist_strategic_city s JOIN city c ON c.id=s.city_id AND c.world_id=s.world_id
- JOIN world_player p ON p.id=c.world_player_id WHERE s.world_id=? AND s.slot=2 AND p.player_id=?`, world, players[2].Player).Scan(&city); err != nil {
+ JOIN world_player p ON p.id=c.world_player_id WHERE s.world_id=? AND s.slot=2 AND p.player_id=?`, world, owner).Scan(&city); err != nil {
 		return 0, err
 	}
 	for _, spot := range []struct {
 		city int64
 		x, y int
-	}{{players[0].City, 58, 60}, {players[1].City, 63, 60}, {players[2].City, 60, 58}, {city, 60, 60}} {
+	}{{players[0].City, 58, 60}, {players[1].City, 63, 60}, {players[2].City, 60, enemyY}, {city, 60, 60}} {
 		if _, err = tx.Exec("UPDATE map_tile SET can_found_city=1 WHERE world_id=? AND x=? AND y=?", world, spot.x, spot.y); err != nil {
 			return 0, err
 		}
@@ -152,7 +162,7 @@ func seedG16Fort(ctx context.Context, game *services.GameService, world int64, p
 	if _, err = tx.Exec("UPDATE city_building SET level=5 WHERE city_id=? AND slot_no=2", city); err != nil {
 		return 0, err
 	}
-	if _, err = tx.Exec("INSERT INTO city_troop(city_id,troop_type_id,quantity) SELECT ?,id,8 FROM cfg_troop WHERE faction_id=? AND code='obs_shield'", city, faction); err != nil {
+	if _, err = tx.Exec("INSERT INTO city_troop(city_id,troop_type_id,quantity) SELECT ?,id,? FROM cfg_troop WHERE faction_id=? AND code='obs_shield'", city, garrison, faction); err != nil {
 		return 0, err
 	}
 	if _, err = tx.Exec("UPDATE city_mist_stock SET wood=warehouse_capacity,clay=300000000,iron=300000000,crop=300000000 WHERE city_id=?", city); err != nil {

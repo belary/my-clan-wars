@@ -2,8 +2,8 @@
 
 const assert = require('node:assert/strict')
 const {chromium} = require('playwright')
-const [base, world, input, transferFlag] = process.argv.slice(2)
-const transfer = transferFlag==='true'
+const [base, world, input, scenario] = process.argv.slice(2)
+const transfer = scenario==='g17'
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/)
 const players = JSON.parse(input)
 const [a,b,c] = players
@@ -38,8 +38,8 @@ async function login(player,city=player.id) {
  }
 }
 
-const text = (p,selector,value) => p.page.waitForFunction(
- ([selector,value])=>document.querySelector(selector)?.textContent.includes(value),[selector,value])
+const text = (p,selector,value,timeout) => p.page.waitForFunction(
+ ([selector,value])=>document.querySelector(selector)?.textContent.includes(value),[selector,value],{timeout})
 const button = (p,name) => p.page.getByRole('button',{name,exact:true})
 const closeAlliance = p => p.page.locator('#allianceDialog form[method=dialog] button').click()
 
@@ -119,6 +119,62 @@ async function stationFortGarrison(p, fort) {
  return {arrival:trip.arrival_at, settledCrop:[source.economy.rate_per_hour.crop,target.economy.rate_per_hour.crop]}
 }
 
+async function playDefense(alliance,harborAt,fort,fortAt,withAid) {
+ await advance(fortAt+7200)
+ await Promise.all(players.map(p=>login(p)))
+ await c.page.click('#worldTab')
+ const counter=await march(c,6,2,()=>c.page.locator('[data-season-action="attack-2"]').click())
+ const arrival=seconds(counter.terms.arrival_at)
+ assert.equal(arrival,fortAt+9000)
+ await advance(fortAt+7500)
+ await text(b,'#incomingRows','攻城',38000)
+ assert.equal(new URL(b.page.url()).searchParams.get('city'),b.id)
+ assert.equal(await a.page.locator('#incomingAlert').isVisible(),false)
+ let aid
+ if(withAid){
+  await button(b,'首都调兵').click()
+  await b.page.locator('#transferDialog').waitFor()
+  assert.equal(await b.page.locator('#transferTarget').inputValue(),fort)
+  await b.page.fill('#transferTroops input[data-code=obs_shield]','1')
+  await b.page.click('#transferForm button[type=submit]')
+  await text(b,'#transferQuote','比最早来袭晚 300 秒')
+  await b.page.keyboard.press('Escape')
+  b.page.once('dialog',dialog=>dialog.accept())
+  await command(b,'/alliance/defense-requests',()=>button(b,'向盟友求援').click())
+  await text(a,'#incomingRows','求援',38000)
+  assert.equal(await a.page.locator('#allianceDialog').isVisible(),false)
+  await advance(fortAt+7680)
+  await button(a,'查看求援').click()
+  await text(a,'#defenseResponseLabel','响应')
+  assert.equal(await a.page.locator('#reinforcementDestination').inputValue(),fort)
+  await a.page.fill('#reinforcementQuantity','4')
+  await a.page.click('#reinforcementPreview')
+  await text(a,'#reinforcementTerms','提前 120 秒')
+  aid=await command(a,'/reinforcements',()=>a.page.click('#reinforcementSend'))
+  assert.equal(seconds(aid.arrival_at),arrival-120)
+  await text(b,'#incomingRows','预计可参战',38000)
+ }
+ await advance(arrival)
+ await login(b,withAid?fort:b.id)
+ await b.page.click('#dispatchOpen')
+ await b.page.click('#dispatchReports')
+ await text(b,'#dispatchRows',withAid?'守城成功':'攻占成功')
+ await text(b,'#dispatchRows','有效防御 '+(withAid?'273':'91'))
+ await advance(fortAt+10800)
+ const guide=await read(b,'/guide')
+ assert.equal(guide.season.cities[1].owned,withAid)
+ const points=BigInt(guide.season.ranks.find(rank=>rank.alliance_id===alliance).score_units)-BigInt((fortAt+10800-harborAt)*10)
+ assert.equal(points,withAid?129600n:108000n)
+ if(aid){
+  await advance(seconds(aid.return_at))
+  await login(a)
+  await a.page.click('#allianceOpen')
+  await text(a,'#reinforcementTeams','归队 1')
+ }
+ console.log(JSON.stringify({scenario,departure:counter.terms.departure_at,arrival:counter.terms.arrival_at,
+  aidArrival:aid?.arrival_at,fortressScoreUnits:String(points)}))
+}
+
 async function run() {
  const browser=await chromium.launch({channel:'chrome',headless:true})
  const errors=[]
@@ -145,9 +201,15 @@ async function run() {
   const season=(await read(a,'/guide')).season
   await advance(seconds(season.starts_at)+24*3600)
   const [,harborAt]=await found(a)
-  const [fort,fortAt]=await found(c)
+  const defense=scenario==='g18'||scenario==='g18-control'
+  const [fort,fortAt]=await found(defense?b:c)
   const seeded=await a.context.request.post(base+'/__g16_fort',{headers:headers(a)})
   assert.equal(await seeded.text(),fort)
+  if(defense){
+   await playDefense(alliance,harborAt,fort,fortAt,scenario==='g18')
+   assert.deepEqual(errors,[])
+   return
+  }
 
   const first=fortAt+7200+2400
   await advance(first-2400)

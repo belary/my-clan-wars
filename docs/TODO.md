@@ -113,21 +113,21 @@ G16 验收使用 MySQL v30。各项已验收并提交推送。[玩法设计、�
 
 ## 已完成 · [G17 首都调兵与分城常驻](plans/2027-01-01-g17-capital-to-branch-troop-transfer.md) 4/4
 
-基线为 `8a9de8c`、MySQL v30。当前开发版为 MySQL v31。[实测记录](VALIDATION.md#g17)
+基线为 `8a9de8c`、MySQL v30。G17 验收使用 MySQL v31。[实测记录](VALIDATION.md#g17)
 
 - [x] G17.1 本人分城选兵、行程与供粮报价。
 - [x] G17.2 首都派出、分城入驻、供粮交接与整队折返。
 - [x] G17.3 同秒反攻、易主与盟友联防对账。
 - [x] G17.4 多账户真实试玩与重登核对。
 
-## 实施中 · [G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) 3/4
+## 已完成 · [G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) 4/4
 
 基线为 `634247f`、MySQL v31。[数值算例](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#numbers) · [实测](VALIDATION.md#g18)
 
 - [x] G18.1 双城来袭总览，切城查看、训练和自调。
 - [x] G18.2 首都与战略分城按波求援，核对可见范围和失效规则。
 - [x] G18.3 按驻防窗口确认派援，核对唯一名额、战损、归队和供粮。
-- [ ] G18.4 三账户临战试玩，对照有无援军的控制权和积分。
+- [x] G18.4 三账户临战试玩，对照有无援军的控制权和积分。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 

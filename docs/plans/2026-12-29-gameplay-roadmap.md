@@ -10,7 +10,7 @@
 
 2027-01-01 · **G17 首都调兵与分城常驻核心验收 4/4**。开发版为 MySQL v31。三账户 Chrome 试玩验证了分城入驻、供粮交接、盟友协防和赛季计分。[G17 实测](../VALIDATION.md#g17)
 
-**下一步推荐 [G18 双城来袭预警与联盟求援](2027-01-01-g18-dual-city-alerts-and-alliance-aid.md)，待确认，未实施。** 从提前布防推进到临战响应。城主在首都发现要塞来袭，判断调兵能否赶到、当地能否供粮，再决定是否向盟友求援。保留全盟一队援军。[守城对照算例](2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#numbers)
+**G18 双城来袭预警与联盟求援已完成 4/4。** 开发版 MySQL v32。三账户验收验证跨城发现来袭、分享指定波次、按时增援和积分对照。此后冻结新玩法，进入项目总结、个人学习和独立赛季试玩。 [G18 实测](../VALIDATION.md#g18)
 
 12-30 历史基线 · G05、G06 均实施 4/4。G05 基线 `feat/w07-world-features-integration` / `baadb00` / MySQL v19，[G06](../VALIDATION.md#g06-4) 验收使用 v20，G08 合入时为 v22。
 
@@ -116,7 +116,7 @@
 | [G15 多兵种混编出征与克制机制](2027-01-01-g15-mixed-marches-and-counters.md) | 步骑合用一个攻击位，普通攻击、袭掠和攻城可选混编，战后逐类归队 | 核心验收 4/4。复用 v29 行军明细，按步骑攻击贡献加权，重点核对兵力守恒、并发扣兵和旧单履约 |
 | [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md) | 两人约定目标与抵达时间，独立派队削兵、攻城，随后协防和补给 | MySQL v30，[核心验收 4/4](2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。按计划入口、独立战报、战略城援军、多账户试玩推进 |
 | [G17 首都调兵与分城常驻](2027-01-01-g17-capital-to-branch-troop-transfer.md) | 从首都调步骑到本人分城，抵达后由当地供粮，配合盟友援军守城 | MySQL v31，[核心验收 4/4](2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)。覆盖入驻、整队折返、同秒攻城与两城粮耗 |
-| [G18 双城来袭预警与联盟求援](2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) | 跨城发现来袭，自调或指定一波求援，盟友按驻防窗口选兵 | 待确认，[核心验收 0/4](2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#checks)。双城预警、定向求援、按时派援、三账户试玩 |
+| [G18 双城来袭预警与联盟求援](2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) | 跨城发现来袭，自调或指定一波求援，盟友按驻防窗口选兵 | MySQL v32，[核心验收 4/4](../VALIDATION.md#g18) |
 
 <a id="combat-number-candidates"></a>
 

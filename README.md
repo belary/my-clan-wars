@@ -14,13 +14,15 @@
 
 **首都调兵与分城常驻**　G17 核心验收 4/4，使用 MySQL v31。首都可调步兵与轻骑到本人分城，成功入驻时切换供粮城市。[G17 实测](docs/VALIDATION.md#g17) · [升级与试玩](docs/STARTUP_AND_UPGRADE.md#g17-play)
 
+**双城预警与联盟求援**　G18 核心验收 4/4。可在任一城看本人来袭，向盟友分享指定波次。冻结新玩法，进入个人学习和赛季试玩。 [G18 实测](docs/VALIDATION.md#g18) · [升级与求援](docs/STARTUP_AND_UPGRADE.md#g18-play)
+
 **联盟与援军**　G10 开发版 v24，核心验收 4/4。两人结盟，全盟同时派驻一队。派出城按出发人数供粮到归队，盟友可遣返，驻防满两游戏小时自动返程。[G10 试玩](docs/STARTUP_AND_UPGRADE.md#g10-play) · [设计与验收](docs/plans/2026-12-30-g10-alliance-and-reinforcements.md)
 
 **攻城占领**　G12 开发版 v26，核心验收 4/4。每个世界的第一座分城成为争夺城，允许多方出兵，同城按抵达顺序逐场结算。[G12 试玩](docs/STARTUP_AND_UPGRADE.md#g12-play) · [设计与验收](docs/plans/2026-12-31-g12-siege-and-world-objective.md)
 
 **拓荒与分城**　G11 历史验收版本为 v25。首都行宫 1 级解锁，四资源各 300 派队。抵达空草地后建立分城，两城各自经营和计算派队额度。[G11 试玩](docs/STARTUP_AND_UPGRADE.md#g11-play) · [设计与验收](docs/plans/2026-12-31-g11-settlement-and-second-city.md)
 
-**首次启动或换机**　当前功能分支使用独立 v31 库。按启动与升级手册核对试玩素材、版本和存档。原 v16、v19 存档继续使用对应构建。[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)
+**首次启动或换机**　当前功能分支使用独立 v32 库。按启动与升级手册核对试玩素材、版本和存档。原 v16、v19 存档继续使用对应构建。[启动与升级手册](docs/STARTUP_AND_UPGRADE.md)
 
 **城市读取** · [2026-12-21 方案 C 分步实施与验收](docs/plans/2026-12-21-redis-city-consistency-c.md#checks) 记录四资源城市状态与订单分页。已接入默认关闭的城市 Redis 缓存，仅供独立实例验证，原有 Worker 扫描协调开关独立。[前四项读取优化](docs/plans/2026-12-21-read-optimization.md)保留原始数据。以下交接保留当时的记录。
 

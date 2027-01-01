@@ -78,8 +78,8 @@ async function main(){
   await attack.click('#fieldsTab')
   await refresh(defend)
   await defend.locator('#incomingAlert').waitFor()
-  await detail(defend,'#incomingSource','('+a.x+', '+a.y+')')
-  await detail(defend,'#incomingTime','后抵达')
+  await detail(defend,'#incomingRows','('+a.x+', '+a.y+')')
+  await detail(defend,'#incomingRows','后抵达')
   const [incoming]= (await read(defend,'defender',path(b)+'/marches?limit=5')).items
   assert.equal(incoming.kind,'incoming')
   assert.equal(incoming.id,undefined)

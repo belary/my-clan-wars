@@ -60,7 +60,7 @@ async function run() {
   assert.equal(receipt.terms.troops.length,2)
   await a.page.click('#marchCancel')
   await login(b)
-  await b.page.locator('#incomingView').click()
+  await b.page.locator('#incomingRows').getByRole('button',{name:'查看来袭',exact:true}).click()
   await expect(b.page,'#dispatchRows','来袭')
   assert.doesNotMatch(await b.page.locator('#dispatchRows').textContent(),/岩盾卫|岩地轻骑/)
   await advance(receipt.terms.arrival_at)

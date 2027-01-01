@@ -1,6 +1,7 @@
 'use strict'
 
 let alliancePanel
+let allianceTimer
 const allianceDialog=document.getElementById('allianceDialog')
 const allianceStatus={outbound:'去程',stationed:'驻防',wiped:'全灭，待结束补给',target_occupied:'目标已易主，停止协防',returning:'返程',settled:'已结清'}
 const allianceDate=at=>new Date(at).toLocaleString('zh-CN',{hour12:false})
@@ -445,6 +446,5 @@ $('reinforcementPreview').onclick=async()=>{
  }catch(error){allianceMessage(allianceError(error))}
 }
 $('reinforcementSend').onclick=()=>{if(alliancePanel.quote)void allianceWrite('/reinforcements',alliancePanel.quote)}
-let allianceTimer
 allianceDialog.addEventListener('close',()=>{clearInterval(allianceTimer);allianceTimer=null})
 })
