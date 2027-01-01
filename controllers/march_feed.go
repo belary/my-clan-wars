@@ -69,6 +69,15 @@ func (ctl Controller) IncomingMarches(c *gin.Context) {
 	respond(c, out, err)
 }
 
+func (ctl Controller) DefenseOverview(c *gin.Context) {
+	t, ok := marchTarget(c)
+	if !ok {
+		return
+	}
+	out, err := ctl.Game.DefenseOverview(c.Request.Context(), t)
+	respond(c, out, err)
+}
+
 func (ctl Controller) BattleNotifications(c *gin.Context) {
 	t, ok := marchTarget(c)
 	if !ok {

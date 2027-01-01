@@ -9,46 +9,98 @@ function clearIncoming(s){
  s.incoming?.abort()
  s.incoming=null
  clearInterval(s.incomingClock)
+ clearTimeout(s.incomingTimer)
  $('incomingAlert').hidden=true
- $('incomingSource').textContent=''
- $('incomingTime').textContent=''
+ $('incomingRows').replaceChildren()
+ $('incomingStatus').textContent=''
+ s.incomingSnapshot=null
+ s.incomingClocks=[]
 }
 async function syncIncoming(s){
- if(!battleCurrent(s))return
- s.incoming?.abort()
+ if(!battleCurrent(s)||s.incoming)return
+ clearTimeout(s.incomingTimer)
  const request=s.incoming=new AbortController()
  try{
-  const page=await gameAPI(online.path+'/marches/incoming',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
+  const page=await gameAPI(online.path+'/defense-overview',null,AbortSignal.any([request.signal,AbortSignal.timeout(10000)]))
   if(!battleCurrent(s)||s.incoming!==request)return
-  const wave=page.items[0]
-  if(!wave){clearIncoming(s);return}
-  const origin='来自 ('+wave.x+', '+wave.y+')'
-  $('incomingSource').textContent=(wave.count==='1'?origin:wave.count+' 支敌军，最近一支'+origin)+(wave.siege?' · 攻城来袭，失城时未完训练终止。':'')
-  $('incomingAlert').hidden=false
-  const speed=online.city.play_speed||1
-  const until=performance.now()+(Date.parse(wave.due_at)-Date.parse(page.server_time))/speed
-  const tick=()=>{
-   const remaining=Math.ceil((until-performance.now())/1000)
-   if(remaining<=0){
-    clearInterval(s.incomingClock)
-    $('incomingTime').textContent='已抵达，等待结算'
-    return
-   }
-   $('incomingTime').textContent=clockLabel(remaining)+' 后抵达'
-  }
-  clearInterval(s.incomingClock)
-  s.incomingClock=setInterval(tick,1000)
-  tick()
+  renderDefenseOverview(s,page)
  }catch(error){
   if(s.incoming!==request)return
   if(error.status===401||error.status===403||error.status===404)clearIncoming(s)
   else if(!$('incomingAlert').hidden){
    clearInterval(s.incomingClock)
-   $('incomingTime').textContent='等待重新同步'
+   $('incomingStatus').textContent='数据过期，等待重新同步'
   }
  }finally{
   if(s.incoming===request)s.incoming=null
+  if(battleCurrent(s))s.incomingTimer=setTimeout(()=>void syncIncoming(s),Math.max(2000,30000/(online.city.play_speed||1)))
  }
+}
+
+function renderDefenseOverview(s,page){
+ const rows=$('incomingRows')
+ const snapshot=Date.parse(page.server_time),received=performance.now()
+ const key=JSON.stringify(page.items)
+ if(s.incomingSnapshot!==key){
+  s.incomingSnapshot=key
+  s.incomingClocks=[]
+  rows.replaceChildren(...page.items.map(city=>defenseAlertRow(s,city)))
+ }
+ $('incomingAlert').hidden=!page.items.length
+ $('incomingStatus').textContent=''
+ const tick=()=>{
+  const now=snapshot+(performance.now()-received)*(online.city.play_speed||1)
+  for(const {time,due} of s.incomingClocks){
+   const seconds=Math.ceil((due-now)/1000)
+   time.textContent=seconds>0?clockLabel(seconds)+' 游戏时间后抵达':'等待结算'
+  }
+ }
+ clearInterval(s.incomingClock)
+ if(s.incomingClocks.length){tick();s.incomingClock=setInterval(tick,1000)}
+}
+
+function defenseAlertRow(s,city){
+  const row=document.createElement('section')
+  const heading=document.createElement('strong')
+  heading.textContent=city.name+' · '+city.count+' 支来袭'
+  row.append(heading)
+  for(const wave of [city.first,city.first_siege].filter(Boolean)){
+   const line=document.createElement('div')
+   const time=document.createElement('span')
+   line.append((wave.siege?'攻城':'最近来袭')+' · ('+wave.x+', '+wave.y+') · ',time)
+   row.append(line)
+   s.incomingClocks.push({time,due:Date.parse(wave.due_at)})
+  }
+  const nav=document.createElement('nav')
+  const action=(label,open)=>{
+   const button=document.createElement('button')
+   button.type='button'
+   button.textContent=label
+   button.onclick=async()=>{
+    if(!battleCurrent(s))return
+    if(online.city.id!==city.city_id)await switchCity(city.city_id)
+    if(online.city.id===city.city_id&&!online.expired)open()
+   }
+   nav.append(button)
+  }
+  action('查看来袭',()=>$('dispatchOpen').click())
+  action('查看驻军',()=>openDefenseTraining('garrison'))
+  action('本地训练',()=>openDefenseTraining('barracks'))
+  if(!city.capital)action('首都调兵',()=>$('transferOpen').click())
+  row.append(nav)
+  return row
+}
+
+function openDefenseTraining(mode){
+ const key=marchKey(online.city)
+ const open=()=>{
+  if(key!==marchKey(online.city)||online.expired)return
+  void trainingOpen(mode)
+  $('trainingPanel').scrollIntoView({block:'nearest'})
+ }
+ if(!document.querySelector('main').classList.contains('chart'))return open()
+ window.addEventListener('hashchange',open,{once:true,signal:online.cityLifetime.signal})
+ $('fieldsTab').click()
 }
 function clearDispatchHints(s){
  clearIncoming(s)
@@ -119,17 +171,6 @@ function dispatchConnect(city){
   $('dispatch').showModal()
   dispatchLoad('marches')
  }
- $('incomingView').onclick=()=>$('dispatchOpen').click()
- $('incomingGarrison').onclick=()=>{
-  const show=()=>{
-   if(!battleCurrent(s))return
-   $('garrisonOpen').click()
-   $('trainingPanel').scrollIntoView({block:'nearest'})
-  }
-  if(!document.querySelector('main').classList.contains('chart'))return show()
-  window.addEventListener('hashchange',show,{once:true})
-  $('fieldsTab').click()
- }
  $('dispatchClose').onclick=()=>{dispatchReset();$('dispatch').close()}
  $('dispatch').onclose=()=>{if(!$('dispatch').open)dispatchReset()}
  $('dispatchMoves').onclick=()=>dispatchLoad('marches')
@@ -141,7 +182,10 @@ function dispatchConnect(city){
  const resume=()=>{
   if(s!==dispatchState)return
   if(document.hidden)clearDispatchHints(s)
-  else void syncBattleHint(s)
+  else {
+   void syncBattleHint(s)
+   void syncIncoming(s)
+  }
   if(!$('dispatch').open)return
   if(document.hidden)dispatchReset()
   else if(!s.read)dispatchLoad(s.route)

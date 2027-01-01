@@ -65,6 +65,7 @@ type TroopTransferQuote struct {
 	Available int64           `json:"available_crop,string"`
 	Shortfall int64           `json:"shortfall,string"`
 	Incoming  *time.Time      `json:"incoming_at,omitempty"`
+	Siege     *time.Time      `json:"siege_at,omitempty"`
 	Version   string          `json:"version"`
 }
 
@@ -211,13 +212,17 @@ func troopTransferPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, src, d
 		if err = transferSlot(ctx, tx, a.World, a.Member); err != nil {
 			return q, err
 		}
-		var incoming sql.NullTime
-		err = tx.QueryRowContext(ctx, "SELECT MIN(m.arrival_at)"+incomingFrom, t.World, b.ID).Scan(&incoming)
+		var incoming, siege sql.NullTime
+		err = tx.QueryRowContext(ctx, "SELECT MIN(m.arrival_at),MIN(IF(m.terms_snapshot->>'$.mode'='siege',m.arrival_at,NULL))"+incomingFrom,
+			t.World, b.ID).Scan(&incoming, &siege)
 		if err != nil {
 			return q, err
 		}
 		if incoming.Valid {
 			q.Incoming = &incoming.Time
+		}
+		if siege.Valid {
+			q.Siege = &siege.Time
 		}
 	}
 	key, err := commandKey("", struct {

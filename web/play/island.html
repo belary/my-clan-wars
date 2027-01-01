@@ -274,6 +274,9 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 #incomingAlert nav{display:flex;gap:8px;margin-left:auto}
 #incomingAlert button{border:1px solid #e3ac6b;border-radius:4px;padding:6px 10px;background:#482219}
 #incomingAlert button:first-child{background:#f6ce88;color:#472111;font-weight:700}
+#incomingRows{flex:1;display:grid;gap:8px}
+#incomingRows section{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+#incomingRows nav{flex-wrap:wrap}
 #worldNoticesBanner aside{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:#f7e8be;color:#493822}
 #worldNoticesBanner aside[hidden],#noticeTools[hidden],#encyclopediaTools[hidden]{display:none}
 #noticeTools dialog,#encyclopediaTools dialog{width:min(680px,calc(100% - 24px));max-height:80vh;overflow:auto;padding:16px}
@@ -322,9 +325,8 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
 </div>
 <aside id="incomingAlert" aria-label="敌军来袭" hidden>
   <b>⚔ 敌军来袭</b>
-  <span id="incomingSource" role="status"></span>
-  <span id="incomingTime"></span>
-  <nav><button type="button" id="incomingView">查看来袭</button><button type="button" id="incomingGarrison">查看驻军</button></nav>
+  <div id="incomingRows"></div>
+  <span id="incomingStatus" role="status"></span>
 </aside>
 <div id="worldNoticesBanner"></div>
 <div id="notice" role="status" hidden><span id="noticeText"></span> <button id="retryBuild" type="button" hidden>重试原订单</button></div>

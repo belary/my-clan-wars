@@ -167,9 +167,13 @@ function transferError(error) {
 function renderTransferQuote(quote) {
  const crop = value => Number(value)/1e6
  const arriving = Date.parse(quote.arrival_at)
- const delta = (Date.parse(quote.incoming_at) - arriving)/1000
- const comparison = delta > 0 ? '比最早来袭提前 '+delta+' 秒。' :
-  delta < 0 ? '比最早来袭晚 '+(-delta)+' 秒。' : delta === 0 ? '预计与最早来袭同秒。' : ''
+ const compare = (at,label) => {
+  const delta = (Date.parse(at) - arriving)/1000
+  return delta > 0 ? '比'+label+'提前 '+delta+' 秒。' :
+   delta < 0 ? '比'+label+'晚 '+(-delta)+' 秒。' : delta === 0 ? '预计与'+label+'同秒。' : ''
+ }
+ const comparison = compare(quote.incoming_at,'最早来袭') +
+  (quote.siege_at!==quote.incoming_at?compare(quote.siege_at,'最早攻城'):'')
  const line = $('transferQuote')
  line.textContent = quote.source.name+' ('+quote.source.x+', '+quote.source.y+') → '+quote.target.name+
   ' ('+quote.target.x+', '+quote.target.y+')，单程 '+quote.seconds+' 游戏秒，预计抵达 '+new Date(arriving).toLocaleString()+

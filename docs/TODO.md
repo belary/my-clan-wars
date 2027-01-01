@@ -120,11 +120,11 @@ G16 验收使用 MySQL v30。各项已验收并提交推送。[玩法设计、�
 - [x] G17.3 同秒反攻、易主与盟友联防对账。
 - [x] G17.4 多账户真实试玩与重登核对。
 
-## 待确认 · [G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) 0/4
+## 实施中 · [G18 双城来袭预警与联盟求援](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md) 1/4
 
-基线为 `634247f`、MySQL v31。仅提交设计，确认后实施。[数值算例](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#numbers) · [核心验收清单](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#checks)
+基线为 `634247f`、MySQL v31。[数值算例](plans/2027-01-01-g18-dual-city-alerts-and-alliance-aid.md#numbers) · [实测](VALIDATION.md#g18)
 
-- [ ] G18.1 双城来袭总览，切城查看、训练和自调。
+- [x] G18.1 双城来袭总览，切城查看、训练和自调。
 - [ ] G18.2 首都与战略分城按波求援，核对可见范围和失效规则。
 - [ ] G18.3 按驻防窗口确认派援，核对唯一名额、战损、归队和供粮。
 - [ ] G18.4 三账户临战试玩，对照有无援军的控制权和积分。
