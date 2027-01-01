@@ -8,6 +8,8 @@
 
 [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md)，**核心验收 4/4**。三个独立 Chrome 会话验证两波攻城、战略城协防、补给与积分。开发版为 MySQL v30。
 
+2027-01-01 · 下一项推荐 [G17 首都调兵与分城常驻](2027-01-01-g17-capital-to-branch-troop-transfer.md)，**待确认，未实施**。G16 攻城幸存者返程，盟友援军限时且全盟共用一队。建议让城主选择提前调步兵、临战派轻骑或保留首都守军。先验证这项选择能否改变守城结果，再评估来袭汇总或扩大联盟名额。见[同一场反攻的五种选择](2027-01-01-g17-capital-to-branch-troop-transfer.md#numbers)。
+
 12-30 历史基线 · G05、G06 均实施 4/4。G05 基线 `feat/w07-world-features-integration` / `baadb00` / MySQL v19，[G06](../VALIDATION.md#g06-4) 验收使用 v20，G08 合入时为 v22。
 
 ## 开发和试玩如何同时进行
@@ -111,6 +113,7 @@
 | [G14 市场、商队与资源交易](2026-12-31-g14-market-and-caravans.md) | 给新分城混装补给，与盟友协作，在世界市场用木材换铁 | 沿用 G10～G13 的盟籍、城市、易主与赛后经营，复用双城事务及事件队列。核心验收 4/4，四个 Chrome 会话通过 |
 | [G15 多兵种混编出征与克制机制](2027-01-01-g15-mixed-marches-and-counters.md) | 步骑合用一个攻击位，普通攻击、袭掠和攻城可选混编，战后逐类归队 | 核心验收 4/4。复用 v29 行军明细，按步骑攻击贡献加权，重点核对兵力守恒、并发扣兵和旧单履约 |
 | [G16 联盟协同作战与战略城协防](2027-01-01-g16-alliance-operations-and-strategic-defense.md) | 两人约定目标与抵达时间，独立派队削兵、攻城，随后协防和补给 | MySQL v30，[核心验收 4/4](2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。按计划入口、独立战报、战略城援军、多账户试玩推进 |
+| [G17 首都调兵与分城常驻](2027-01-01-g17-capital-to-branch-troop-transfer.md) | 从首都调步骑到本人分城，抵达后由当地供粮，配合盟友援军守城 | 基线 `8a9de8c`、v30。[核心验收 0/4](2027-01-01-g17-capital-to-branch-troop-transfer.md#checks)，待确认。重点核对入驻、整队折返、同秒攻城与两城粮耗 |
 
 <a id="combat-number-candidates"></a>
 
