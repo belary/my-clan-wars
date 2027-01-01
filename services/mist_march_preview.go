@@ -370,8 +370,8 @@ func makeMarchPlan(ctx context.Context, tx *sql.Tx, t MarchTarget, w world, stat
 		return out, ErrPrerequisite
 	}
 	picks := selection.Troops
-	weighted := len(picks) > 0
-	if !weighted {
+	weighted := !selection.Scout && selection.Mode != modeGather
+	if len(picks) == 0 {
 		picks = []MarchTroopSelection{{Code: selection.Code, Quantity: selection.Quantity}}
 	}
 	troops := make([]marchTroopTerms, 0, len(picks))

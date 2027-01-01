@@ -2,6 +2,7 @@ package services
 
 import (
 	"bytes"
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -44,9 +45,33 @@ func TestG06CounterRules(t *testing.T) {
 // terms and a receipt with no formula field. No new production test switch.
 func g06LegacyMarch(t *testing.T, f *fixture, r MarchReceipt) MarchReceipt {
 	t.Helper()
-	exec(t, f.s.DB, "UPDATE army_march SET terms_snapshot=JSON_SET(terms_snapshot,'$.formula',?) WHERE id=?", mistBattleVersion, r.MarchID)
-	exec(t, f.s.DB, "UPDATE command_request q JOIN army_march m ON m.command_request_id=q.id SET q.result=JSON_REMOVE(q.result,'$.terms.formula') WHERE m.id=?", r.MarchID)
-	r.Preview.Formula = ""
+	var raw []byte
+	if err := f.s.DB.QueryRow("SELECT terms_snapshot FROM army_march WHERE id=?", r.MarchID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var terms marchSnapshot
+	if err := decode(raw, &terms); err != nil {
+		t.Fatal(err)
+	}
+	if len(terms.Troops) != 1 {
+		t.Fatal(terms)
+	}
+	g := terms.Troops[0]
+	terms.Formula, terms.Troop, terms.Code, terms.Attack, terms.Defense, terms.Carry, terms.Upkeep = mistBattleVersion, g.Troop, g.Code, g.Attack, g.Defense, g.Carry, g.Upkeep
+	terms.Troops, terms.FullCarry, terms.TeamUpkeep, terms.CampDefense = nil, 0, 0, [2]int64{}
+	raw, err := json.Marshal(terms)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, f.s.DB, "UPDATE army_march SET terms_snapshot=? WHERE id=?", raw, r.MarchID)
+	r.Preview.Formula, r.Preview.Troops, r.Preview.Speed, r.Preview.TeamUpkeep, r.Preview.AttackInf, r.Preview.AttackCav = "", nil, 0, 0, 0, 0
+	raw, err = json.Marshal(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, f.s.DB, "UPDATE command_request q JOIN army_march m ON m.command_request_id=q.id SET q.result=? WHERE m.id=?", raw, r.MarchID)
+	rebuildBattleFixture(t, f, r.City)
+
 	return r
 }
 
@@ -90,7 +115,7 @@ func TestMySQLG06MixedDefense(t *testing.T) {
 			sel := marchSelectionFor(t, f, to.City, tc.n)
 			sel.Code, sel.Mode = tc.code, tc.mode
 			q, err := s.MarchPreview(ctx, from, sel)
-			if err != nil || q.Formula != mistBattleCountersVersion {
+			if err != nil || q.Formula != mistBattleWeightedVersion {
 				t.Fatal(q, err)
 			}
 			cmd := MarchCommand{MarchSelection: sel, Target: to.City, Request: "g06-mixed", Version: q.Version}
@@ -126,7 +151,7 @@ func TestMySQLG06MixedDefense(t *testing.T) {
 			if err = decode(raw, &result); err != nil || result.Attack != tc.attack || result.Defense != tc.defense {
 				t.Fatal(result, err)
 			}
-			if tc.legacy && av.Formula != mistBattleVersion || !tc.legacy && av.Formula != mistBattleCountersVersion {
+			if tc.legacy && av.Formula != mistBattleVersion || !tc.legacy && av.Formula != mistBattleWeightedVersion {
 				t.Fatal(av.Formula)
 			}
 			av.Role, bv.Role = "", ""

@@ -2,7 +2,6 @@
 // One pending command per authenticated home. The origin lock only suppresses
 // duplicate browser writes. MySQL still arbitrates different clients.
 let march=null
-const mixedMarchesEnabled=false
 const marchCountText=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
 const marchCodeText=v=>typeof v==='string'&&/^[a-z0-9_]{1,32}$/.test(v)
 function marchRosterKey(troops){
@@ -73,7 +72,7 @@ function marchCounts(city,limits){
 }
 function marchTroopOptions(s){
  const scout=$('marchMission').value==='scout',roster=online.city.garrison||[]
- const mixed=mixedMarchesEnabled&&!scout&&$('marchMission').value!=='gather'
+ const mixed=!scout&&$('marchMission').value!=='gather'
  $('marchRoster').hidden=!mixed
  $('marchTroopLabel').hidden=$('marchQuantityLabel').hidden=mixed
  const prior=new Map([...$('marchRoster').querySelectorAll('input')].map(input=>[input.dataset.code,input.value]))

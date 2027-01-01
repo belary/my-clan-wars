@@ -93,7 +93,9 @@ func (t MarchTarget) receipt(ctx context.Context, tx *sql.Tx, key buildKey, out 
  AND m.target_city_id <=> ? AND m.march_type=? AND m.departure_at=? AND m.arrival_at=?
  AND COALESCE(m.terms_snapshot->>'$.mode','')=?
  AND COALESCE(m.terms_snapshot->>'$.gather.code','')=?
- AND COALESCE(m.terms_snapshot->>'$.troop_code','')=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
+ AND IF(m.terms_snapshot->>'$.formula'='mist-battle-v3',
+ IF(JSON_LENGTH(m.terms_snapshot->'$.troops')=1,m.terms_snapshot->>'$.troops[0].troop_code',''),
+ COALESCE(m.terms_snapshot->>'$.troop_code',''))=? AND COALESCE(m.terms_snapshot->>'$.camp.code','')=?)`,
 		saved.Preview.X, saved.Preview.Y, saved.MarchID, request.Int64, t.World, member, t.City, targetCity, saved.Preview.marchType(), saved.Departure,
 		saved.Preview.Arrival, storedMarchMode(saved.Preview.Mode), saved.Preview.ResourceCode, saved.Code, saved.Preview.CampCode).Scan(&matches)
 	if err != nil {
@@ -148,7 +150,7 @@ func (s *GameService) MarchResult(ctx context.Context, t MarchTarget, request st
 
 func (s *GameService) March(ctx context.Context, t MarchTarget, cmd MarchCommand) (MarchReceipt, error) {
 	if t.World <= 0 || t.City <= 0 || t.Player <= 0 || (cmd.singleCity() && cmd.Target != 0 || !cmd.singleCity() && (cmd.Target <= 0 || cmd.Target == t.City)) ||
-		!cmd.MarchSelection.normalize() || len(cmd.Troops) != 0 || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
+		!cmd.MarchSelection.normalize() || !validRequestID(cmd.Request) || !validRequestID(cmd.Version) {
 		return MarchReceipt{}, ErrInvalid
 	}
 	key, err := commandKey(cmd.Request, struct {
@@ -377,7 +379,11 @@ func persistMistMarch(ctx context.Context, tx *sql.Tx, t MarchTarget, key buildK
 			return out, err
 		}
 	}
-	out = MarchReceipt{t.City, marchID, p.snapshot.Code, at, source.Revision + 1, q}
+	code := p.snapshot.Code
+	if len(q.Troops) == 1 {
+		code = q.Troops[0].Code
+	}
+	out = MarchReceipt{t.City, marchID, code, at, source.Revision + 1, q}
 	raw, err := json.Marshal(out)
 	if err != nil {
 		return MarchReceipt{}, err

@@ -222,7 +222,7 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	for _, report := range page.Items {
 		switch report.MarchID {
 		case receipts[1].MarchID:
-			if report.AttackPower != "100" || report.DefensePower != "48" || report.AttackLoss != 0 || report.DefenseLoss != 4 || report.Formula != mistBattleCountersVersion {
+			if report.AttackPower != "80" || report.DefensePower != "38" || report.AttackLoss != 0 || report.DefenseLoss != 4 || report.Formula != mistBattleWeightedVersion {
 				t.Fatal(report)
 			}
 		case receipts[2].MarchID:

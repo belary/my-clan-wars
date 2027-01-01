@@ -153,6 +153,10 @@ func (terms marchSnapshot) resolveBattle(attackers, defenders, defense int64, wa
 	if err != nil {
 		return mistBattleResult{}, err
 	}
+	if terms.Formula == mistBattleWeightedVersion {
+		result, _, err := terms.resolveWeighted(attackers, defenders, terms.CampDefense, wall)
+		return result, err
+	}
 	return terms.resolvePower(attackers, defenders, base, wall)
 }
 
@@ -165,6 +169,10 @@ func (terms marchSnapshot) resolvePower(attackers, defenders, defense int64, wal
 	if err != nil {
 		return mistBattleResult{}, err
 	}
+	return terms.resolveModePower(attackers, attack, defenders, defense, wall)
+}
+
+func (terms marchSnapshot) resolveModePower(attackers, attack, defenders, defense int64, wall mistWallEffect) (mistBattleResult, error) {
 	result, err := resolveMistBattlePower(attackers, attack, defenders, defense, wall)
 	if err != nil || terms.Mode != modeRaid {
 		return result, err
@@ -179,9 +187,12 @@ func (terms marchSnapshot) resolvePower(attackers, defenders, defense int64, wal
 // Single-type reports retain the original fields. Only mixed defenders need
 // an array. Resolve both layouts with the same defense and casualty rules.
 type battleDefenderTroop struct {
-	Troop   models.GarrisonTroop `json:"troop"`
-	Defense int64                `json:"defense,string"`
-	Loss    int64                `json:"loss,string"`
+	DefInf   int64                `json:"def_inf_x2,string,omitempty"`
+	DefCav   int64                `json:"def_cav_x2,string,omitempty"`
+	Survived int64                `json:"survived,string,omitempty"`
+	Troop    models.GarrisonTroop `json:"troop"`
+	Defense  int64                `json:"defense,string"`
+	Loss     int64                `json:"loss,string"`
 }
 
 func (d battleDefenderSnapshot) groups() []battleDefenderTroop {
@@ -195,28 +206,39 @@ func (d battleDefenderSnapshot) groups() []battleDefenderTroop {
 }
 
 func (d battleDefenderSnapshot) resolve(terms marchSnapshot, attackers int64) (mistBattleResult, []battleDefenderTroop, error) {
+	var log weightedBattleLog
+	return d.resolveWithLog(terms, attackers, &log)
+}
+
+func (d battleDefenderSnapshot) resolveWithLog(terms marchSnapshot, attackers int64, log *weightedBattleLog) (mistBattleResult, []battleDefenderTroop, error) {
 	groups := append([]battleDefenderTroop(nil), d.groups()...)
 	var count, defense int64
+	var dual [2]int64
+	weighted := terms.Formula == mistBattleWeightedVersion
 	for i, g := range groups {
 		if g.Troop.Quantity <= 0 || g.Defense <= 0 || i > 0 && groups[i-1].Troop.Troop >= g.Troop.Troop {
 			return mistBattleResult{}, nil, ErrInvalid
 		}
-		multiplier := int64(1000)
-		if terms.Formula == mistBattleCountersVersion && lightCavalry(terms.Code) && (g.Troop.Code == "obs_shield" || g.Troop.Code == "for_spear") {
-			multiplier = 1250
+		var err error
+		if !weighted {
+			multiplier := int64(1000)
+			if terms.Formula == mistBattleCountersVersion && lightCavalry(terms.Code) && (g.Troop.Code == "obs_shield" || g.Troop.Code == "for_spear") {
+				multiplier = 1250
+			}
+			base, _, err := mulDivNonnegative(g.Troop.Quantity, g.Defense, 1)
+			if err != nil {
+				return mistBattleResult{}, nil, err
+			}
+			power, _, err := mulDivNonnegative(base, multiplier, 1000)
+			if err != nil {
+				return mistBattleResult{}, nil, err
+			}
+			defense, err = mistMarchSum(defense, power)
+			if err != nil {
+				return mistBattleResult{}, nil, err
+			}
 		}
-		base, _, err := mulDivNonnegative(g.Troop.Quantity, g.Defense, 1)
-		if err != nil {
-			return mistBattleResult{}, nil, err
-		}
-		power, _, err := mulDivNonnegative(base, multiplier, 1000)
-		if err != nil {
-			return mistBattleResult{}, nil, err
-		}
-		defense, err = mistMarchSum(defense, power)
-		if err != nil {
-			return mistBattleResult{}, nil, err
-		}
+
 		count, err = mistMarchSum(count, g.Troop.Quantity)
 		if err != nil {
 			return mistBattleResult{}, nil, err
@@ -225,27 +247,35 @@ func (d battleDefenderSnapshot) resolve(terms marchSnapshot, attackers int64) (m
 	if count != d.Troop.Quantity {
 		return mistBattleResult{}, nil, ErrInvalid
 	}
-	result, err := terms.resolvePower(attackers, count, defense, d.Wall)
+	var result mistBattleResult
+	var err error
+	if weighted {
+		dual, err = sumDefenseV3(groups)
+		if err != nil {
+			return result, nil, err
+		}
+		result, *log, err = terms.resolveWeighted(attackers, count, dual, d.Wall)
+	} else {
+		result, err = terms.resolvePower(attackers, count, defense, d.Wall)
+	}
 	if err != nil || count == 0 {
 		return result, groups, err
 	}
-	// The current catalog permits at most two types. Largest remainder after
-	// flooring the final mode-specific total, with troop ID as stable tie-break.
-	order := make([]int, len(groups))
-	remainders := make([]int64, len(groups))
-	remaining := result.DefenderLoss
+	sizes := make([]int64, len(groups))
+	for i, g := range groups {
+		sizes[i] = g.Troop.Quantity
+	}
+	losses, err := splitMistLosses(result.DefenderLoss, count, sizes)
+	if err != nil {
+		return mistBattleResult{}, nil, err
+	}
 	for i := range groups {
-		loss, rem, err := mulDivNonnegative(result.DefenderLoss, groups[i].Troop.Quantity, count)
-		if err != nil {
-			return mistBattleResult{}, nil, err
+		groups[i].Loss = losses[i]
+		if weighted {
+			groups[i].Survived = sizes[i] - losses[i]
 		}
-		groups[i].Loss, remainders[i], order[i] = loss, rem, i
-		remaining -= loss
 	}
-	sort.SliceStable(order, func(i, j int) bool { return remainders[order[i]] > remainders[order[j]] })
-	for _, i := range order[:remaining] {
-		groups[i].Loss++
-	}
+
 	return result, groups, nil
 }
 
@@ -254,13 +284,18 @@ func allocateMistLoot(stock models.Goods, protection, survivors, carry int64) (m
 }
 
 func (terms marchSnapshot) allocateLoot(stock models.Goods, protection, survivors int64) (models.Goods, error) {
-	if protection < 0 {
-		return models.Goods{}, ErrInvalid
-	}
 	capacity, _, err := mulDivNonnegative(survivors, terms.Carry, 1)
 	if err != nil {
 		return models.Goods{}, err
 	}
+	return terms.allocateLootCapacity(stock, protection, capacity)
+}
+
+func (terms marchSnapshot) allocateLootCapacity(stock models.Goods, protection, capacity int64) (models.Goods, error) {
+	if protection < 0 || capacity < 0 {
+		return models.Goods{}, ErrInvalid
+	}
+	var err error
 	var total int64
 	exposed := stock.Array()
 	for i, n := range exposed {

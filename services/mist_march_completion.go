@@ -245,8 +245,9 @@ func battleDefense(ctx context.Context, tx *sql.Tx, city int64, state citystate.
 }
 
 type battleAttackerSnapshot struct {
-	Terms    marchSnapshot `json:"terms"`
-	Quantity int64         `json:"quantity,string"`
+	Troops   []battleAttackerTroop `json:"troops,omitempty"`
+	Terms    marchSnapshot         `json:"terms"`
+	Quantity int64                 `json:"quantity,string"`
 }
 type battleDefenderSnapshot struct {
 	Troop      models.GarrisonTroop  `json:"troop"`
@@ -301,13 +302,21 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	}
 	var defenderSnapshot any
 	var result mistBattleResult
+	var log weightedBattleLog
 	var groups []battleDefenderTroop
 	if m.Scout {
 		result.Winner = scoutSuccess
 		defenderSnapshot = cityIntel(m, defending.Troop.Quantity, d.Balance, defending.Protection)
 	} else {
 		defending.Stock = d.Balance
-		result, groups, err = defending.resolve(m.Terms, m.Quantity)
+		if m.Terms.Formula == mistBattleWeightedVersion {
+			defending.Troops = append([]battleDefenderTroop(nil), defending.groups()...)
+			for i := range defending.Troops {
+				group := &defending.Troops[i]
+				group.DefInf, group.DefCav = mistDefenseV3(group.Troop.Code)
+			}
+		}
+		result, groups, err = defending.resolveWithLog(m.Terms, m.Quantity, &log)
 		if err == nil && defending.Aid != nil {
 			defending.Aid.Loss, err = reinforcementLoss(*defending.Aid, groups)
 		}
@@ -320,9 +329,13 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 		return err
 	}
 	survivors := m.Quantity - result.AttackerLoss
+	attackerTroops, err := m.prepareBattleSurvivors(result.AttackerLoss)
+	if err != nil {
+		return err
+	}
 	var loot models.Goods
 	if result.Winner == 1 && m.Terms.Mode != modeSiege {
-		loot, err = m.Terms.allocateLoot(d.Balance, defending.Protection, survivors)
+		loot, err = m.allocateBattleLoot(d.Balance, defending.Protection, survivors)
 		if err != nil {
 			return err
 		}
@@ -353,7 +366,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 			return err
 		}
 	}
-	ret, err := saveMarchBattle(ctx, tx, e, src, e.Peer, dst.Member, e.City, m, defenderSnapshot, result, loot)
+	ret, err := saveMarchBattle(ctx, tx, e, src, e.Peer, dst.Member, e.City, m, defenderSnapshot, result, loot, attackerTroops, log)
 	if err != nil {
 		return err
 	}
@@ -368,7 +381,7 @@ func (s *GameService) completeMarchArrival(ctx context.Context, tx *sql.Tx, w wo
 	// or construction row changed. Do not mutate the snapshots' shared slices.
 	sourceAfter, defenderAfter := src, dst
 	sourceAfter.Economy, defenderAfter.Economy = a, d
-	sourceAfter.March = src.March.AfterArrival(e.Subject, survivors, ret.Time)
+	sourceAfter.March = src.March.AfterArrival(e.Subject, survivors, ret.Time, m.liveRoster()...)
 	if result.DefenderLoss > 0 {
 		defenderAfter.Garrison = survivingGarrison
 	}
@@ -442,13 +455,20 @@ func saveMarchCargo(ctx context.Context, tx *sql.Tx, e event, world, source int6
 }
 
 func saveMarchBattle(ctx context.Context, tx *sql.Tx, e event, src citystate.State, source, defender, destination int64,
-	m marchAuthority, defenderSnapshot any, result mistBattleResult, loot models.Goods,
+	m marchAuthority, defenderSnapshot any, result mistBattleResult, loot models.Goods, attackerTroops []battleAttackerTroop, weighted weightedBattleLog,
 ) (sql.NullTime, error) {
 	ret, err := saveMarchCargo(ctx, tx, e, src.World, source, m, m.Quantity-result.AttackerLoss, loot)
 	if err != nil {
 		return ret, err
 	}
-	snapshots := []any{battleAttackerSnapshot{m.Terms, m.Initial}, defenderSnapshot, result, loot, result}
+	var log any = result
+	if m.Terms.Formula == mistBattleWeightedVersion {
+		if weighted.mistBattleResult != result {
+			return ret, fmt.Errorf("invalid weighted battle log")
+		}
+		log = weighted
+	}
+	snapshots := []any{battleAttackerSnapshot{Troops: attackerTroops, Terms: m.Terms, Quantity: m.Initial}, defenderSnapshot, result, loot, log}
 	raw := make([][]byte, len(snapshots))
 	for i, v := range snapshots {
 		encoded, err := json.Marshal(v)
@@ -507,6 +527,7 @@ func (s *GameService) completeCampArrival(ctx context.Context, tx *sql.Tx, w wor
 	}
 	camp := m.Terms.Camp
 	var result mistBattleResult
+	var log weightedBattleLog
 	var snapshot any = camp
 	var loot models.Goods
 	if m.Terms.Mode == modeGather {
@@ -518,14 +539,20 @@ func (s *GameService) completeCampArrival(ctx context.Context, tx *sql.Tx, w wor
 			return err
 		}
 		snapshot = campIntel(m, recovery[m.Tile])
+	} else if m.Terms.Formula == mistBattleWeightedVersion {
+		result, log, err = m.Terms.resolveWeighted(m.Quantity, camp.Quantity, m.Terms.CampDefense, mistWallEffect{})
 	} else {
 		result, err = m.Terms.resolveBattle(m.Quantity, camp.Quantity, camp.Defense, mistWallEffect{})
 	}
 	if err != nil {
 		return err
 	}
+	attackerTroops, err := m.prepareBattleSurvivors(result.AttackerLoss)
+	if err != nil {
+		return err
+	}
 	if result.Winner == 1 {
-		loot, err = m.Terms.allocateLoot(camp.Loot, 0, m.Quantity-result.AttackerLoss)
+		loot, err = m.allocateBattleLoot(camp.Loot, 0, m.Quantity-result.AttackerLoss)
 		if err != nil {
 			return err
 		}
@@ -541,7 +568,7 @@ func (s *GameService) completeCampArrival(ctx context.Context, tx *sql.Tx, w wor
 	if m.Terms.Mode == modeGather {
 		ret, err = saveMarchCargo(ctx, tx, e, src.World, e.City, m, m.Quantity, loot)
 	} else {
-		ret, err = saveMarchBattle(ctx, tx, e, src, e.City, 0, 0, m, snapshot, result, loot)
+		ret, err = saveMarchBattle(ctx, tx, e, src, e.City, 0, 0, m, snapshot, result, loot, attackerTroops, log)
 	}
 	if err != nil {
 		return err
@@ -551,7 +578,7 @@ func (s *GameService) completeCampArrival(ctx context.Context, tx *sql.Tx, w wor
 	}
 	after := src
 	after.Economy = settled
-	after.March = src.March.AfterArrival(e.Subject, m.Quantity-result.AttackerLoss, ret.Time)
+	after.March = src.March.AfterArrival(e.Subject, m.Quantity-result.AttackerLoss, ret.Time, m.liveRoster()...)
 	if err = after.RefreshBoundary(ctx, tx, e.City); err != nil {
 		return err
 	}

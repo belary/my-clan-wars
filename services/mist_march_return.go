@@ -58,8 +58,13 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	for _, v := range []struct {
 		raw []byte
 		out any
-	}{{attacker, &a}, {losses, &result}, {loot, &taken}, {log, &combatLog}} {
+	}{{attacker, &a}, {losses, &result}, {loot, &taken}} {
 		if err = decode(v.raw, v.out); err != nil {
+			return err
+		}
+	}
+	if m.Terms.Formula != mistBattleWeightedVersion {
+		if err := decode(log, &combatLog); err != nil {
 			return err
 		}
 	}
@@ -92,11 +97,14 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 		return fmt.Errorf("invalid battle snapshot")
 	}
 	var expected mistBattleResult
-	if m.Terms.Camp.Code != "" {
+	var weighted weightedBattleLog
+	if m.Terms.Camp.Code != "" && m.Terms.Formula == mistBattleWeightedVersion {
+		expected, weighted, err = a.Terms.resolveWeighted(a.Quantity, d.Troop.Quantity, a.Terms.CampDefense, d.Wall)
+	} else if m.Terms.Camp.Code != "" {
 		expected, err = a.Terms.resolveBattle(a.Quantity, d.Troop.Quantity, d.Defense, d.Wall)
 	} else {
 		var groups []battleDefenderTroop
-		expected, groups, err = d.resolve(a.Terms, a.Quantity)
+		expected, groups, err = d.resolveWithLog(a.Terms, a.Quantity, &weighted)
 		if err == nil && len(d.Troops) > 0 && !slices.Equal(groups, d.Troops) {
 			return fmt.Errorf("defender losses differ from snapshot")
 		}
@@ -110,12 +118,31 @@ func verifyMarchReport(ctx context.Context, tx *sql.Tx, src citystate.State, sou
 	if err != nil {
 		return err
 	}
+	if m.Terms.Formula == mistBattleWeightedVersion {
+		var saved weightedBattleLog
+		if err := decode(log, &saved); err != nil {
+			return err
+		}
+		if saved != weighted {
+			return fmt.Errorf("weighted combat log differs from snapshot")
+		}
+		combatLog = saved.mistBattleResult
+		groups, err := m.attackerBattleTroops(result.AttackerLoss)
+		if err != nil || !slices.Equal(groups, a.Troops) {
+			return fmt.Errorf("attacker losses differ from snapshot")
+		}
+		for i, g := range groups {
+			if g.Survived != m.Rows[i].Live {
+				return fmt.Errorf("march survivor differs from report")
+			}
+		}
+	}
 	if expected != result || result != combatLog || winner != result.Winner || m.Initial-result.AttackerLoss != m.Quantity || taken != m.Loot {
 		return fmt.Errorf("battle result differs from authority")
 	}
 	var expectedLoot models.Goods
 	if winner == 1 && m.Terms.Mode != modeSiege {
-		expectedLoot, err = m.Terms.allocateLoot(d.Stock, d.Protection, m.Quantity)
+		expectedLoot, err = m.allocateBattleLoot(d.Stock, d.Protection, m.Quantity)
 		if err != nil {
 			return err
 		}

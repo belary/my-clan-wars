@@ -59,29 +59,31 @@ type MarchView struct {
 	Overflow       *models.Goods         `json:"overflow,omitempty"`
 }
 type ReportView struct {
-	Siege          bool          `json:"siege,omitempty"`
-	PreviousLord   string        `json:"previous_lord,omitempty"`
-	CurrentLord    string        `json:"battle_lord,omitempty"`
-	Raid           bool          `json:"raid,omitempty"`
-	Intel          *ScoutIntel   `json:"intel,omitempty"`
-	CampName       string        `json:"camp_name,omitempty"`
-	CampGuard      string        `json:"camp_guard,omitempty"`
-	ID             int64         `json:"id,string"`
-	MarchID        int64         `json:"march_id,string,omitempty"`
-	Role           string        `json:"role"`
-	At             time.Time     `json:"battle_at"`
-	Winner         int           `json:"winner"`
-	Attack         int64         `json:"attackers,string"`
-	Defense        int64         `json:"defenders,string"`
-	AttackLoss     int64         `json:"attacker_loss,string"`
-	DefenseLoss    int64         `json:"defender_loss,string"`
-	Loot           models.Goods  `json:"loot"`
-	Formula        string        `json:"formula,omitempty"`
-	AttackerTroop  string        `json:"attacker_troop,omitempty"`
-	AttackPower    string        `json:"attack_power,omitempty"`
-	DefensePower   string        `json:"defense_power,omitempty"`
-	DefenderTroops []ReportTroop `json:"defender_troops,omitempty"`
-	Reinforcement  *ReportTroop  `json:"reinforcement,omitempty"`
+	AttackerTroops []ReportTroop      `json:"attacker_troops,omitempty"`
+	Weighted       *weightedBattleLog `json:"weighted,omitempty"`
+	Siege          bool               `json:"siege,omitempty"`
+	PreviousLord   string             `json:"previous_lord,omitempty"`
+	CurrentLord    string             `json:"battle_lord,omitempty"`
+	Raid           bool               `json:"raid,omitempty"`
+	Intel          *ScoutIntel        `json:"intel,omitempty"`
+	CampName       string             `json:"camp_name,omitempty"`
+	CampGuard      string             `json:"camp_guard,omitempty"`
+	ID             int64              `json:"id,string"`
+	MarchID        int64              `json:"march_id,string,omitempty"`
+	Role           string             `json:"role"`
+	At             time.Time          `json:"battle_at"`
+	Winner         int                `json:"winner"`
+	Attack         int64              `json:"attackers,string"`
+	Defense        int64              `json:"defenders,string"`
+	AttackLoss     int64              `json:"attacker_loss,string"`
+	DefenseLoss    int64              `json:"defender_loss,string"`
+	Loot           models.Goods       `json:"loot"`
+	Formula        string             `json:"formula,omitempty"`
+	AttackerTroop  string             `json:"attacker_troop,omitempty"`
+	AttackPower    string             `json:"attack_power,omitempty"`
+	DefensePower   string             `json:"defense_power,omitempty"`
+	DefenderTroops []ReportTroop      `json:"defender_troops,omitempty"`
+	Reinforcement  *ReportTroop       `json:"reinforcement,omitempty"`
 }
 
 type ReportTroop struct {
@@ -208,7 +210,7 @@ func privateRead[T any](ctx context.Context, s *GameService, t MarchTarget, q Fe
 
 // Bound the incoming index scan before merging.
 const ownMarchSQL = `SELECT m.id,m.status,t.x,t.y,COALESCE(m.return_at,m.arrival_at) due,
- CAST((SELECT SUM(mt.quantity) FROM march_troop mt WHERE mt.march_id=m.id) AS CHAR),m.terms_snapshot->>'$.troop_code',m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid',
+ CAST((SELECT SUM(mt.quantity) FROM march_troop mt WHERE mt.march_id=m.id) AS CHAR),COALESCE(NULLIF(m.terms_snapshot->>'$.troop_code',''),IF(JSON_LENGTH(m.terms_snapshot->'$.troops')=1,m.terms_snapshot->>'$.troops[0].troop_code',''),''),m.loot_wood,m.loot_clay,m.loot_iron,m.loot_crop,m.return_result,COALESCE(m.terms_snapshot->>'$.camp.name',''),m.is_scout,COALESCE(m.terms_snapshot->>'$.mode','')='raid',
  COALESCE(m.terms_snapshot->>'$.gather.code',''),COALESCE(m.terms_snapshot->>'$.mode','')='siege',m.no_battle_reason,
  IF(m.terms_snapshot->>'$.formula'='mist-battle-v3',(SELECT JSON_ARRAYAGG(JSON_OBJECT('troop_code',t.code,'quantity',CAST(mt.quantity AS CHAR)))
  FROM march_troop mt JOIN cfg_troop t ON t.id=mt.troop_type_id WHERE mt.march_id=m.id AND mt.quantity>0),NULL)
@@ -342,12 +344,14 @@ const reportFields = `SELECT r.id,r.battle_at,r.result,
  IF(r.attacker_id=?,r.march_id,0),
  IF(r.report_type=4,r.defender_snapshot->>'$.name',''),
  IF(r.report_type=4,r.defender_snapshot->>'$.guard',''), IF(r.report_type=3,r.defender_snapshot,NULL), COALESCE(r.attacker_snapshot->>'$.terms.mode','')='raid',
- r.attacker_snapshot->>'$.terms.formula',r.attacker_snapshot->>'$.terms.troop_code',r.casualties->>'$.Attack',r.casualties->>'$.Defense',
+ r.attacker_snapshot->>'$.terms.formula',COALESCE(NULLIF(r.attacker_snapshot->>'$.terms.troop_code',''),IF(JSON_LENGTH(r.attacker_snapshot->'$.troops')=1,r.attacker_snapshot->>'$.troops[0].troop_code',''),''),r.casualties->>'$.Attack',r.casualties->>'$.Defense',
  COALESCE(r.defender_snapshot->>'$.troop.troop_code',''),JSON_EXTRACT(r.defender_snapshot,'$.troops'),
  JSON_EXTRACT(r.defender_snapshot,'$.reinforcement'),
  COALESCE(r.attacker_snapshot->>'$.terms.mode','')='siege',
  IF(r.attacker_snapshot->>'$.terms.mode'='siege',COALESCE((SELECT lord_name FROM world_player WHERE world_id=r.world_id AND id=r.defender_id),''),''),
  IF(r.attacker_snapshot->>'$.terms.mode'='siege',COALESCE((SELECT lord_name FROM world_player WHERE world_id=r.world_id AND id=IF(r.result=1,r.attacker_id,r.defender_id)),''),'')
+, JSON_EXTRACT(r.attacker_snapshot,'$.troops'),
+ IF(r.attacker_snapshot->>'$.terms.formula'='mist-battle-v3',r.combat_log,NULL)
  FROM battle_report r `
 
 func reportCity(role, alias string) string {
@@ -396,9 +400,9 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 		out := make([]ReportView, 0, q.Limit+1)
 		for rows.Next() {
 			var v ReportView
-			var loot, intel, mixed, aid []byte
+			var loot, intel, mixed, aid, attackTroops, weighted []byte
 			var formula, attacker, attackPower, defensePower, defender string
-			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard, &intel, &v.Raid, &formula, &attacker, &attackPower, &defensePower, &defender, &mixed, &aid, &v.Siege, &v.PreviousLord, &v.CurrentLord); err != nil {
+			if err = rows.Scan(&v.ID, &v.At, &v.Winner, &v.Attack, &v.Defense, &v.AttackLoss, &v.DefenseLoss, &loot, &v.MarchID, &v.CampName, &v.CampGuard, &intel, &v.Raid, &formula, &attacker, &attackPower, &defensePower, &defender, &mixed, &aid, &v.Siege, &v.PreviousLord, &v.CurrentLord, &attackTroops, &weighted); err != nil {
 				return nil, last, err
 			}
 			if err = json.Unmarshal(loot, &v.Loot); err != nil {
@@ -410,6 +414,20 @@ func (s *GameService) Reports(ctx context.Context, t MarchTarget, q FeedQuery) (
 				}
 			} else {
 				v.Formula, v.AttackerTroop, v.AttackPower, v.DefensePower = formula, attacker, attackPower, defensePower
+				if weighted != nil {
+					v.Weighted = new(weightedBattleLog)
+					if err = decode(weighted, v.Weighted); err != nil {
+						return nil, last, err
+					}
+					var troops []battleAttackerTroop
+					if err = decode(attackTroops, &troops); err != nil {
+						return nil, last, err
+					}
+					for _, g := range troops {
+						v.AttackerTroops = append(v.AttackerTroops, ReportTroop{g.Code, g.Quantity, g.Loss})
+					}
+				}
+
 				if mixed != nil {
 					var groups []battleDefenderTroop
 					if err = decode(mixed, &groups); err != nil {

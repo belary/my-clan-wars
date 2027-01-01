@@ -273,7 +273,7 @@ function dispatchRender(s,page,current){
    if(i.ready_at)line('当时营地恢复中 · 恢复时间 '+local(i.ready_at))
    else if(i.stock){
     line(i.guard+' × '+i.quantity+' · 总防御 '+i.defense+' · 推荐 '+i.recommended+' 人')
-    if(i.guard_type)line(i.guard_type==='loose'?'松散守军 · 轻骑攻击 +25%，适合轻骑出征':'普通守军 · 无轻骑克制加成')
+    if(i.guard_type)line(i.guard_type==='loose'?'松散守军 · 骑防较低，适合轻骑出征':'普通守军 · 无轻骑克制加成')
     const total=Object.values(i.stock).reduce((sum,n)=>sum+BigInt(n),0n)
     line('库存 '+goods(i.stock)+' · 合计 '+trainingAmount(String(total)))
     line('实际收获取决于幸存者负重和仓容。')
@@ -302,6 +302,15 @@ function dispatchRender(s,page,current){
    s.observer.observe(title)
    line('交战时间 '+local(item.battle_at))
    line('攻方'+(item.attacker_troop?' '+battleTroopName(item.attacker_troop):'')+' 参战 '+item.attackers+' 人，损失 '+item.attacker_loss+' 人，生还 '+(BigInt(item.attackers)-BigInt(item.attacker_loss))+' 人')
+   for(const g of item.attacker_troops||[]){
+    line(battleTroopName(g.troop_code)+' · 参战 '+g.quantity+'，损失 '+g.loss+'，生还 '+(BigInt(g.quantity)-BigInt(g.loss)))
+   }
+   if(item.weighted){
+    const w=item.weighted
+    const half=v=>BigInt(v)/2n+(BigInt(v)%2n===0n?'':'.5')
+    line('步攻 '+w.attack_inf+' · 骑攻 '+w.attack_cav+' · 步防 '+half(w.def_inf_x2)+' · 骑防 '+half(w.def_cav_x2))
+    line('加权防御 '+w.before_wall+' · 城墙增加 '+(BigInt(item.defense_power)-BigInt(w.before_wall)))
+   }
    const defender=item.camp_guard||'守方',measure=item.camp_guard?' 名':' 人'
    line(defender+'参战 '+item.defenders+measure+'，损失 '+item.defender_loss+measure)
    for(const g of item.defender_troops||[]){
@@ -321,7 +330,13 @@ function dispatchRender(s,page,current){
    if(item.withdrawal)line(({target_occupied:'目标途中易主，全队返程。',source_occupied:'出发城失守，原队返回首都。',siege_unavailable:'攻城条件变化，全队返程。'})[item.withdrawal]||'全队已撤回。')
    const title={incoming:'来袭',outbound:'出征',returning:'返程',returned:'已归队',defeated:'全灭'}[item.kind]
    line((item.resource_code?'采集'+campResources[item.resource_code]+' · ':item.scout?'侦察 · ':item.siege?'攻城 · ':item.raid?'袭掠 · ':'')+title+' · '+(item.kind==='incoming'?'来自':item.camp_name||'目标')+' ('+item.x+', '+item.y+')','strong')
-   if(item.kind!=='incoming'){
+   if(item.troops?.length){
+    for(const g of item.troops)line(battleTroopName(g.troop_code)+' · '+g.quantity+' 人')
+   }else if(item.returned_troops?.length){
+    for(const g of item.returned_troops){
+     line(battleTroopName(g.troop_code)+' · 归队 '+g.quantity+' 人'+(g.disbanded!=='0'?' · 遣散 '+g.disbanded+' 人':''))
+    }
+   }else if(item.kind!=='incoming'&&item.troop_code){
     const name=training?.options.find(o=>o.code===item.troop_code)?.name||item.troop_code
     line(name+' · '+item.quantity+' 人')
    }
