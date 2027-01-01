@@ -178,7 +178,7 @@ func (s *GameService) ChangeAlliance(ctx context.Context, t TrainingTarget, c Al
 		return out, ErrInvalid
 	}
 	err := s.allianceWrite(ctx, t, c.Peer, allianceCommand, c.Request, c, &out, func(ctx context.Context, tx *sql.Tx, w world, own, peer citystate.State, at time.Time, _ int64) error {
-		alliance, err := changeMistAlliance(ctx, tx, t, c, own, peer)
+		alliance, err := changeMistAlliance(ctx, tx, t, c, own, peer, at)
 		if err != nil {
 			return err
 		}
@@ -204,7 +204,7 @@ func allianceMembers(ctx context.Context, tx *sql.Tx, world, first, second int64
 }
 
 // Both capital rows are locked before any alliance row or its membership changes.
-func changeMistAlliance(ctx context.Context, tx *sql.Tx, t TrainingTarget, c AllianceCommand, own, peer citystate.State) (int64, error) {
+func changeMistAlliance(ctx context.Context, tx *sql.Tx, t TrainingTarget, c AllianceCommand, own, peer citystate.State, at time.Time) (int64, error) {
 	if c.Peer > 0 && own.Faction != peer.Faction {
 		return 0, ErrForbidden
 	}
@@ -290,6 +290,10 @@ func changeMistAlliance(ctx context.Context, tx *sql.Tx, t TrainingTarget, c All
 			leaving = peer.Member
 		}
 		if _, err = tx.ExecContext(ctx, "DELETE FROM alliance_member WHERE world_id=? AND alliance_id=? AND world_player_id=?", t.World, id, leaving); err != nil {
+			return 0, err
+		}
+		if _, err = tx.ExecContext(ctx, `UPDATE mist_operation_plan SET membership_ended_at=?
+ WHERE world_id=? AND alliance_id=? AND membership_ended_at IS NULL`, at, t.World, id); err != nil {
 			return 0, err
 		}
 		if c.Action == "disband" {
@@ -414,11 +418,11 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 	if peer > 0 && at.Before(b.Economy.SettledAt) {
 		return event{}, ErrTime
 	}
-	for _, id := range cities {
+	for i, id := range cities {
 		var capital bool
 		err = tx.QueryRowContext(ctx, `SELECT c.is_capital FROM city c JOIN world_player wp ON wp.id=c.world_player_id
  JOIN player p ON p.id=wp.player_id WHERE c.id=? AND c.world_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, id, t.World).Scan(&capital)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital && !(kind == operationCommand && i == 1) {
 			return event{}, ErrForbidden
 		}
 		if err != nil {

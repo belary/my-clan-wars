@@ -1,6 +1,7 @@
 package services
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
@@ -15,6 +16,13 @@ import (
 
 func mistFixture(t *testing.T) *fixture {
 	t.Helper()
+	return mistFixtureWithMigrations(t, func(db *sql.DB) error {
+		return settings.MigrateMist(testContext, db, "../migrations")
+	})
+}
+
+func mistFixtureWithMigrations(t *testing.T, migrate func(*sql.DB) error) *fixture {
+	t.Helper()
 	f := setupBaseline(t)
 	f.s.CityActors = os.Getenv("SLG_TEST_ACTOR_COMMANDS") == "1"
 	// Read the pre-migration fixture directly: v1 has no city event queue yet.
@@ -28,7 +36,7 @@ func mistFixture(t *testing.T) *fixture {
 	}
 	db := f.s.DB
 	for i := 0; i < 2; i++ {
-		if err := settings.MigrateMist(testContext, db, "../migrations"); err != nil {
+		if err := migrate(db); err != nil {
 			t.Fatal(err)
 		}
 	}

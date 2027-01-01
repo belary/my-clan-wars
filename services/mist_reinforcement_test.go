@@ -22,6 +22,11 @@ type aidFixture struct {
 func prepareAid(t *testing.T) aidFixture {
 	t.Helper()
 	f, a := trainingFixture(t)
+	return prepareAidCities(t, f, a)
+}
+
+func prepareAidCities(t *testing.T, f *fixture, a TrainingTarget) aidFixture {
+	t.Helper()
 	b, c := addMarchCity(t, f, "g10-host"), addMarchCity(t, f, "g10-attacker")
 	db := f.s.DB
 	exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)

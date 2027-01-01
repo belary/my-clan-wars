@@ -31,7 +31,7 @@ function settlementConnect(){
  $('settlementOpen').hidden=!capital
  $('settlementOpen').textContent=s.capital?'行宫 · 拓荒':'返回首都'
  $('settlementOpen').onclick=()=>s.capital?openSettlement():switchCity(s.capitalID)
- $('allianceOpen').hidden=!s.capital
+ $('allianceOpen').hidden=!capital
  $('settlementClose').onclick=()=>$('settlementDialog').close()
  $('settlementChoose').onclick=()=>{
   $('settlementDialog').close()

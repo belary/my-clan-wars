@@ -2,7 +2,13 @@
 
 基础字段字典对应迁移 1～19。v19 有 31 张业务与协调表，另有 `schema_migration`，合计 32 张表。迁移 9～10 扩展、回填并校验城市状态，迁移 11 增加世界的城市缓存绑定。金币付款沿用迁移 6～8 的表和约束。[第 8 版](../migrations/000008_gold_completion.up.sql)保留原定完工时间，新增提前完工消费凭证。第 7 版增加金币钱包、流水和补发进度。第 6 版新增世界金币策略历史，默认无记录，发放与消费均关闭。第 5 版只补充或纠正 MySQL COMMENT，不调整业务数据、类型、默认值、索引、约束或游戏规则。历史迁移及原始交接 DDL 保留。使用 [启动与升级手册](STARTUP_AND_UPGRADE.md) 执行迁移。
 
-[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前开发程序要求 [v26](../migrations/000026_mist_siege.up.sql)。[v21](../migrations/000021_mist_gather.up.sql)新增采集行军类型 6，共用攻击槽，沿用事件 5 到达和事件 4 归队。[行军 v13 差异](#march-proposal)在文末，见[私有列表与战报查询](VALIDATION.md#m14)。
+[训练与驻军 v12 差异](#training-proposal)已在独立实例验收。当前开发程序要求 [v30](../migrations/000030_mist_operations.up.sql)。[v21](../migrations/000021_mist_gather.up.sql)新增采集行军类型 6，共用攻击槽，沿用事件 5 到达和事件 4 归队。[行军 v13 差异](#march-proposal)在文末，见[私有列表与战报查询](VALIDATION.md#m14)。
+
+### v30 联盟作战计划
+
+- `mist_operation_plan` 保存联盟、发起者、目标城及占领版本。
+- `mist_operation_wave` 每计划每成员一行，保存方式、计划抵达时间和唯一的正式行军关联。
+- `city_reinforcement.target_occupation_report_id` 可空。旧首都单保留空值，G16.3 用于识别战略城易主。
 
 ### v26 攻城占领
 

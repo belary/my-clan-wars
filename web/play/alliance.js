@@ -40,6 +40,7 @@ async function openAlliance(){
  if(alliancePanel?.path!==path){
   const key=['mist.alliance.v1',online.world,online.city.world_player_id,online.city.id].join(':')
   alliancePanel={path,key}
+  clearOperationTarget(alliancePanel)
   try{alliancePanel.pending=JSON.parse(sessionStorage.getItem(key))}catch{}
   for(const id of ['allianceX','allianceY','allianceName','allianceTag'])$(id).value=''
  }
@@ -52,10 +53,11 @@ async function refreshAlliance(){
  if(!s||s.busy||s.loading||s.path!==online.path)return
  s.loading=true
  try{
-  const [view,teams]=await Promise.all([gameAPI(s.path+'/alliance'),gameAPI(s.path+'/reinforcements')])
+  const [view,teams,operations]=await Promise.all([gameAPI(s.path+'/alliance'),gameAPI(s.path+'/reinforcements'),gameAPI(s.path+'/alliance/plans')])
   if(alliancePanel!==s)return
   s.view=view
   s.teams=teams
+  s.operations=operations
   renderAlliance()
  }catch(error){allianceMessage(allianceError(error))}
  finally{s.loading=false}
@@ -68,6 +70,8 @@ function renderAlliance(){
  $('reinforcementTeams').replaceChildren()
  $('allianceRetry').hidden=!s.pending
  const busy=s.busy||!!s.pending
+ const capital=settlement?.capital
+ renderOperations(s,busy,capital)
  const active=s.teams?.some(t=>t.status!=='settled')
  const identity=$('allianceIdentity')
  if(!a)allianceLine(identity,'尚未加入联盟')
@@ -75,23 +79,23 @@ function renderAlliance(){
   allianceLine(identity,a.name+' ['+a.tag+']'+(a.leader?' · 盟主':' · 成员'))
   if(a.partner){
    allianceLine(identity,'盟友 '+capitalLabel(a.partner))
-   allianceButton(identity,a.leader?'移除成员':'退出联盟',
+   if(capital)allianceButton(identity,a.leader?'移除成员':'退出联盟',
     ()=>changeAlliance(a.leader?'remove':'leave',a.id,a.partner.city_id),busy||active)
   }else if(a.leader){
    if(a.invitation){
     allianceLine(identity,'已邀请 '+capitalLabel(a.invitation))
     allianceButton(identity,'取消邀请',()=>changeAlliance('cancel',a.id),busy)
    }
-   allianceButton(identity,'解散联盟',()=>changeAlliance('disband',a.id),busy||active)
+   if(capital)allianceButton(identity,'解散联盟',()=>changeAlliance('disband',a.id),busy||active)
   }
  }
  for(const invite of s.view?.invitations||[]){
   const item=document.createElement('article')
   allianceLine(item,invite.name+' ['+invite.tag+'] · '+capitalLabel(invite.partner))
-  allianceButton(item,'接受邀请',()=>changeAlliance('accept',invite.id,invite.partner.city_id),busy)
+  if(capital)allianceButton(item,'接受邀请',()=>changeAlliance('accept',invite.id,invite.partner.city_id),busy)
   $('allianceInvites').append(item)
  }
- $('allianceInviteForm').hidden=busy||!!a?.partner||!!a&&!a.leader
+ $('allianceInviteForm').hidden=!capital||busy||!!a?.partner||!!a&&!a.leader
  $('allianceNameFields').hidden=!!a
  $('allianceInvite').textContent=a?'邀请':'建盟并邀请'
  $('allianceInvite').disabled=!s.target
@@ -101,7 +105,7 @@ function renderAlliance(){
   select.replaceChildren(...troops.map(t=>new Option(battleTroopName(t.troop_code),t.troop_code)))
   if(troops.some(t=>t.troop_code===selected))select.value=selected
  }
- $('reinforcementForm').hidden=busy||!a?.partner||active||!troops.length
+ $('reinforcementForm').hidden=!capital||busy||!a?.partner||active||!troops.length
  $('reinforcementSend').disabled=!s.quote
  for(const team of s.teams||[]){
   const item=document.createElement('article'),own=team.source_city_id===online.city.id
@@ -125,6 +129,52 @@ function renderAlliance(){
  renderAllianceTimes()
 }
 
+const operationModes={attack:'普通攻击',raid:'袭掠',siege:'攻城'}
+const operationStatus={
+ ready:'未出发',missed:'已错过',outbound:'去程',returning:'返程',settled:'已结清',
+ cancelled:'已取消',target_occupied:'目标已易主'
+}
+
+function renderOperations(s,busy,capital){
+ const view=s.operations
+ $('operationsPanel').hidden=!view?.partner_id
+ $('operationForm').hidden=!capital
+ $('operationLookup').disabled=busy
+ $('operationPublish').disabled=busy
+ const list=$('operationPlans')
+ list.replaceChildren()
+ if(!view?.partner_id)return
+ for(const plan of view.plans){
+  const item=document.createElement('article')
+  allianceLine(item,capitalLabel(plan.target)+' · 当前城主 '+plan.target.lord+(operationStatus[plan.status]?' · '+operationStatus[plan.status]:''))
+  for(const wave of plan.waves){
+   const own=wave.member_id===view.member_id
+   allianceLine(item,(own?'本人':'盟友')+' · '+operationModes[wave.mode]+' · '+operationStatus[wave.status]+' · 计划 '+allianceDate(wave.planned_arrival_at))
+   if(wave.status==='outbound'){
+    const line=allianceLine(item,'')
+    line.dataset.aidTime=wave.arrival_at
+    line.dataset.aidLabel='实际抵达'
+   }
+   if(own&&wave.status==='ready'){
+    if(wave.mode==='siege'&&!capital)allianceLine(item,'攻城请切换到首都。')
+    else allianceButton(item,'从本城出征',()=>{
+     allianceDialog.close()
+     march.openTarget(plan.target.x,plan.target.y,wave.mode,{id:plan.id})
+    },busy||!!march?.pending)
+   }
+  }
+  if(capital&&plan.creator_id===view.member_id&&plan.status==='open')
+   allianceButton(item,'取消未出发波次',()=>allianceWrite('/alliance/plans',{action:'cancel',alliance_id:view.alliance_id,plan_id:plan.id}),busy)
+  list.append(item)
+ }
+}
+
+function clearOperationTarget(s){
+ if(s)s.operationTarget=null
+ $('operationTarget').textContent=''
+ $('operationWaves').hidden=true
+}
+
 function renderAllianceTimes(){
  if(!allianceDialog.open||!online?.base)return
  const now=Date.parse(online.city.estimated_at)+(performance.now()-online.base.start)*online.base.speed
@@ -145,7 +195,9 @@ async function allianceWrite(route,body){
  s.busy=true
  renderAlliance()
  try{
+  const isPlan=s.pending.route==='/alliance/plans'
   await gameAPI(s.path+s.pending.route,s.pending.body)
+  if(isPlan)clearOperationTarget(s)
   s.pending=null
   s.quote=null
   s.target=null
@@ -173,6 +225,33 @@ document.addEventListener('DOMContentLoaded',()=>{
 $('allianceOpen').onclick=()=>void openAlliance()
 $('allianceRefresh').onclick=()=>void refreshAlliance()
 $('allianceRetry').onclick=()=>void allianceWrite()
+for(const id of ['operationX','operationY'])$(id).oninput=()=>clearOperationTarget(alliancePanel)
+$('operationLookup').onclick=async()=>{
+ const s=alliancePanel
+ if(!s||s.busy)return
+ const x=$('operationX').value,y=$('operationY').value
+ clearOperationTarget(s)
+ try{
+  const target=await gameAPI(s.path+'/alliance/plans/target?'+new URLSearchParams({x,y}))
+  if(s!==alliancePanel||x!==$('operationX').value||y!==$('operationY').value)return
+  s.operationTarget=target
+  $('operationTarget').textContent=capitalLabel(target)+' · '+target.lord+
+   (target.siege_protected_until?' · 攻城保护至 '+allianceDate(target.siege_protected_until):'')
+  for(const id of ['operationOwn','operationPartner'])
+   $(id).replaceChildren(...Object.entries(operationModes).filter(([mode])=>mode!=='siege'||target.siege).map(([mode,label])=>new Option(label,mode)))
+  $('operationWaves').hidden=false
+ }catch(error){allianceMessage(allianceError(error))}
+}
+$('operationForm').onsubmit=e=>{
+ e.preventDefault()
+ const s=alliancePanel, target=s?.operationTarget, view=s?.operations
+ if(!target||!view?.partner_id)return
+ const own=new Date($('operationOwnAt').value), partner=new Date($('operationPartnerAt').value)
+ if(!Number.isFinite(+own)||!Number.isFinite(+partner))return allianceMessage('请填写两波计划抵达时间。')
+ void allianceWrite('/alliance/plans',{action:'create',alliance_id:view.alliance_id,partner_id:view.partner_id,
+  target_city_id:target.city_id,target_version:target.target_version,own_mode:$('operationOwn').value,
+  partner_mode:$('operationPartner').value,own_arrival:own.toISOString(),partner_arrival:partner.toISOString()})
+}
 function clearInvite(){
  if(alliancePanel)alliancePanel.target=null
  $('allianceTarget').textContent=''

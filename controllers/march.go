@@ -41,6 +41,14 @@ func marchSelection(query url.Values) (services.MarchSelection, bool) {
 	quantity, okQ := decimal(query.Get("quantity"))
 	sel := services.MarchSelection{X: x, Y: y, Code: query.Get("troop_code"), Quantity: quantity}
 	fields := len(query)
+	if query.Has("plan_id") {
+		var ok bool
+		sel.Plan, ok = decimal(query.Get("plan_id"))
+		if len(query["plan_id"]) != 1 || !ok {
+			return sel, false
+		}
+		fields--
+	}
 	if query.Has("troops") {
 		parts := strings.Split(query.Get("troops"), ",")
 		if len(parts) > 2 {
@@ -154,7 +162,7 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 		return cmd, false
 	}
 	fields := make(map[string]bool, 8)
-	var target, quantity string
+	var target, quantity, plan string
 	var x, y *int
 	for dec.More() {
 		key, err := dec.Token()
@@ -169,6 +177,8 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 			receiver = &x
 		case "y":
 			receiver = &y
+		case "plan_id":
+			receiver = &plan
 		case "target_city_id":
 			receiver = &target
 		case "target_type":
@@ -213,6 +223,14 @@ func readMarchCommand(c *gin.Context) (services.MarchCommand, bool) {
 	var okQuantity bool
 	cmd.Quantity, okQuantity = decimal(quantity)
 	fieldCount := len(fields)
+	if fields["plan_id"] {
+		var ok bool
+		cmd.Plan, ok = decimal(plan)
+		if !ok {
+			return cmd, false
+		}
+		fieldCount--
+	}
 	if fields["troops"] {
 		if fields["troop_code"] || fields["quantity"] {
 			return cmd, false

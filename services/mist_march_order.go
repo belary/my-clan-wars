@@ -266,9 +266,22 @@ func (s *GameService) marchAttempt(ctx context.Context, t MarchTarget, cmd March
 	if p.preview.Version != cmd.Version || p.preview.Target != cmd.Target {
 		return out, event{}, ErrQuoteChanged
 	}
+	if cmd.Plan != 0 {
+		planned, err := operationWaveForMarch(ctx, tx, t.World, source.Member, cmd.Target, p.snapshot.TargetOccupation, cmd.MarchSelection, at, true)
+		if err != nil {
+			return out, event{}, err
+		}
+		p.preview.PlannedArrival = &planned
+	}
 	out, err = persistMistMarch(ctx, tx, t, key, source, target, p, at)
 	if err != nil {
 		return MarchReceipt{}, event{}, err
+	}
+	if cmd.Plan != 0 {
+		err = siegeWriteOne(ctx, tx, `UPDATE mist_operation_wave SET march_id=? WHERE plan_id=? AND world_player_id=? AND march_id IS NULL`, out.MarchID, cmd.Plan, source.Member)
+		if err != nil {
+			return MarchReceipt{}, event{}, err
+		}
 	}
 	if err = s.commitCities(ctx, tx, ref, w, t.World, cities...); err != nil {
 		if !errors.Is(err, ErrClock) {

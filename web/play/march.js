@@ -49,6 +49,7 @@ function marchRead(s){
  const b=JSON.parse(raw)
  const decimal=v=>typeof v==='string'&&/^[1-9]\d{0,18}$/.test(v)
  const camp=b?.target_type==='camp'
+ const planned=b?.plan_id!==undefined
  const raid=b?.mode==='raid',gather=b?.mode==='gather',siege=b?.mode==='siege'
  const mixed=Array.isArray(b?.troops)
  const validTroops=mixed?
@@ -57,7 +58,7 @@ function marchRead(s){
   new Set(b.troops.map(t=>t.troop_code)).size===b.troops.length:
   !('troops' in (b||{}))&&decimal(b?.quantity)&&marchCodeText(b?.troop_code)
  if(gather&&(b.target_type!=='resource'||!resourceKeys.includes(b.resource_code)||'target_city_id' in b||'camp_code' in b))throw Error()
- if(!b||Object.keys(b).length!==(camp||gather?8:7)-(mixed?1:0)+(b.scout===true?1:0)+(raid||gather||siege?1:0)||('mode' in b&&(!raid&&!gather&&!siege||'scout' in b||siege&&camp))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
+ if(!b||Object.keys(b).length!==(camp||gather?8:7)-(mixed?1:0)+(b.scout===true?1:0)+(raid||gather||siege?1:0)+(planned?1:0)||(planned&&(!decimal(b.plan_id)||camp||gather||b.scout))||('mode' in b&&(!raid&&!gather&&!siege||'scout' in b||siege&&camp))||('scout' in b&&(b.scout!==true||b.quantity!=='1'))||!['x','y'].every(k=>Number.isInteger(b[k])&&b[k]>=0&&b[k]<=127)||
     !validTroops||!gather&&(camp?typeof b.camp_code!=='string'||!/^[a-z0-9_]{1,32}$/.test(b.camp_code)||'target_city_id' in b
        :!decimal(b.target_city_id)||'target_type' in b||'camp_code' in b)||
     typeof b.request_id!=='string'||!/^[a-f0-9-]{36}$/.test(b.request_id)||
@@ -107,6 +108,8 @@ function marchRender(){
  marchMapSelection()
  const blocked=s.busy||!!s.pending||s.storageError||!marchCurrent(s)
  $('marchFields').disabled=blocked
+ $('marchX').readOnly=$('marchY').readOnly=!!s.operation
+ $('marchMission').disabled=!!s.operation
  $('marchPreview').hidden=!!s.pending||!!s.quote
  $('marchPreview').disabled=blocked||!!s.read
  $('marchConfirm').hidden=!s.quote
@@ -181,8 +184,9 @@ function marchConnect(city){
  $('marchMap').onclick=()=>s.openTarget(focusCell.x,focusCell.y,resourceAt(focusCell.x,focusCell.y)?'gather':'attack')
  $('raidMap').onclick=()=>s.openTarget(focusCell.x,focusCell.y,'raid')
  $('scoutMap').onclick=()=>s.openTarget(focusCell.x,focusCell.y,'scout')
- function openTarget(x,y,mission='attack'){
+ function openTarget(x,y,mission='attack',operation=null){
   if(!s.pending&&!s.busy){
+   s.operation=operation
    marchInvalidate()
    $('marchX').value=x
    $('marchY').value=y
@@ -206,7 +210,7 @@ function marchConnect(city){
  online.cityLifetime.signal.addEventListener('abort',()=>selection.disconnect(),{once:true})
  $('marchFields').oninput=()=>{marchInvalidate();marchText('');marchRender()}
  $('marchCancel').onclick=()=>$('marchDialog').close()
- $('marchDialog').onclose=()=>{marchInvalidate();marchRender()}
+ $('marchDialog').onclose=()=>{s.operation=null;marchInvalidate();marchRender()}
  $('marchPreview').onclick=marchPreview
  $('marchConfirm').onclick=()=>marchAction('send')
  $('marchCheck').onclick=()=>marchAction('check')
@@ -234,6 +238,7 @@ function marchSelection(){
  const coord=id=>/^(0|[1-9]\d{0,2})$/.test($(id).value)?Number($(id).value):NaN
  const x=coord('marchX'),y=coord('marchY')
  const sel={x,y}
+ if(march.operation)sel.plan_id=march.operation.id
  if($('marchRoster').hidden){
   sel.troop_code=$('marchTroop').value
   sel.quantity=$('marchQuantity').value
@@ -252,7 +257,7 @@ function marchSelection(){
   sel.resource_code=resourceAt(x,y)?.code
   return sel
  }
- if(camp){sel.target_type='camp';sel.camp_code=camp.code}
+ if(camp&&!sel.plan_id){sel.target_type='camp';sel.camp_code=camp.code}
  return sel
 }
 async function marchPreview(){
@@ -287,6 +292,13 @@ async function marchPreview(){
   const local=v=>new Date(v).toLocaleString('zh-CN',{hour12:false})
   const point=' ('+x+', '+y+')'
   const extra=[]
+  if(q.planned_arrival_at){
+   const planned=Date.parse(q.planned_arrival_at)
+   const arrival=Date.parse(q.arrival_at)
+   const offset=(arrival-planned)/1000
+   extra.push('计划抵达 '+local(planned)+' · 建议发兵 '+local(planned-Number(q.seconds)*1000),
+    offset?'现在出发预计'+(offset<0?'提前 ':'迟到 ')+Math.abs(offset)+' 秒，可能改变交战顺序':'预计按时抵达')
+  }
   if(gather){
    const key=q.resource_code,per=BigInt(q.max_carry)/BigInt(quantity),cap=BigInt(q.gather_cap)
    const full=(cap+per-1n)/per

@@ -27,6 +27,43 @@ func (ctl Controller) Alliance(c *gin.Context) {
 	respond(c, out, err)
 }
 
+func (ctl Controller) Operations(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	if c.Request.Method == http.MethodGet {
+		out, err := ctl.Game.Operations(c.Request.Context(), t)
+		respond(c, out, err)
+		return
+	}
+	var cmd services.OperationCommand
+	if !validBody(c, &cmd) {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	out, err := ctl.Game.ChangeOperation(c.Request.Context(), t, cmd)
+	respond(c, out, err)
+}
+
+func (ctl Controller) OperationTarget(c *gin.Context) {
+	c.Header("Cache-Control", "private, no-store")
+	t, ok := trainingTarget(c)
+	if !ok {
+		return
+	}
+	q := c.Request.URL.Query()
+	x, okX := marchCoordinate(q.Get("x"))
+	y, okY := marchCoordinate(q.Get("y"))
+	if !okX || !okY || len(q) != 2 || len(q["x"]) != 1 || len(q["y"]) != 1 {
+		respond(c, nil, services.ErrInvalid)
+		return
+	}
+	out, err := ctl.Game.OperationTarget(c.Request.Context(), t, x, y)
+	respond(c, out, err)
+}
+
 func (ctl Controller) AllianceCapital(c *gin.Context) {
 	c.Header("Cache-Control", "private, no-store")
 	t, ok := trainingTarget(c)

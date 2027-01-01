@@ -42,6 +42,7 @@ type MarchTroopSelection struct {
 	Quantity int64  `json:"quantity,string"`
 }
 type MarchSelection struct {
+	Plan         int64                 `json:"plan_id,string,omitempty"`
 	Troops       []MarchTroopSelection `json:"troops,omitempty"`
 	ResourceCode string                `json:"resource_code,omitempty"`
 	Mode         string                `json:"mode,omitempty"`
@@ -81,6 +82,9 @@ func (c *MarchSelection) normalize() bool {
 	default:
 		return false
 	}
+	if c.Plan < 0 || c.Plan > 0 && (c.Scout || c.TargetType != "" || c.Mode == modeGather) {
+		return false
+	}
 	if c.Troops != nil {
 		if c.Code != "" || c.Quantity != 0 || c.Scout || c.Mode == modeGather || len(c.Troops) < 1 || len(c.Troops) > 2 {
 			return false
@@ -114,6 +118,7 @@ type marchTroopQuote struct {
 	Remaining int64 `json:"remaining,string"`
 }
 type MarchPreview struct {
+	PlannedArrival   *time.Time        `json:"planned_arrival_at,omitempty"`
 	Troops           []marchTroopQuote `json:"troops,omitempty"`
 	TeamUpkeep       int64             `json:"team_upkeep_per_hour,string,omitempty"`
 	AttackInf        int64             `json:"attack_inf,string,omitempty"`
@@ -524,6 +529,13 @@ func (s *GameService) MarchPreview(ctx context.Context, t MarchTarget, selection
 	}
 	if selection.singleCity() {
 		return p.preview, nil
+	}
+	if selection.Plan != 0 {
+		planned, err := operationWaveForMarch(ctx, tx, t.World, row.Member, p.preview.Target, p.snapshot.TargetOccupation, selection, now, false)
+		if err != nil {
+			return MarchPreview{}, err
+		}
+		p.preview.PlannedArrival = &planned
 	}
 	h, err := head(ctx, tx, t.World, p.preview.Target, w.Code)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {

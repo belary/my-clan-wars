@@ -532,6 +532,30 @@ main:not(.chart) #chartTools,main:not(.chart) #chart,main:not(.chart) #landInfo{
   <p id="allianceTarget"></p>
   <button id="allianceInvite" type="button" disabled>建盟并邀请</button>
  </section>
+ <section id="operationsPanel" hidden>
+  <h3>作战计划</h3>
+  <form id="operationForm">
+   <div class="actions">
+    <label>目标 X <input id="operationX" type="number" min="0" max="127" required></label>
+    <label>Y <input id="operationY" type="number" min="0" max="127" required></label>
+    <button id="operationLookup" type="button">核对目标</button>
+   </div>
+   <p id="operationTarget"></p>
+   <div id="operationWaves" hidden>
+    <p>抵达时间使用游戏钟，时区与本机相同。</p>
+    <div class="actions">
+     <label>本人 <select id="operationOwn"></select></label>
+     <label>抵达 <input id="operationOwnAt" type="datetime-local" step="1" required></label>
+    </div>
+    <div class="actions">
+     <label>盟友 <select id="operationPartner"></select></label>
+     <label>抵达 <input id="operationPartnerAt" type="datetime-local" step="1" required></label>
+    </div>
+    <button id="operationPublish" type="submit">发布计划</button>
+   </div>
+  </form>
+  <div id="operationPlans"></div>
+ </section>
  <section id="reinforcementForm" hidden>
   <div class="actions">
    <label>派援军 <select id="reinforcementTroop"></select></label>
