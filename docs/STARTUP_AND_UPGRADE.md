@@ -14,9 +14,11 @@ v32 增加一张求援表。升级已有 v31 库时先备份并停止使用该�
 
 在 `dev` 运行 `.\scripts\play-season.ps1 -Action Start`。使用已有的便携 MySQL 8.4.7 程序和试玩素材。游戏监听本机 18018～18021，独立 MySQL 监听 13319，存档在 `.local/season-play/mysql-data`。A 的进程兼任 Worker，其他三个进程提供各自的试玩入口。
 
-同一世界预备 A、B、C、D 四个本地账号，各按 `.local/season-play/accounts.json` 中的地址和令牌进入。首位玩家首次建城时，开始 168 小时、1× 赛季。四人均走正常开局，自己经营、建军和结盟。可安排 A–B 与 C–D 两盟，记录前期开工与军粮、第一座战略城、第一次协防和封榜结果。令牌只从本地文件查看。
+同一世界预备 A、B、C、D 四个本地账号，各按 `.local/season-play/accounts.json` 中的地址和令牌进入。首位玩家首次建城时，开始 168 游戏小时的赛季。四人均走正常开局，自己经营、建军和结盟。可安排 A–B 与 C–D 两盟，记录前期开工与军粮、第一座战略城、第一次协防和封榜结果。令牌只从本地文件查看。
 
-`-Action Status` 查看进程，`-Action Stop` 停止该环境。重新 Start 使用同一存档和四个账号。季赛启动后时间按 UTC 流逝，关闭浏览器或停服期间也会经过。 [玩法与数值笔记](LEARN_GAMEPLAY.md)
+首次启用共享倍速与金币时，先用 `.\scripts\play-season.ps1 -Action Stop` 停止这个独立环境，再用 `.\scripts\play-season.ps1 -Action Start -EnableSpeedAndGold` 接续同一存档。已有领主一次性补发 100 金币，新领主首次建城到账。金币可按原规则消费。已发放的批次通过流水识别，重跑初始化命令也只会发放一次。
+
+首次启用从 1× 接续。可在城镇顶部「世界速度」选择 1、2、5、10、30、60×。四个入口共用同一倍率，赛季计时也随它推进。之后用普通 `-Action Start` 恢复，沿用四个账号、已选倍率和金币余额。 `-Action Status` 查看进程。关闭浏览器或停服期间，游戏时间仍按保存的倍率推进。 [玩法与数值笔记](LEARN_GAMEPLAY.md)
 
 <a id="g17-play"></a>
 
@@ -169,7 +171,7 @@ Get-Item web/play/island.html,web/play/online.js,web/play/gold.js,web/play/train
 
 ### 单世界本地调速
 
-仅适用于一个四资源世界、DB_ONLY、无结束时间的本地开发库，使用本版 `serve` 同时运行 API 和 Worker，关闭 Pulsar。常规迁移不会启用调速。[本地时钟脚本](../scripts/local-play-clock.sql)仅在明确选择调速的库停写后执行一次。2026-12-24 本机 3308 的 my_clan_wars 已安装，无需重复执行。该库已单独补齐首兵、训练与战斗配置，并开启训练、行军、金币消费。其他存档不会自动继承这些变更。
+适用于只含一个四资源世界的本地开发库。要求 DB_ONLY、`game_world.end_at` 为空，使用本版 `serve`，关闭 Pulsar。启动 Worker 的进程和其余本地入口共同读取同一时钟，独立赛季的截止时间由赛季表管理。[本地时钟脚本](../scripts/local-play-clock.sql)在选定库停写后执行一次。独立赛季通过启动脚本启用。本机 3308 的历史 `my_clan_wars` 已在 2026-12-24 单独启用，使用该存档对应的构建。 [独立赛季启动](#season-play)
 
 进入村庄后在顶部「世界速度」使用减号、下拉框或加号。支持 1、2、5、10、30、60 倍。库存增长和事件按游戏时间推进，页面耗时换算为现实时间，产率以游戏小时计。调速不重写存量订单及事件的逻辑时刻。开发库通过 dev_play_clock 持久化现实时间、游戏时间及倍率，game_world.speed_multiplier 保留 1.00。退出页面或停服期间仍按最后倍率推进，回到 1 倍也不会倒退。避免用不识别该时钟的旧程序、分离角色或带 Broker 的启动器连接此库。
 

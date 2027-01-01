@@ -5,9 +5,22 @@ package services
 const (
 	trialGrantBatch         = "mist-welcome-v1"
 	trialGrantCoins   int64 = 4
+	seasonGrantBatch        = "mist-season-welcome-v1"
+	seasonGrantCoins  int64 = 100
 	trialQuoteVersion       = "mist-finish-v1"
 	trialFinishCoins  int64 = 2
 )
+
+func welcomeCoins(batch string) int64 {
+	switch batch {
+	case trialGrantBatch:
+		return trialGrantCoins
+	case seasonGrantBatch:
+		return seasonGrantCoins
+	default:
+		return 0
+	}
+}
 
 // Called with the server's building code for a construction order. A new
 // catalog entry must be reviewed before it can be finished with gold.

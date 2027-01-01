@@ -77,7 +77,7 @@ func latestGoldPolicy(ctx context.Context, tx *sql.Tx, worldID int64) (goldPolic
 	if err != nil {
 		return goldPolicy{}, err
 	}
-	if p.Batch != trialGrantBatch || p.Quote != trialQuoteVersion {
+	if welcomeCoins(p.Batch) == 0 || p.Quote != trialQuoteVersion {
 		return goldPolicy{}, ErrUnavailable
 	}
 	return p, nil
@@ -113,7 +113,11 @@ func (s *GameService) changeGoldPolicy(ctx context.Context, worldID, expected in
 	if old.Grant == grant && old.Spend == spend {
 		return old, nil
 	}
-	next := goldPolicy{Revision: old.Revision + 1, Grant: grant, Spend: spend, Batch: trialGrantBatch, Quote: trialQuoteVersion}
+	batch := old.Batch
+	if batch == "" {
+		batch = trialGrantBatch
+	}
+	next := goldPolicy{Revision: old.Revision + 1, Grant: grant, Spend: spend, Batch: batch, Quote: trialQuoteVersion}
 	_, err = tx.ExecContext(ctx, `INSERT INTO world_gold_policy(world_id,revision,grant_enabled,spend_enabled,grant_batch,quote_version)
         VALUES (?,?,?,?,?,?)`, worldID, next.Revision, next.Grant, next.Spend, next.Batch, next.Quote)
 	if err != nil {

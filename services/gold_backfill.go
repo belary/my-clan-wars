@@ -39,8 +39,8 @@ func previewGold(ctx context.Context, tx *sql.Tx, worldID int64) (GoldPreview, e
         COALESCE(g.grant_batch,''),COALESCE(g.quote_version,''),COALESCE(b.last_member_id,0)
         FROM game_world w JOIN cfg_ruleset r ON r.id=w.ruleset_id
         LEFT JOIN world_gold_policy g ON g.world_id=w.id
-        LEFT JOIN gold_backfill b ON b.world_id=w.id AND b.grant_batch=?
-        WHERE w.id=? AND r.code=? ORDER BY g.revision DESC LIMIT 1`, trialGrantBatch, worldID, MistRuleset).
+        LEFT JOIN gold_backfill b ON b.world_id=w.id AND b.grant_batch=g.grant_batch
+        WHERE w.id=? AND r.code=? ORDER BY g.revision DESC LIMIT 1`, worldID, MistRuleset).
 		Scan(&out.Revision, &out.Grant, &out.Spend, &batch, &quote, &out.Cursor)
 	if errors.Is(err, sql.ErrNoRows) {
 		return GoldPreview{}, ErrInvalid
@@ -48,17 +48,21 @@ func previewGold(ctx context.Context, tx *sql.Tx, worldID int64) (GoldPreview, e
 	if err != nil {
 		return GoldPreview{}, err
 	}
-	if out.Revision > 0 && (batch != trialGrantBatch || quote != trialQuoteVersion) {
-		return GoldPreview{}, ErrUnavailable
+	if out.Revision > 0 {
+		if welcomeCoins(batch) == 0 || quote != trialQuoteVersion {
+			return GoldPreview{}, ErrUnavailable
+		}
+		out.Batch = batch
 	}
-	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*),COUNT(l.id)"+goldCandidates, trialGrantBatch, worldID).Scan(&out.Eligible, &out.Granted); err != nil {
+	if err = tx.QueryRowContext(ctx, "SELECT COUNT(*),COUNT(l.id)"+goldCandidates, out.Batch, worldID).Scan(&out.Eligible, &out.Granted); err != nil {
 		return GoldPreview{}, err
 	}
 	pending := out.Eligible - out.Granted
-	if pending > math.MaxInt64/trialGrantCoins {
+	coins := welcomeCoins(out.Batch)
+	if pending > math.MaxInt64/coins {
 		return GoldPreview{}, errGoldIntegrity
 	}
-	out.PendingCoins = pending * trialGrantCoins
+	out.PendingCoins = pending * coins
 	return out, nil
 }
 

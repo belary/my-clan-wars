@@ -203,7 +203,7 @@ func run() error {
 		}
 	}
 	if *action == "serve" || *action == "worker" || *action == "api" {
-		local := release != "yes" && *action == "serve" && cfg.AuthMode != config.Deployment && cfg.Worker && !state.BrokerEnabled
+		local := release != "yes" && *action == "serve" && cfg.AuthMode == config.Development && cfg.PulsarURL == ""
 		if err = game.ConfigurePlayClock(ctx, local); err != nil {
 			return err
 		}

@@ -1,7 +1,8 @@
 # Four loopback-only development identities in a dedicated MySQL instance.
 param(
     [ValidateSet('Start','Stop','Status')][string]$Action = 'Start',
-    [ValidateRange(24,8760)][int]$Hours = 168
+    [ValidateRange(24,8760)][int]$Hours = 168,
+    [switch]$EnableSpeedAndGold
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
@@ -38,7 +39,7 @@ if ($Action -ne 'Start') {
     }
     $proc = Get-SeasonProcess $dbPort $mysqld $data
     if ($proc -and $Action -eq 'Stop') {
-        & (Join-Path $mysqlRoot 'bin\mysqladmin.exe') --no-defaults --protocol=TCP -h127.0.0.1 "-P$dbPort" -uroot shutdown
+        & (Join-Path $mysqlRoot 'bin\mysqladmin.exe') --no-defaults --protocol=TCP --host=127.0.0.1 "--port=$dbPort" --user=root shutdown
         if ($LASTEXITCODE) { throw 'Season MySQL shutdown failed.' }
     }
     if ($proc -and $Action -eq 'Status') { Write-Output "Season MySQL $dbPort running." }
@@ -56,6 +57,7 @@ if (Test-Path -LiteralPath $accountsPath) {
 New-Item -ItemType Directory -Force $session | Out-Null
 $running = @($ports | Where-Object { Get-SeasonProcess $_ $game (Join-Path $session "account-$_.yaml") })
 if ($running.Count -gt 0 -and !$accounts) { throw 'Running session has no accounts file.' }
+if ($EnableSpeedAndGold -and $running.Count -gt 0) { throw 'Stop the season processes before enabling the shared play clock.' }
 if (!(Get-SeasonProcess $dbPort $mysqld $data)) {
     $serverArgs = @('--no-defaults',"--basedir=$($mysqlRoot.Replace('\','/'))","--datadir=$($data.Replace('\','/'))")
     if (!(Test-Path -LiteralPath (Join-Path $data 'mysql'))) {
@@ -110,6 +112,36 @@ try {
         & $mysql @dbArgs $database -e "UPDATE game_world SET training_enabled=1,march_enabled=1 WHERE name='season-play'"
         if ($LASTEXITCODE) { throw 'Could not open season gameplay.' }
         $accounts | ConvertTo-Json | Set-Content -LiteralPath $accountsPath -Encoding utf8
+    }
+    if ($EnableSpeedAndGold) {
+        $world = & $mysql @dbArgs "--database=$database" --execute="SELECT id FROM game_world WHERE name='season-play' AND status=1 AND cache_mode='DB_ONLY' AND speed_multiplier=1 AND end_at IS NULL AND (SELECT COUNT(*) FROM game_world)=1"
+        if ($LASTEXITCODE -or @($world).Count -ne 1 -or $world -notmatch '^[1-9][0-9]*$') { throw 'Expected the isolated season world.' }
+        $preview = & $game -action gold-preview -world-id $world
+        if ($LASTEXITCODE) { throw 'Season gold preview failed.' }
+        $policy = $preview | ConvertFrom-Json
+        if ($policy.revision -eq '0') {
+            $publish = "INSERT INTO world_gold_policy(world_id,revision,grant_enabled,spend_enabled,grant_batch,quote_version) SELECT $world,1,1,0,'mist-season-welcome-v1','mist-finish-v1' WHERE NOT EXISTS(SELECT 1 FROM gold_wallet WHERE world_id=$world) AND NOT EXISTS(SELECT 1 FROM gold_ledger WHERE world_id=$world)"
+            & $mysql @dbArgs "--database=$database" "--execute=$publish"
+            if ($LASTEXITCODE) { throw 'Season grant policy setup failed.' }
+            $preview = & $game -action gold-preview -world-id $world
+            if ($LASTEXITCODE) { throw 'Season gold preview failed.' }
+            $policy = $preview | ConvertFrom-Json
+        }
+        if ($policy.batch -ne 'mist-season-welcome-v1' -or !$policy.grant_enabled) { throw 'Unexpected season gold policy.' }
+        if (!$policy.spend_enabled) {
+            & $game -action gold-backfill -world-id $world -gold-revision $policy.revision
+            if ($LASTEXITCODE) { throw 'Season gold backfill failed.' }
+            & $game -action gold-enable-spend -world-id $world -gold-revision $policy.revision
+            if ($LASTEXITCODE) { throw 'Could not enable season gold spending.' }
+        }
+        & $game -action gold-audit -world-id $world
+        if ($LASTEXITCODE) { throw 'Season gold audit failed.' }
+        $clock = & $mysql @dbArgs "--database=$database" --execute="SELECT COUNT(*) FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='dev_play_clock'"
+        if ($LASTEXITCODE) { throw 'Could not check the season clock.' }
+        if ($clock -eq '0') {
+            Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'local-play-clock.sql') | & $mysql @dbArgs "--database=$database"
+            if ($LASTEXITCODE) { throw 'Could not initialize the season clock.' }
+        }
     }
     for ($i=0; $i -lt $ports.Count; $i++) {
         $port = $ports[$i]

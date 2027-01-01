@@ -19,7 +19,7 @@ func (s *GameService) ConfigurePlayClock(ctx context.Context, local bool) error 
 		return nil
 	}
 	if !local {
-		return errors.New("play clock requires a single local development server without a broker")
+		return errors.New("play clock requires local development serve mode without a broker")
 	}
 	var world int64
 	err := s.DB.QueryRowContext(ctx, `SELECT w.id FROM game_world w JOIN dev_play_clock pc ON pc.world_id=w.id

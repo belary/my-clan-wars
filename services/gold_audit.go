@@ -86,7 +86,7 @@ func (s *GameService) AuditGold(ctx context.Context, worldID int64) (GoldAudit, 
 		return GoldAudit{}, err
 	}
 	out := GoldAudit{GoldPreview: preview, Batches: []GoldBatchAudit{}}
-	err = tx.QueryRowContext(ctx, goldAuditSQL, trialGrantBatch, trialGrantCoins, trialQuoteVersion, -trialFinishCoins, -governanceCoins,
+	err = tx.QueryRowContext(ctx, goldAuditSQL, preview.Batch, welcomeCoins(preview.Batch), trialQuoteVersion, -trialFinishCoins, -governanceCoins,
 		worldID, worldID, worldID, worldID).Scan(&out.Wallets, &out.Balance, &out.Credits, &out.Debits, &out.Mismatches, &out.FirstMismatch)
 	if err != nil {
 		return GoldAudit{}, err

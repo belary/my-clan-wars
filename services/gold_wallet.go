@@ -47,7 +47,8 @@ func goldAfter(before, delta int64) (int64, error) {
 // capital in this transaction. Backfill also holds its batch cursor lock.
 // A zero balance is still an existing wallet, never evidence of eligibility.
 func grantWelcome(ctx context.Context, tx *sql.Tx, worldID, member, city int64, p goldPolicy, reason int, now time.Time) (bool, error) {
-	if !p.Grant || p.Batch != trialGrantBatch || p.Revision < 1 || worldID < 1 || member < 1 || city < 1 || (reason != goldFounding && reason != goldBackfill) {
+	coins := welcomeCoins(p.Batch)
+	if !p.Grant || coins == 0 || p.Revision < 1 || worldID < 1 || member < 1 || city < 1 || (reason != goldFounding && reason != goldBackfill) {
 		return false, ErrInvalid
 	}
 	var before int64
@@ -68,7 +69,7 @@ func grantWelcome(ctx context.Context, tx *sql.Tx, worldID, member, city int64, 
 	if granted {
 		return false, nil
 	}
-	after, err := goldAfter(before, trialGrantCoins)
+	after, err := goldAfter(before, coins)
 	if err != nil {
 		return false, err
 	}
@@ -78,7 +79,7 @@ func grantWelcome(ctx context.Context, tx *sql.Tx, worldID, member, city int64, 
 	}
 	_, err = tx.ExecContext(ctx, `INSERT INTO gold_ledger
         (world_id,world_player_id,policy_revision,reason,grant_batch,city_id,delta,balance_before,balance_after,effective_at)
-        VALUES (?,?,?,?,?,?,?,?,?,?)`, worldID, member, p.Revision, reason, p.Batch, city, trialGrantCoins, before, after, now.UTC().Truncate(time.Second))
+        VALUES (?,?,?,?,?,?,?,?,?,?)`, worldID, member, p.Revision, reason, p.Batch, city, coins, before, after, now.UTC().Truncate(time.Second))
 	if err != nil {
 		return false, fmt.Errorf("record gold grant: %w", err)
 	}
