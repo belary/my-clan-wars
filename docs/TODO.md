@@ -1,4 +1,4 @@
-# 研发待办 · 2026-12-31
+# 研发待办 · 2027-01-01
 
 [整体开发计划](DEVELOPMENT_PLAN.md) · [G12 最新接手](handoffs/2026-12-31-g12.md) · [12-30 办公室交接](handoffs/2026-12-30-office.md#office-worktrees) · [12-29 收尾](handoffs/2026-12-29-home.md) · [12-28 家中交接](handoffs/2026-12-28-home.md) · [12-28 办公室接手](handoffs/2026-12-28-office.md) · [行军 C 阶段交接](handoffs/2026-12-23-march-combat.md) · [扩容与可靠性任务](SCALABILITY_TASKS.md)
 
@@ -99,6 +99,17 @@ G09.1～G09.4 已通过。逐项进度见[设计清单](plans/2026-12-30-g09-cit
 - [x] G15.2 多兵种扣兵、行军与归队。
 - [x] G15.3 加权攻防、战损分配及混编战报。
 - [x] G15.4 浏览器试玩与最少必要的正确性验收。
+
+<a id="g16"></a>
+
+## 后续玩法 · [G16 联盟协同作战与战略城协防](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md) · 待确认，0/4
+
+已提交评审的范围为[玩法设计、数值算例及核心验收清单](plans/2027-01-01-g16-alliance-operations-and-strategic-defense.md#checks)。当前仍为 MySQL v29，确认后再实施。每项完成后同步必要文档，提交并推送当前功能分支。
+
+- [ ] G16.1 联盟作战计划与参与入口，玩家自行选兵并确认。
+- [ ] G16.2 多方协同进攻与各自战报，按实际抵达顺序结算。
+- [ ] G16.3 战略分城援军派驻、协防、易主履约和归队。
+- [ ] G16.4 多账户真实试玩，核对攻占、防守、市场补给与赛季积分。
 
 ## 已完成 · [站内战果提醒](VALIDATION.md#battle-notifications) 4/4
 
