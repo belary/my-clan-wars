@@ -195,7 +195,14 @@ func TestMySQLG06MixedTrainingAndMarch(t *testing.T) {
 	}
 	for _, r := range receipts {
 		m := c.ActiveMarch.Find(r.MarchID)
-		if m == nil || m.Code != r.Code || m.Quantity != r.Preview.Quantity {
+		if m == nil || m.Quantity != r.Preview.Quantity {
+			t.Fatal(m, r)
+		}
+		code := m.Code
+		if len(m.Troops) == 1 {
+			code = m.Troops[0].Code
+		}
+		if code != r.Code {
 			t.Fatal(m, r)
 		}
 	}

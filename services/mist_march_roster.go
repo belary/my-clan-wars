@@ -90,7 +90,7 @@ func readMarchTroopRows(ctx context.Context, tx *sql.Tx, id int64, lock bool) ([
 	query := `SELECT mt.troop_type_id,t.code,t.unit_class,mt.initial_quantity,mt.quantity
  FROM march_troop mt JOIN army_march m ON m.id=mt.march_id
  JOIN world_player wp ON wp.id=m.world_player_id AND wp.world_id=m.world_id
- JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=wp.ruleset_id AND t.faction_id=wp.faction_id
+ LEFT JOIN cfg_troop t ON t.id=mt.troop_type_id AND t.ruleset_id=wp.ruleset_id AND t.faction_id=wp.faction_id
  WHERE mt.march_id=? ORDER BY mt.troop_type_id`
 	if lock {
 		query += " FOR UPDATE OF mt"
