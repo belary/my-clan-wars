@@ -30,16 +30,17 @@ type ReinforcementCommand struct {
 }
 
 type ReinforcementQuote struct {
-	Peer      AllianceCity `json:"peer"`
-	Code      string       `json:"troop_code"`
-	Quantity  int64        `json:"quantity,string"`
-	Remaining int64        `json:"remaining,string"`
-	Seconds   int64        `json:"seconds,string"`
-	Food      int64        `json:"food_per_hour,string"`
-	Arrival   time.Time    `json:"arrival_at"`
-	Leave     time.Time    `json:"leave_at"`
-	Return    time.Time    `json:"return_at"`
-	Version   string       `json:"quote"`
+	Peer       AllianceCity `json:"peer"`
+	Code       string       `json:"troop_code"`
+	Quantity   int64        `json:"quantity,string"`
+	Remaining  int64        `json:"remaining,string"`
+	Seconds    int64        `json:"seconds,string"`
+	Food       int64        `json:"food_per_hour,string"`
+	Arrival    time.Time    `json:"arrival_at"`
+	Leave      time.Time    `json:"leave_at"`
+	Return     time.Time    `json:"return_at"`
+	Version    string       `json:"quote"`
+	occupation sql.NullInt64
 }
 
 type ReinforcementBattle struct {
@@ -66,16 +67,22 @@ type ReinforcementTeam struct {
 	Settled                    sql.NullTime          `json:"-"`
 	Status                     string                `json:"status"`
 	Battles                    []ReinforcementBattle `json:"battles,omitempty"`
+	TargetName                 string                `json:"target_name,omitempty"`
+	SentByMe                   bool                  `json:"sent_by_me,omitempty"`
+	TargetChanged              bool                  `json:"target_changed,omitempty"`
+	occupation                 sql.NullInt64
 	sourceMember, targetMember int64
 }
 
 const reinforcementSelect = `SELECT r.id,r.alliance_id,r.source_city_id,r.target_city_id,r.source_member_id,r.target_member_id,
- r.troop_type_id,t.code,r.upkeep,r.initial_quantity,r.quantity,r.departure_at,r.arrival_at,r.leave_at,r.return_at,r.settled_at
- FROM city_reinforcement r JOIN cfg_troop t ON t.id=r.troop_type_id WHERE r.world_id=?`
+ r.troop_type_id,t.code,r.upkeep,r.initial_quantity,r.quantity,r.departure_at,r.arrival_at,r.leave_at,r.return_at,r.settled_at,
+ r.target_occupation_report_id, c.name, r.target_occupation_report_id IS NOT NULL AND r.target_occupation_report_id<>c.occupation_report_id
+ FROM city_reinforcement r JOIN cfg_troop t ON t.id=r.troop_type_id
+ JOIN city c ON c.world_id=r.world_id AND c.id=r.target_city_id WHERE r.world_id=?`
 
 func (r *ReinforcementTeam) scan(row interface{ Scan(...any) error }) error {
 	return row.Scan(&r.ID, &r.Alliance, &r.Source, &r.Target, &r.sourceMember, &r.targetMember, &r.Troop, &r.Code, &r.Upkeep,
-		&r.Initial, &r.Quantity, &r.Depart, &r.Arrival, &r.Leave, &r.Return, &r.Settled)
+		&r.Initial, &r.Quantity, &r.Depart, &r.Arrival, &r.Leave, &r.Return, &r.Settled, &r.occupation, &r.TargetName, &r.TargetChanged)
 }
 
 func (r *ReinforcementTeam) statusAt(at time.Time) {
@@ -84,6 +91,8 @@ func (r *ReinforcementTeam) statusAt(at time.Time) {
 	case r.Settled.Valid:
 		r.Status = "settled"
 		r.Food = 0
+	case r.TargetChanged:
+		r.Status = "target_occupied"
 	case at.Before(r.Arrival):
 		r.Status = "outbound"
 	case !at.Before(r.Leave):
@@ -115,8 +124,8 @@ func (s *GameService) Reinforcements(ctx context.Context, t TrainingTarget) ([]R
 	if err != nil {
 		return nil, err
 	}
-	rows, err := tx.QueryContext(ctx, reinforcementSelect+` AND ((r.source_city_id=? AND r.source_member_id=?)
- OR (r.target_city_id=? AND r.target_member_id=?)) ORDER BY r.settled_at IS NULL DESC,r.id DESC LIMIT 12`, t.World, t.City, member, t.City, member)
+	rows, err := tx.QueryContext(ctx, reinforcementSelect+` AND (r.source_member_id=? OR r.target_member_id=?)
+ ORDER BY r.settled_at IS NULL DESC,r.id DESC LIMIT 12`, t.World, member, member)
 	if err != nil {
 		return nil, err
 	}
@@ -127,6 +136,7 @@ func (s *GameService) Reinforcements(ctx context.Context, t TrainingTarget) ([]R
 			return nil, err
 		}
 		r.statusAt(now)
+		r.SentByMe = r.sourceMember == member
 		out = append(out, r)
 	}
 	if err = rows.Err(); err != nil {
@@ -134,7 +144,7 @@ func (s *GameService) Reinforcements(ctx context.Context, t TrainingTarget) ([]R
 	}
 	rows.Close()
 	for i := range out {
-		if out[i].Source != t.City {
+		if !out[i].SentByMe {
 			continue
 		}
 		out[i].Battles, err = reinforcementBattles(ctx, tx, t.World, out[i])
@@ -230,15 +240,41 @@ func validReinforcement(t TrainingTarget, c ReinforcementCommand) bool {
 			c.Action == "recall" && c.Team > 0 && c.Code == "" && c.Quantity == 0 && c.Quote == "")
 }
 
+const reinforcementCitySelect = `SELECT c.id,c.name,t.x,t.y,c.world_player_id,IF(c.is_capital,NULL,c.occupation_report_id)
+ FROM city c JOIN world_player wp ON wp.id=c.world_player_id AND wp.world_id=c.world_id AND wp.status=1
+ JOIN player p ON p.id=wp.player_id AND p.status=1 JOIN map_tile t ON t.world_id=c.world_id AND t.id=c.tile_id
+ WHERE c.world_id=? AND c.status=1 AND (c.is_capital OR EXISTS(
+ SELECT 1 FROM mist_strategic_city sc WHERE sc.world_id=c.world_id AND sc.city_id=c.id))`
+
+func reinforcementTargets(ctx context.Context, tx *sql.Tx, world, partner int64) ([]AllianceCity, error) {
+	rows, err := tx.QueryContext(ctx, reinforcementCitySelect+` AND wp.id=? ORDER BY c.is_capital DESC,c.id`, world, partner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []AllianceCity
+	for rows.Next() {
+		var city AllianceCity
+		var member int64
+		var occupation sql.NullInt64
+		if err = rows.Scan(&city.City, &city.Name, &city.X, &city.Y, &member, &occupation); err != nil {
+			return nil, err
+		}
+		city.Strategic = occupation.Valid
+		out = append(out, city)
+	}
+	return out, rows.Err()
+}
+
 func reinforcementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, state citystate.State, w world, c ReinforcementCommand, at time.Time) (ReinforcementQuote, models.GarrisonTroop, int64, error) {
 	var q ReinforcementQuote
 	var troop models.GarrisonTroop
 	var mate int64
-	err := tx.QueryRowContext(ctx, allianceCitySelect+` AND c.id=? AND wp.faction_id=? AND wp.ruleset_id=? AND EXISTS(
+	err := tx.QueryRowContext(ctx, reinforcementCitySelect+` AND c.id=? AND wp.faction_id=? AND wp.ruleset_id=? AND wp.id<>? AND EXISTS(
  SELECT 1 FROM alliance_member a JOIN alliance_member b ON b.world_id=a.world_id AND b.alliance_id=a.alliance_id
  JOIN alliance l ON l.id=a.alliance_id AND l.world_id=a.world_id AND l.status=1
  WHERE a.world_id=c.world_id AND a.world_player_id=? AND a.alliance_id=? AND b.world_player_id=wp.id)`,
-		t.World, c.Peer, state.Faction, state.Rule, state.Member, c.Alliance).Scan(&q.Peer.City, &q.Peer.Name, &q.Peer.X, &q.Peer.Y)
+		t.World, c.Peer, state.Faction, state.Rule, state.Member, state.Member, c.Alliance).Scan(&q.Peer.City, &q.Peer.Name, &q.Peer.X, &q.Peer.Y, &mate, &q.occupation)
 	if errors.Is(err, sql.ErrNoRows) {
 		return q, troop, 0, ErrForbidden
 	}
@@ -246,8 +282,8 @@ func reinforcementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, state 
 		return q, troop, 0, err
 	}
 	var busy bool
-	err = tx.QueryRowContext(ctx, `SELECT world_player_id,EXISTS(SELECT 1 FROM city_reinforcement
- WHERE world_id=? AND active_alliance_id=?) FROM city WHERE world_id=? AND id=?`, t.World, c.Alliance, t.World, c.Peer).Scan(&mate, &busy)
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM city_reinforcement
+ WHERE world_id=? AND active_alliance_id=?)`, t.World, c.Alliance).Scan(&busy)
 	if err != nil {
 		return q, troop, 0, err
 	}
@@ -318,9 +354,16 @@ func reinforcementPlan(ctx context.Context, tx *sql.Tx, t TrainingTarget, state 
 	if q.Return.Year() > 9999 || w.End.Valid && !q.Return.Before(w.End.Time) {
 		return q, troop, 0, ErrUnavailable
 	}
+	var targetMember int64
+	var occupation *int64
+	if q.occupation.Valid {
+		targetMember, occupation = mate, &q.occupation.Int64
+	}
 	hash, err := commandKey("reinforcement", struct {
 		World, Alliance, Source, Peer, Troop, Quantity, Remaining, Seconds, Food int64
-	}{t.World, c.Alliance, t.City, c.Peer, troop.Troop, c.Quantity, q.Remaining, q.Seconds, q.Food})
+		TargetMember                                                             int64  `json:",omitempty"`
+		Occupation                                                               *int64 `json:",omitempty"`
+	}{t.World, c.Alliance, t.City, c.Peer, troop.Troop, c.Quantity, q.Remaining, q.Seconds, q.Food, targetMember, occupation})
 	q.Version = hash.hash
 	return q, troop, mate, err
 }
@@ -355,10 +398,10 @@ func (s *GameService) ChangeReinforcement(ctx context.Context, t TrainingTarget,
 func sendReinforcement(ctx context.Context, tx *sql.Tx, c ReinforcementCommand, q ReinforcementQuote, troop models.GarrisonTroop, a, b citystate.State, city, command int64, at time.Time) (ReinforcementTeam, error) {
 	r := ReinforcementTeam{Alliance: c.Alliance, Source: city, Target: c.Peer, Code: troop.Code, Troop: troop.Troop, Upkeep: troop.Upkeep,
 		Initial: c.Quantity, Quantity: c.Quantity, Depart: at, Arrival: q.Arrival, Leave: q.Leave, Return: q.Return,
-		sourceMember: a.Member, targetMember: b.Member}
+		sourceMember: a.Member, targetMember: b.Member, occupation: q.occupation, TargetName: q.Peer.Name, SentByMe: true}
 	row, err := tx.ExecContext(ctx, `INSERT INTO city_reinforcement(world_id,alliance_id,source_city_id,target_city_id,source_member_id,target_member_id,
- troop_type_id,upkeep,initial_quantity,quantity,departure_at,arrival_at,leave_at,return_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		a.World, r.Alliance, r.Source, r.Target, r.sourceMember, r.targetMember, r.Troop, r.Upkeep, r.Initial, r.Quantity, r.Depart, r.Arrival, r.Leave, r.Return)
+ troop_type_id,upkeep,initial_quantity,quantity,departure_at,arrival_at,leave_at,return_at,target_occupation_report_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		a.World, r.Alliance, r.Source, r.Target, r.sourceMember, r.targetMember, r.Troop, r.Upkeep, r.Initial, r.Quantity, r.Depart, r.Arrival, r.Leave, r.Return, r.occupation)
 	if err != nil {
 		return r, allianceUniqueError(err)
 	}
@@ -426,7 +469,7 @@ func recallReinforcement(ctx context.Context, tx *sql.Tx, c ReinforcementCommand
 	}
 	pair := r.Source == city && r.Target == c.Peer && r.sourceMember == a.Member && r.targetMember == b.Member ||
 		r.Source == c.Peer && r.Target == city && r.sourceMember == b.Member && r.targetMember == a.Member
-	if !pair || r.Alliance != c.Alliance {
+	if !pair || r.Alliance != c.Alliance || r.TargetChanged {
 		return r, ErrForbidden
 	}
 	if at.Before(r.Arrival) || !at.Before(r.Leave) {
@@ -461,15 +504,15 @@ func completeReinforcementReturn(ctx context.Context, tx *sql.Tx, e event, a, b 
 		return err
 	}
 	if e.SubjectType != 3 || e.Priority != 30 || r.Source != e.City || r.Target != e.Peer || r.sourceMember != a.Member ||
-		r.targetMember != b.Member || !e.Due.Equal(r.Return) || r.Return.Sub(r.Leave) != r.Arrival.Sub(r.Depart) ||
+		!r.TargetChanged && r.targetMember != b.Member || !e.Due.Equal(r.Return) || r.Return.Sub(r.Leave) != r.Arrival.Sub(r.Depart) ||
 		now.Before(e.Due) || a.ReinforcementUpkeep != r.Upkeep*r.Initial {
 		return fmt.Errorf("invalid reinforcement return")
 	}
-	first, second, err := allianceMembers(ctx, tx, a.World, a.Member, b.Member)
+	first, second, err := allianceMembers(ctx, tx, a.World, r.sourceMember, r.targetMember)
 	if err != nil {
 		return err
 	}
-	if first != r.Alliance || second != r.Alliance || a.Faction != b.Faction || a.Rule != b.Rule {
+	if first != r.Alliance || second != r.Alliance || !r.TargetChanged && a.Faction != b.Faction || a.Rule != b.Rule {
 		return fmt.Errorf("invalid reinforcement alliance")
 	}
 	var troopOK bool

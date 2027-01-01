@@ -37,7 +37,24 @@ func TestMySQLG16Upgrade(t *testing.T) {
 		t.Fatal(n)
 	}
 	f.clock.Add(24 * 3600)
-	r := f.send(t, 2)
+	cmd, quote := f.quote(t, f.a, 2)
+	row, err := db.Exec(`INSERT INTO city_reinforcement(world_id,alliance_id,source_city_id,target_city_id,source_member_id,target_member_id,
+ troop_type_id,upkeep,initial_quantity,quantity,departure_at,arrival_at,leave_at,return_at)
+ SELECT a.world_id,?,a.id,b.id,a.world_player_id,b.world_player_id,t.id,t.upkeep_crop_per_hour,2,2,?,?,?,?
+ FROM city a JOIN city b ON b.world_id=a.world_id JOIN city_troop g ON g.city_id=a.id JOIN cfg_troop t ON t.id=g.troop_type_id
+ WHERE a.id=? AND b.id=? AND t.code='obs_shield'`, cmd.Alliance, time.Unix(f.clock.Load(), 0).UTC(), quote.Arrival, quote.Leave, quote.Return, f.a.City, f.b.City)
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := row.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, db, "UPDATE city_troop SET quantity=quantity-2 WHERE city_id=?", f.a.City)
+	exec(t, db, `INSERT INTO world_event(world_id,city_id,peer_city_id,event_type,subject_type,subject_id,due_at,priority)
+ VALUES(?,?,?,6,3,?,?,30)`, f.world, f.a.City, f.b.City, team, quote.Return)
+	rebuildAidCity(t, f.fixture, f.a.City)
+	rebuildAidCity(t, f.fixture, f.b.City)
 	attack, wake := hcSend(t, base, MarchTarget(f.c), f.b.City, 5, "g16-legacy-march")
 	if err := settings.MigrateFS(ctx, db, source); err != nil {
 		t.Fatal(err)
@@ -45,15 +62,15 @@ func TestMySQLG16Upgrade(t *testing.T) {
 	if n := scalar(t, db, "SELECT MAX(version) FROM schema_migration"); n != 30 {
 		t.Fatal(n)
 	}
-	if n := scalar(t, db, "SELECT target_occupation_report_id IS NULL FROM city_reinforcement WHERE id=?", r.ID); n != 1 {
+	if n := scalar(t, db, "SELECT target_occupation_report_id IS NULL FROM city_reinforcement WHERE id=?", team); n != 1 {
 		t.Fatal(n)
 	}
 	f.advance(t, attack.Preview.Arrival, wake)
-	f.clock.Store(max(attack.Preview.ExpectedReturn.Unix(), r.Return.Unix()))
+	f.clock.Store(max(attack.Preview.ExpectedReturn.Unix(), quote.Return.Unix()))
 	if err := f.s.Tick(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if n := scalar(t, db, "SELECT settled_at IS NOT NULL FROM city_reinforcement WHERE id=?", r.ID); n != 1 {
+	if n := scalar(t, db, "SELECT settled_at IS NOT NULL FROM city_reinforcement WHERE id=?", team); n != 1 {
 		t.Fatal(n)
 	}
 	if n := scalar(t, db, "SELECT status FROM army_march WHERE id=?", attack.MarchID); n != 2 {
@@ -361,6 +378,126 @@ func TestMySQLG16TwoWaves(t *testing.T) {
 			}
 			if n := scalar(t, db, "SELECT COUNT(*) FROM mist_strategic_city WHERE city_id=? AND beneficiary_alliance_id=? AND settled_at=?", fort.City, team.Alliance, mb.Preview.Arrival); n != 1 {
 				t.Fatal(n)
+			}
+		})
+	}
+}
+func TestMySQLG16StrategicAid(t *testing.T) {
+	for _, mode := range []string{"defense-recall", "lost-in-transit", "lost-while-stationed"} {
+		t.Run(mode, func(t *testing.T) {
+			f, homes := seasonFixture(t)
+			a, b, c := homes[0], homes[1], homes[2]
+			ctx, db := t.Context(), f.s.DB
+			ab := createAlliance(t, f, a, b, "g16aid")
+			if _, err := f.s.ChangeAlliance(ctx, b, acceptAllianceCmd(ab, a)); err != nil {
+				t.Fatal(err)
+			}
+			f.clock.Add(24 * 3600)
+			g16Found(t, f, a)
+			fort := g16Found(t, f, b)
+			f.clock.Add(7200)
+			exec(t, db, "UPDATE game_world SET march_enabled=1 WHERE id=?", f.world)
+			for _, spot := range []struct {
+				home TrainingTarget
+				x, y int
+			}{{a, 56, 60}, {c, 60, 58}, {fort, 60, 60}} {
+				exec(t, db, "UPDATE map_tile SET can_found_city=1 WHERE world_id=? AND x=? AND y=?", f.world, spot.x, spot.y)
+				exec(t, db, "UPDATE city SET tile_id=(SELECT id FROM map_tile WHERE world_id=? AND x=? AND y=?) WHERE id=?", f.world, spot.x, spot.y, spot.home.City)
+			}
+			g16Roster(t, f, a, 4, 0)
+			g16Roster(t, f, fort, 2, 0)
+			enemy := 4
+			if mode == "lost-while-stationed" {
+				enemy = 10
+			}
+			exec(t, db, "UPDATE city_building SET level=5 WHERE city_id=? AND slot_no=2", c.City)
+			g16Roster(t, f, c, enemy, 2)
+			cmd := ReinforcementCommand{Request: "g16-aid", Action: "send", Alliance: ab.Alliance, Peer: fort.City, Code: "obs_shield", Quantity: 4}
+			q, err := f.s.PreviewReinforcement(ctx, a, cmd)
+			if err != nil || q.Seconds != 2400 {
+				t.Fatal(q, err)
+			}
+			capital := cmd
+			capital.Peer, capital.Request = b.City, "g16-capital"
+			cq, err := f.s.PreviewReinforcement(ctx, a, capital)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd.Quote, capital.Quote = q.Version, cq.Version
+			team, err := f.s.ChangeReinforcement(ctx, a, cmd)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = f.s.ChangeReinforcement(ctx, a, capital); !errors.Is(err, ErrConflict) {
+				t.Fatal(err)
+			}
+			if _, err = f.s.ChangeAlliance(ctx, b, AllianceCommand{Request: "g16-aid-leave", Action: "leave", Alliance: ab.Alliance, Peer: a.City}); !errors.Is(err, ErrConflict) {
+				t.Fatal(err)
+			}
+			if mode != "lost-in-transit" {
+				f.clock.Store(team.Arrival.Unix())
+			}
+			sel := marchSelectionFor(t, f, fort.City, 0)
+			sel.Code, sel.Mode = "", modeSiege
+			sel.Troops = []MarchTroopSelection{{"obs_shield", int64(enemy)}, {"obs_light_cav", 2}}
+			siege, wake := g16Attack(t, f, c, sel, "g16-counter")
+			f.clock.Store(siege.Preview.Arrival.Unix())
+			if err = f.s.HandleWake(ctx, wake); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "defense-recall" {
+				if n := scalar(t, db, "SELECT SUM(quantity) FROM city_troop WHERE city_id=?", fort.City); n != 1 {
+					t.Fatal(n)
+				}
+				if n := scalar(t, db, "SELECT reinforcement_id FROM battle_report WHERE march_id=?", siege.MarchID); n != team.ID {
+					t.Fatal(n)
+				}
+				if n := scalar(t, db, "SELECT quantity FROM city_reinforcement WHERE id=?", team.ID); n != 2 {
+					t.Fatal(n)
+				}
+				recall := ReinforcementCommand{Request: "g16-recall", Action: "recall", Alliance: ab.Alliance, Peer: a.City, Team: team.ID}
+				team, err = f.s.ChangeReinforcement(ctx, fort, recall)
+				if err != nil || team.Status != "returning" {
+					t.Fatal(team, err)
+				}
+			} else {
+				if n := scalar(t, db, "SELECT occupation_report_id FROM city WHERE id=?", fort.City); n == 0 {
+					t.Fatal(n)
+				}
+				if newOwner, err := f.s.Reinforcements(ctx, TrainingTarget{World: f.world, City: fort.City, Player: c.Player}); err != nil || len(newOwner) != 0 {
+					t.Fatal(newOwner, err)
+				}
+				current, err := f.s.Reinforcements(ctx, a)
+				if err != nil || len(current) != 1 || current[0].Status != "target_occupied" {
+					t.Fatal(current, err)
+				}
+			}
+			rate := scalar(t, db, "SELECT crop_rate FROM city_mist_stock WHERE city_id=?", a.City)
+			aidWake := hcEvent(t, f, team.ID, 6)
+			f.clock.Store(team.Return.Unix())
+			for range 2 {
+				if err = f.s.HandleWake(ctx, aidWake); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var want int64
+			switch mode {
+			case "defense-recall":
+				want = 2
+			case "lost-in-transit":
+				want = 4
+			}
+			if n := scalar(t, db, "SELECT COALESCE(SUM(quantity),0) FROM city_troop WHERE city_id=?", a.City); n != want {
+				t.Fatal(n, want)
+			}
+			if n := scalar(t, db, "SELECT crop_rate FROM city_mist_stock WHERE city_id=?", a.City); n != rate+(4-want)*1000000 {
+				t.Fatal(n, rate, want)
+			}
+			if n := scalar(t, db, "SELECT COUNT(*) FROM city_reinforcement WHERE id=? AND settled_at=return_at AND active_alliance_id IS NULL", team.ID); n != 1 {
+				t.Fatal(n)
+			}
+			if _, err = f.s.ChangeAlliance(ctx, b, AllianceCommand{Request: "g16-aid-leave", Action: "leave", Alliance: ab.Alliance, Peer: a.City}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

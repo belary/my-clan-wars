@@ -66,11 +66,12 @@ type OperationPlan struct {
 }
 
 type OperationView struct {
-	Now      time.Time       `json:"now"`
-	Member   int64           `json:"member_id,string"`
-	Alliance int64           `json:"alliance_id,string,omitempty"`
-	Partner  int64           `json:"partner_id,string,omitempty"`
-	Plans    []OperationPlan `json:"plans"`
+	Now        time.Time       `json:"now"`
+	Member     int64           `json:"member_id,string"`
+	Alliance   int64           `json:"alliance_id,string,omitempty"`
+	Partner    int64           `json:"partner_id,string,omitempty"`
+	Plans      []OperationPlan `json:"plans"`
+	AidTargets []AllianceCity  `json:"aid_targets,omitempty"`
 }
 
 func operationMembership(ctx context.Context, tx *sql.Tx, world, member int64) (alliance, partner int64, err error) {
@@ -305,6 +306,10 @@ func (s *GameService) Operations(ctx context.Context, t TrainingTarget) (Operati
 	}
 	out.Alliance, out.Partner, err = operationMembership(ctx, tx, t.World, out.Member)
 	if err != nil || out.Alliance == 0 {
+		return out, err
+	}
+	out.AidTargets, err = reinforcementTargets(ctx, tx, t.World, out.Partner)
+	if err != nil {
 		return out, err
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT p.id,p.creator_member_id,p.cancelled_at IS NOT NULL,

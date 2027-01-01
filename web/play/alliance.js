@@ -2,7 +2,7 @@
 
 let alliancePanel
 const allianceDialog=document.getElementById('allianceDialog')
-const allianceStatus={outbound:'去程',stationed:'驻防',wiped:'全灭，待结束补给',returning:'返程',settled:'已结清'}
+const allianceStatus={outbound:'去程',stationed:'驻防',wiped:'全灭，待结束补给',target_occupied:'目标已易主，停止协防',returning:'返程',settled:'已结清'}
 const allianceDate=at=>new Date(at).toLocaleString('zh-CN',{hour12:false})
 const capitalLabel=c=>c.city_name+'（'+c.x+', '+c.y+'）'
 
@@ -99,27 +99,36 @@ function renderAlliance(){
  $('allianceNameFields').hidden=!!a
  $('allianceInvite').textContent=a?'邀请':'建盟并邀请'
  $('allianceInvite').disabled=!s.target
+ const targets=s.operations?.aid_targets||[]
+ const destination=$('reinforcementDestination')
+ if(JSON.stringify(targets.map(c=>c.city_id))!==JSON.stringify([...destination.options].map(o=>o.value))){
+  const chosen=destination.value
+  destination.replaceChildren(...targets.map(c=>new Option(capitalLabel(c),c.city_id)))
+  if(targets.some(c=>c.city_id===chosen))destination.value=chosen
+  clearReinforcementQuote()
+ }
  const troops=online.city.garrison||[]
  const select=$('reinforcementTroop'), selected=select.value
  if(JSON.stringify(troops.map(t=>t.troop_code))!==JSON.stringify([...select.options].map(o=>o.value))){
   select.replaceChildren(...troops.map(t=>new Option(battleTroopName(t.troop_code),t.troop_code)))
   if(troops.some(t=>t.troop_code===selected))select.value=selected
  }
- $('reinforcementForm').hidden=!capital||busy||!a?.partner||active||!troops.length
+ $('reinforcementForm').hidden=!capital||busy||!targets.length||active||!troops.length
  $('reinforcementSend').disabled=!s.quote
  for(const team of s.teams||[]){
-  const item=document.createElement('article'),own=team.source_city_id===online.city.id
+  const item=document.createElement('article'),own=team.sent_by_me
   const remaining=team.status==='settled'?'归队 '+team.remaining:'余兵 '+team.remaining
   const total='派出 '+team.initial+' · '+remaining+' · 阵亡 '+(BigInt(team.initial)-BigInt(team.remaining))
-  allianceLine(item,(own?'派出':'接收')+' '+battleTroopName(team.troop_code)+' · '+allianceStatus[team.status])
+  allianceLine(item,(own?'派出':'接收')+' '+battleTroopName(team.troop_code)+' · '+allianceStatus[team.status]+' · 接收城 '+team.target_name)
   allianceLine(item,total+(own&&team.status!=='settled'?' · 每小时供粮 '+trainingAmount(team.food_per_hour):''))
   if(team.status!=='settled'){
-   const next=team.status==='outbound'?team.arrival_at:team.status==='returning'?team.return_at:team.leave_at
-   const label=team.status==='outbound'?'抵达':team.status==='returning'?'归队':'自动离城'
+   const returning=team.status==='returning'||team.status==='target_occupied'
+   const next=team.status==='outbound'?team.arrival_at:returning?team.return_at:team.leave_at
+   const label=team.status==='outbound'?'抵达':returning?'归队':'自动离城'
    const line=allianceLine(item,'')
    line.dataset.aidTime=next
    line.dataset.aidLabel=label
-   if(team.status==='stationed'||team.status==='wiped')
+   if((team.status==='stationed'||team.status==='wiped')&&online.city.id===(own?team.source_city_id:team.target_city_id))
     allianceButton(item,own?'撤回':'遣返',()=>allianceWrite('/reinforcements',{action:'recall',alliance_id:team.alliance_id,
      peer_city_id:own?team.target_city_id:team.source_city_id,team_id:team.id}),busy)
   }
@@ -158,7 +167,8 @@ function renderOperations(s,busy,capital){
     if(wave.withdrawal)
      allianceLine(item,({target_occupied:'目标易主',source_occupied:'出发城失守',siege_unavailable:'攻城条件变化'})[wave.withdrawal]+' · 未战返程')
     if(wave.status==='returning')allianceLine(item,'预计归队 '+allianceDate(wave.return_at))
-    if(own&&wave.own_report_id&&(wave.source.city_id===online.city.id||capital))
+    const lostSource=!online.guide.cities?.some(city=>city.id===wave.source.city_id)
+    if(own&&wave.own_report_id&&(wave.source.city_id===online.city.id||capital&&lostSource))
      allianceButton(item,'查看本人战报',()=>{
       allianceDialog.close()
       $('dispatch').showModal()
@@ -179,6 +189,19 @@ function renderOperations(s,busy,capital){
       plannedBefore:Date.parse(wave.planned_arrival_at)<Date.parse(other?.planned_arrival_at)})
     },busy||!!march?.pending)
    }
+  }
+  const support=view.aid_targets?.find(target=>target.strategic&&target.city_id===plan.target.city_id)
+  if(support){
+   if(capital&&!s.teams?.some(team=>team.status!=='settled')&&online.city.garrison?.length)
+    allianceButton(item,'派援军',()=>{
+     $('reinforcementDestination').value=support.city_id
+     clearReinforcementQuote()
+     $('reinforcementDestination').focus()
+    },busy)
+   allianceButton(item,'市场补给',()=>{
+    allianceDialog.close()
+    openMarket(marketPanel,support)
+   },busy)
   }
   if(capital&&plan.creator_id===view.member_id&&plan.status==='open')
    allianceButton(item,'取消未出发波次',()=>allianceWrite('/alliance/plans',{action:'cancel',alliance_id:view.alliance_id,plan_id:plan.id}),busy)
@@ -309,16 +332,17 @@ function clearReinforcementQuote(){
  $('reinforcementSend').disabled=true
 }
 $('reinforcementTroop').onchange=clearReinforcementQuote
+$('reinforcementDestination').onchange=clearReinforcementQuote
 $('reinforcementQuantity').oninput=clearReinforcementQuote
 $('reinforcementPreview').onclick=async()=>{
  const s=alliancePanel,a=s.view?.current,quantity=$('reinforcementQuantity')
  if(!a?.partner||!quantity.reportValidity()||! /^[1-9][0-9]*$/.test(quantity.value))return
  clearReinforcementQuote()
- const body={action:'send',alliance_id:a.id,peer_city_id:a.partner.city_id,
+ const body={action:'send',alliance_id:a.id,peer_city_id:$('reinforcementDestination').value,
   troop_code:$('reinforcementTroop').value,quantity:quantity.value}
  try{
   const q=await gameAPI(s.path+'/reinforcements/preview',body)
-  if(alliancePanel!==s||quantity.value!==body.quantity||$('reinforcementTroop').value!==body.troop_code)return
+  if(alliancePanel!==s||quantity.value!==body.quantity||$('reinforcementTroop').value!==body.troop_code||$('reinforcementDestination').value!==body.peer_city_id)return
   s.quote={...body,quote:q.quote}
   $('reinforcementTerms').textContent='本城剩 '+q.remaining+' 人 · 单程 '+q.seconds+' 游戏秒 · 每小时供粮 '+trainingAmount(q.food_per_hour)+
    '，按出发人数算到归队。抵达 '+allianceDate(q.arrival_at)+'，自动离城 '+allianceDate(q.leave_at)+'，预计归队 '+allianceDate(q.return_at)+'。'

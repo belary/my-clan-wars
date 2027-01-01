@@ -32,10 +32,11 @@ type AllianceReceipt struct {
 }
 
 type AllianceCity struct {
-	City int64  `json:"city_id,string"`
-	Name string `json:"city_name"`
-	X    int    `json:"x"`
-	Y    int    `json:"y"`
+	Strategic bool   `json:"strategic,omitempty"`
+	City      int64  `json:"city_id,string"`
+	Name      string `json:"city_name"`
+	X         int    `json:"x"`
+	Y         int    `json:"y"`
 }
 
 type AllianceInfo struct {
@@ -422,7 +423,7 @@ func (s *GameService) allianceAttempt(ctx context.Context, t TrainingTarget, pee
 		var capital bool
 		err = tx.QueryRowContext(ctx, `SELECT c.is_capital FROM city c JOIN world_player wp ON wp.id=c.world_player_id
  JOIN player p ON p.id=wp.player_id WHERE c.id=? AND c.world_id=? AND c.status=1 AND wp.status=1 AND p.status=1`, id, t.World).Scan(&capital)
-		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital && !(kind == operationCommand && i == 1) {
+		if errors.Is(err, sql.ErrNoRows) || err == nil && !capital && kind != reinforcementCommand && !(kind == operationCommand && i == 1) {
 			return event{}, ErrForbidden
 		}
 		if err != nil {

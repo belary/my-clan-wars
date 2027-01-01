@@ -30,6 +30,8 @@ func addBattleReinforcement(ctx context.Context, tx *sql.Tx, city int64, s citys
  JOIN alliance l ON l.id=r.alliance_id AND l.world_id=r.world_id AND l.status=1
  JOIN alliance_member a ON a.alliance_id=l.id AND a.world_id=l.world_id AND a.world_player_id=r.source_member_id
  JOIN alliance_member b ON b.alliance_id=l.id AND b.world_id=l.world_id AND b.world_player_id=r.target_member_id
+ JOIN city target ON target.id=r.target_city_id AND target.world_id=r.world_id
+  AND (r.target_occupation_report_id IS NULL OR r.target_occupation_report_id=target.occupation_report_id)
  JOIN city home ON home.id=r.source_city_id AND home.world_id=r.world_id AND home.capital_owner_id=r.source_member_id
  JOIN cfg_troop t ON t.id=r.troop_type_id AND t.ruleset_id=? AND t.faction_id=? AND t.upkeep_crop_per_hour=r.upkeep
  WHERE r.world_id=? AND r.target_city_id=? AND r.target_member_id=? AND r.settled_at IS NULL
