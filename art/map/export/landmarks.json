@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "tile_size_px": [32, 32],
+  "sprites": {
+    "resource.wood": {"file": "sprites/resource-wood.png", "size_px": [36, 33], "footprint_cells": [1, 1], "anchor_px": [18, 27]},
+    "resource.clay": {"file": "sprites/resource-clay.png", "size_px": [42, 36], "footprint_cells": [1, 1], "anchor_px": [21, 25]},
+    "resource.iron": {"file": "sprites/resource-iron.png", "size_px": [38, 36], "footprint_cells": [1, 1], "anchor_px": [19, 26]},
+    "resource.crop": {"file": "sprites/resource-crop.png", "size_px": [52, 41], "footprint_cells": [1, 1], "anchor_px": [25, 29]},
+    "camp.goblin": {"file": "sprites/camp-goblin.png", "size_px": [44, 39], "footprint_cells": [1, 1], "anchor_px": [22, 28]},
+    "camp.bandit": {"file": "sprites/camp-bandit.png", "size_px": [45, 39], "footprint_cells": [1, 1], "anchor_px": [22, 29]},
+    "camp.mine": {"file": "sprites/camp-mine.png", "size_px": [44, 42], "footprint_cells": [1, 1], "anchor_px": [27, 31]},
+    "city.capital": {"file": "sprites/city-capital.png", "size_px": [56, 49], "footprint_cells": [1, 1], "anchor_px": [28, 38], "capital": true},
+    "city.branch": {"file": "sprites/city-branch.png", "size_px": [39, 37], "footprint_cells": [1, 1], "anchor_px": [20, 28], "capital": false},
+    "strategic_city.port": {"file": "sprites/strategic-city-port.png", "size_px": [63, 57], "footprint_cells": [1, 1], "anchor_px": [32, 52], "slot": 1},
+    "strategic_city.fortress": {"file": "sprites/strategic-city-fortress.png", "size_px": [61, 52], "footprint_cells": [1, 1], "anchor_px": [30, 40], "slot": 2},
+    "strategic_city.temple": {"file": "sprites/strategic-city-temple.png", "size_px": [63, 54], "footprint_cells": [1, 1], "anchor_px": [32, 42], "slot": 3}
+  },
+  "sample_source": "../source/mist-world-12x12-slices.aseprite",
+  "sample_size_cells": [12, 12],
+  "sample_slice_size_px": [32, 32],
+  "sample_slice_pivot_px": [16, 16],
+  "landmarks": {
+    "resource.wood": {"slice": "B06 林场", "cell": [1, 5], "layer": "Resources"},
+    "resource.clay": {"slice": "F08 黏土坑", "cell": [5, 7], "layer": "Resources"},
+    "resource.iron": {"slice": "H02 浅铁矿", "cell": [7, 1], "layer": "Resources"},
+    "resource.crop": {"slice": "B11 麦田", "cell": [1, 10], "layer": "Resources"},
+    "camp.goblin": {"slice": "C04 哥布林营地", "cell": [2, 3], "layer": "Encounters"},
+    "camp.bandit": {"slice": "I09 盗匪据点", "cell": [8, 8], "layer": "Encounters"},
+    "camp.mine": {"slice": "L04 废弃矿洞", "cell": [11, 3], "layer": "Encounters"},
+    "city.capital": {"slice": "C09 首都", "cell": [2, 8], "layer": "Settlements"},
+    "city.branch": {"slice": "E03 分城", "cell": [4, 2], "layer": "Settlements"},
+    "strategic_city.port": {"slice": "K09 雾海港口", "cell": [10, 8], "layer": "Strategic cities"},
+    "strategic_city.fortress": {"slice": "J03 古代要塞", "cell": [9, 2], "layer": "Strategic cities"},
+    "strategic_city.temple": {"slice": "F11 远古神殿", "cell": [5, 10], "layer": "Strategic cities"}
+  }
+}
