@@ -1,0 +1,1592 @@
+{
+  "schema_version": 1,
+  "status": "approved_for_repository",
+  "source_image": "../source/demon-atlas/source-atlas.png",
+  "source_image_size_px": [
+    628,
+    500
+  ],
+  "source_native_grid_size_px": [
+    157,
+    125
+  ],
+  "source_scale": 4,
+  "background_rgb": [
+    110,
+    110,
+    110
+  ],
+  "retained_palette_colors": 188,
+  "aseprite_atlas": "../source/demon-atlas.aseprite",
+  "atlas_size_px": [
+    240,
+    160
+  ],
+  "atlas_png": "demon-atlas.png",
+  "preview": "../preview/demon-atlas-numbered.png",
+  "coordinate_convention": "左上角为原点，矩形用 [x, y, 宽, 高]。source_image_* 使用上传截图坐标，source_native_* 使用原生网格坐标。atlas_rect_px 和 anchor_px 均按原生像素记录。",
+  "export_padding_px": 1,
+  "anchor_convention": "anchor_px 相对于独立 PNG 或其同名切片的左上角。地面角色取脚底或底缘，悬浮角色取可见投影中心。投影被遮挡时参考两侧可见边缘。",
+  "visibility_convention": "contacts 中的矩形标记接触或有疑义的源图区间。重叠处每个可见像素只分给一项。",
+  "count": 20,
+  "sprites": [
+    {
+      "number": 1,
+      "id": "red-imp-cleaver",
+      "name_zh": "红色小恶魔",
+      "source_native_rect_px": [
+        16,
+        24,
+        20,
+        21
+      ],
+      "source_image_rect_px": [
+        64,
+        96,
+        80,
+        84
+      ],
+      "visible_size_px": [
+        20,
+        21
+      ],
+      "size_px": [
+        22,
+        23
+      ],
+      "body_native_rect_px": [
+        16,
+        24,
+        20,
+        20
+      ],
+      "anchor_px": [
+        8,
+        19
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        23,
+        42
+      ],
+      "source_image_anchor_px": [
+        92,
+        168
+      ],
+      "atlas_rect_px": [
+        13,
+        8,
+        22,
+        23
+      ],
+      "slice_name": "red-imp-cleaver",
+      "png_file": "demon-atlas/red-imp-cleaver.png",
+      "aseprite_file": "../source/demon-atlas/red-imp-cleaver.aseprite",
+      "opaque_pixels": 244,
+      "body_pixels": 215,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    },
+    {
+      "number": 2,
+      "id": "red-imp-shield",
+      "name_zh": "盾刃小恶魔",
+      "source_native_rect_px": [
+        44,
+        24,
+        18,
+        20
+      ],
+      "source_image_rect_px": [
+        176,
+        96,
+        72,
+        80
+      ],
+      "visible_size_px": [
+        18,
+        20
+      ],
+      "size_px": [
+        20,
+        22
+      ],
+      "body_native_rect_px": [
+        44,
+        24,
+        18,
+        18
+      ],
+      "anchor_px": [
+        8,
+        19
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        51,
+        42
+      ],
+      "source_image_anchor_px": [
+        204,
+        168
+      ],
+      "atlas_rect_px": [
+        62,
+        9,
+        20,
+        22
+      ],
+      "slice_name": "red-imp-shield",
+      "png_file": "demon-atlas/red-imp-shield.png",
+      "aseprite_file": "../source/demon-atlas/red-imp-shield.aseprite",
+      "opaque_pixels": 255,
+      "body_pixels": 219,
+      "visibility": "shadow_contact",
+      "uncertain_regions": false,
+      "contacts": [
+        {
+          "neighbor": 8,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            55,
+            41,
+            5,
+            5
+          ],
+          "source_image_rect_px": [
+            220,
+            164,
+            20,
+            20
+          ],
+          "note": "小恶魔的投影边缘紧邻长镰上端。"
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "id": "winged-demon-trident",
+      "name_zh": "三叉戟翼魔",
+      "source_native_rect_px": [
+        67,
+        17,
+        31,
+        27
+      ],
+      "source_image_rect_px": [
+        268,
+        68,
+        124,
+        108
+      ],
+      "visible_size_px": [
+        31,
+        27
+      ],
+      "size_px": [
+        33,
+        29
+      ],
+      "body_native_rect_px": [
+        67,
+        17,
+        31,
+        21
+      ],
+      "anchor_px": [
+        12,
+        25
+      ],
+      "anchor_basis": "shadow_center",
+      "source_native_anchor_px": [
+        78,
+        41
+      ],
+      "source_image_anchor_px": [
+        312,
+        164
+      ],
+      "atlas_rect_px": [
+        103,
+        5,
+        33,
+        29
+      ],
+      "slice_name": "winged-demon-trident",
+      "png_file": "demon-atlas/winged-demon-trident.png",
+      "aseprite_file": "../source/demon-atlas/winged-demon-trident.aseprite",
+      "opaque_pixels": 371,
+      "body_pixels": 312,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    },
+    {
+      "number": 4,
+      "id": "horned-demon-axeman",
+      "name_zh": "巨斧恶魔",
+      "source_native_rect_px": [
+        101,
+        21,
+        25,
+        26
+      ],
+      "source_image_rect_px": [
+        404,
+        84,
+        100,
+        104
+      ],
+      "visible_size_px": [
+        25,
+        26
+      ],
+      "size_px": [
+        27,
+        28
+      ],
+      "body_native_rect_px": [
+        101,
+        21,
+        25,
+        24
+      ],
+      "anchor_px": [
+        8,
+        23
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        108,
+        43
+      ],
+      "source_image_anchor_px": [
+        432,
+        172
+      ],
+      "atlas_rect_px": [
+        154,
+        6,
+        27,
+        28
+      ],
+      "slice_name": "horned-demon-axeman",
+      "png_file": "demon-atlas/horned-demon-axeman.png",
+      "aseprite_file": "../source/demon-atlas/horned-demon-axeman.aseprite",
+      "opaque_pixels": 409,
+      "body_pixels": 364,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 5,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            120,
+            25,
+            11,
+            9
+          ],
+          "source_image_rect_px": [
+            480,
+            100,
+            44,
+            36
+          ],
+          "note": "巨斧右缘与灰烬兽卷尾相接。按斧头灰色实体和兽尾的红色轮廓分归，共用黑边的归属为估计。"
+        }
+      ]
+    },
+    {
+      "number": 5,
+      "id": "ash-hound",
+      "name_zh": "灰烬兽",
+      "source_native_rect_px": [
+        122,
+        26,
+        29,
+        19
+      ],
+      "source_image_rect_px": [
+        488,
+        104,
+        116,
+        76
+      ],
+      "visible_size_px": [
+        29,
+        19
+      ],
+      "size_px": [
+        31,
+        21
+      ],
+      "body_native_rect_px": [
+        122,
+        26,
+        29,
+        16
+      ],
+      "anchor_px": [
+        16,
+        17
+      ],
+      "anchor_basis": "feet_midpoint",
+      "source_native_anchor_px": [
+        137,
+        42
+      ],
+      "source_image_anchor_px": [
+        548,
+        168
+      ],
+      "atlas_rect_px": [
+        200,
+        9,
+        31,
+        21
+      ],
+      "slice_name": "ash-hound",
+      "png_file": "demon-atlas/ash-hound.png",
+      "aseprite_file": "../source/demon-atlas/ash-hound.aseprite",
+      "opaque_pixels": 339,
+      "body_pixels": 283,
+      "visibility": "partial_occlusion",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 4,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            120,
+            25,
+            11,
+            9
+          ],
+          "source_image_rect_px": [
+            480,
+            100,
+            44,
+            36
+          ],
+          "note": "巨斧右缘与灰烬兽卷尾相接。按斧头灰色实体和兽尾的红色轮廓分归，共用黑边的归属为估计。"
+        },
+        {
+          "neighbor": 6,
+          "kind": "partial_occlusion",
+          "source_native_rect_px": [
+            133,
+            37,
+            10,
+            9
+          ],
+          "source_image_rect_px": [
+            532,
+            148,
+            40,
+            36
+          ],
+          "note": "火焰尖端叠过灰烬兽腹下和脚边投影。火焰、兽腿及投影的可见部分照原图分离。"
+        }
+      ]
+    },
+    {
+      "number": 6,
+      "id": "flaming-skull",
+      "name_zh": "火焰骷髅",
+      "source_native_rect_px": [
+        130,
+        38,
+        15,
+        30
+      ],
+      "source_image_rect_px": [
+        520,
+        152,
+        60,
+        120
+      ],
+      "visible_size_px": [
+        15,
+        30
+      ],
+      "size_px": [
+        17,
+        32
+      ],
+      "body_native_rect_px": [
+        131,
+        38,
+        13,
+        22
+      ],
+      "anchor_px": [
+        8,
+        28
+      ],
+      "anchor_basis": "shadow_center",
+      "source_native_anchor_px": [
+        137,
+        65
+      ],
+      "source_image_anchor_px": [
+        548,
+        260
+      ],
+      "atlas_rect_px": [
+        15,
+        44,
+        17,
+        32
+      ],
+      "slice_name": "flaming-skull",
+      "png_file": "demon-atlas/flaming-skull.png",
+      "aseprite_file": "../source/demon-atlas/flaming-skull.aseprite",
+      "opaque_pixels": 240,
+      "body_pixels": 190,
+      "visibility": "partial_occlusion",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 5,
+          "kind": "partial_occlusion",
+          "source_native_rect_px": [
+            133,
+            37,
+            10,
+            9
+          ],
+          "source_image_rect_px": [
+            532,
+            148,
+            40,
+            36
+          ],
+          "note": "火焰尖端叠过灰烬兽腹下和脚边投影。火焰、兽腿及投影的可见部分照原图分离。"
+        },
+        {
+          "neighbor": 15,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            130,
+            65,
+            15,
+            4
+          ],
+          "source_image_rect_px": [
+            520,
+            260,
+            60,
+            16
+          ],
+          "note": "火焰骷髅的地面投影贴近飞蝠头角。"
+        }
+      ]
+    },
+    {
+      "number": 7,
+      "id": "twin-cleaver-demon",
+      "name_zh": "双刃恶魔战士",
+      "source_native_rect_px": [
+        5,
+        46,
+        44,
+        24
+      ],
+      "source_image_rect_px": [
+        20,
+        184,
+        176,
+        96
+      ],
+      "visible_size_px": [
+        44,
+        24
+      ],
+      "size_px": [
+        46,
+        26
+      ],
+      "body_native_rect_px": [
+        5,
+        46,
+        44,
+        23
+      ],
+      "anchor_px": [
+        19,
+        21
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        23,
+        66
+      ],
+      "source_image_anchor_px": [
+        92,
+        264
+      ],
+      "atlas_rect_px": [
+        49,
+        47,
+        46,
+        26
+      ],
+      "slice_name": "twin-cleaver-demon",
+      "png_file": "demon-atlas/twin-cleaver-demon.png",
+      "aseprite_file": "../source/demon-atlas/twin-cleaver-demon.aseprite",
+      "opaque_pixels": 513,
+      "body_pixels": 468,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 8,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            44,
+            60,
+            7,
+            8
+          ],
+          "source_image_rect_px": [
+            176,
+            240,
+            28,
+            32
+          ],
+          "note": "恶魔战士右刀尖与镰刀战士左侧蓝色护手贴连。保留可见刃面，按色阶分配共享黑边。"
+        }
+      ]
+    },
+    {
+      "number": 8,
+      "id": "blue-demon-scythe",
+      "name_zh": "镰刀恶魔战士",
+      "source_native_rect_px": [
+        41,
+        42,
+        32,
+        28
+      ],
+      "source_image_rect_px": [
+        164,
+        168,
+        128,
+        112
+      ],
+      "visible_size_px": [
+        32,
+        28
+      ],
+      "size_px": [
+        34,
+        30
+      ],
+      "body_native_rect_px": [
+        41,
+        42,
+        32,
+        26
+      ],
+      "anchor_px": [
+        13,
+        25
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        53,
+        66
+      ],
+      "source_image_anchor_px": [
+        212,
+        264
+      ],
+      "atlas_rect_px": [
+        103,
+        45,
+        34,
+        30
+      ],
+      "slice_name": "blue-demon-scythe",
+      "png_file": "demon-atlas/blue-demon-scythe.png",
+      "aseprite_file": "../source/demon-atlas/blue-demon-scythe.aseprite",
+      "opaque_pixels": 405,
+      "body_pixels": 362,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 2,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            55,
+            41,
+            5,
+            5
+          ],
+          "source_image_rect_px": [
+            220,
+            164,
+            20,
+            20
+          ],
+          "note": "小恶魔的投影边缘紧邻长镰上端。"
+        },
+        {
+          "neighbor": 7,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            44,
+            60,
+            7,
+            8
+          ],
+          "source_image_rect_px": [
+            176,
+            240,
+            28,
+            32
+          ],
+          "note": "恶魔战士右刀尖与镰刀战士左侧蓝色护手贴连。保留可见刃面，按色阶分配共享黑边。"
+        },
+        {
+          "neighbor": 9,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            68,
+            46,
+            8,
+            8
+          ],
+          "source_image_rect_px": [
+            272,
+            184,
+            32,
+            32
+          ],
+          "note": "镰刀尖压在蓝冠飞行恶魔的左翼与头角边。刀尖处的黑边归属为估计。"
+        },
+        {
+          "neighbor": 12,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            47,
+            67,
+            12,
+            5
+          ],
+          "source_image_rect_px": [
+            188,
+            268,
+            48,
+            20
+          ],
+          "note": "镰刀战士脚下投影贴近悬浮巨口怪顶部。"
+        }
+      ]
+    },
+    {
+      "number": 9,
+      "id": "blue-horned-winged-demon",
+      "name_zh": "蓝冠飞行恶魔",
+      "source_native_rect_px": [
+        65,
+        45,
+        24,
+        25
+      ],
+      "source_image_rect_px": [
+        260,
+        180,
+        96,
+        100
+      ],
+      "visible_size_px": [
+        24,
+        25
+      ],
+      "size_px": [
+        26,
+        27
+      ],
+      "body_native_rect_px": [
+        65,
+        45,
+        24,
+        23
+      ],
+      "anchor_px": [
+        13,
+        23
+      ],
+      "anchor_basis": "shadow_center",
+      "source_native_anchor_px": [
+        77,
+        67
+      ],
+      "source_image_anchor_px": [
+        308,
+        268
+      ],
+      "atlas_rect_px": [
+        155,
+        46,
+        26,
+        27
+      ],
+      "slice_name": "blue-horned-winged-demon",
+      "png_file": "demon-atlas/blue-horned-winged-demon.png",
+      "aseprite_file": "../source/demon-atlas/blue-horned-winged-demon.aseprite",
+      "opaque_pixels": 322,
+      "body_pixels": 277,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 8,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            68,
+            46,
+            8,
+            8
+          ],
+          "source_image_rect_px": [
+            272,
+            184,
+            32,
+            32
+          ],
+          "note": "镰刀尖压在蓝冠飞行恶魔的左翼与头角边。刀尖处的黑边归属为估计。"
+        },
+        {
+          "neighbor": 13,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            74,
+            66,
+            14,
+            6
+          ],
+          "source_image_rect_px": [
+            296,
+            264,
+            56,
+            24
+          ],
+          "note": "蓝冠飞行恶魔的卷尾及投影贴近巨斧怪两角，右角尖与尾缘的交界存在不确定性。"
+        }
+      ]
+    },
+    {
+      "number": 10,
+      "id": "horned-slime",
+      "name_zh": "角冠史莱姆",
+      "source_native_rect_px": [
+        98,
+        52,
+        23,
+        17
+      ],
+      "source_image_rect_px": [
+        392,
+        208,
+        92,
+        68
+      ],
+      "visible_size_px": [
+        23,
+        17
+      ],
+      "size_px": [
+        25,
+        19
+      ],
+      "body_native_rect_px": [
+        98,
+        52,
+        23,
+        14
+      ],
+      "anchor_px": [
+        12,
+        14
+      ],
+      "anchor_basis": "base",
+      "source_native_anchor_px": [
+        109,
+        65
+      ],
+      "source_image_anchor_px": [
+        436,
+        260
+      ],
+      "atlas_rect_px": [
+        203,
+        50,
+        25,
+        19
+      ],
+      "slice_name": "horned-slime",
+      "png_file": "demon-atlas/horned-slime.png",
+      "aseprite_file": "../source/demon-atlas/horned-slime.aseprite",
+      "opaque_pixels": 254,
+      "body_pixels": 213,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    },
+    {
+      "number": 11,
+      "id": "crimson-tentacle-monster",
+      "name_zh": "绯红触手怪",
+      "source_native_rect_px": [
+        13,
+        73,
+        20,
+        18
+      ],
+      "source_image_rect_px": [
+        52,
+        292,
+        80,
+        72
+      ],
+      "visible_size_px": [
+        20,
+        18
+      ],
+      "size_px": [
+        22,
+        20
+      ],
+      "body_native_rect_px": [
+        13,
+        73,
+        20,
+        15
+      ],
+      "anchor_px": [
+        11,
+        15
+      ],
+      "anchor_basis": "base",
+      "source_native_anchor_px": [
+        23,
+        87
+      ],
+      "source_image_anchor_px": [
+        92,
+        348
+      ],
+      "atlas_rect_px": [
+        13,
+        90,
+        22,
+        20
+      ],
+      "slice_name": "crimson-tentacle-monster",
+      "png_file": "demon-atlas/crimson-tentacle-monster.png",
+      "aseprite_file": "../source/demon-atlas/crimson-tentacle-monster.aseprite",
+      "opaque_pixels": 226,
+      "body_pixels": 189,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 16,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            23,
+            85,
+            7,
+            6
+          ],
+          "source_image_rect_px": [
+            92,
+            340,
+            28,
+            24
+          ],
+          "note": "长枪尖端穿过绯红触手怪下方的投影。两者交界处沿枪杆连续线分配像素。"
+        }
+      ]
+    },
+    {
+      "number": 12,
+      "id": "floating-maw",
+      "name_zh": "悬浮巨口怪",
+      "source_native_rect_px": [
+        44,
+        70,
+        16,
+        20
+      ],
+      "source_image_rect_px": [
+        176,
+        280,
+        64,
+        80
+      ],
+      "visible_size_px": [
+        16,
+        20
+      ],
+      "size_px": [
+        18,
+        22
+      ],
+      "body_native_rect_px": [
+        46,
+        70,
+        14,
+        14
+      ],
+      "anchor_px": [
+        8,
+        18
+      ],
+      "anchor_basis": "shadow_center",
+      "source_native_anchor_px": [
+        51,
+        87
+      ],
+      "source_image_anchor_px": [
+        204,
+        348
+      ],
+      "atlas_rect_px": [
+        63,
+        89,
+        18,
+        22
+      ],
+      "slice_name": "floating-maw",
+      "png_file": "demon-atlas/floating-maw.png",
+      "aseprite_file": "../source/demon-atlas/floating-maw.aseprite",
+      "opaque_pixels": 194,
+      "body_pixels": 135,
+      "visibility": "shadow_contact",
+      "uncertain_regions": false,
+      "contacts": [
+        {
+          "neighbor": 8,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            47,
+            67,
+            12,
+            5
+          ],
+          "source_image_rect_px": [
+            188,
+            268,
+            48,
+            20
+          ],
+          "note": "镰刀战士脚下投影贴近悬浮巨口怪顶部。"
+        }
+      ]
+    },
+    {
+      "number": 13,
+      "id": "horned-great-axe-brute",
+      "name_zh": "角盔巨斧怪",
+      "source_native_rect_px": [
+        66,
+        68,
+        30,
+        22
+      ],
+      "source_image_rect_px": [
+        264,
+        272,
+        120,
+        88
+      ],
+      "visible_size_px": [
+        30,
+        22
+      ],
+      "size_px": [
+        32,
+        24
+      ],
+      "body_native_rect_px": [
+        66,
+        68,
+        30,
+        20
+      ],
+      "anchor_px": [
+        10,
+        19
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        75,
+        86
+      ],
+      "source_image_anchor_px": [
+        300,
+        344
+      ],
+      "atlas_rect_px": [
+        104,
+        88,
+        32,
+        24
+      ],
+      "slice_name": "horned-great-axe-brute",
+      "png_file": "demon-atlas/horned-great-axe-brute.png",
+      "aseprite_file": "../source/demon-atlas/horned-great-axe-brute.aseprite",
+      "opaque_pixels": 382,
+      "body_pixels": 339,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 9,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            74,
+            66,
+            14,
+            6
+          ],
+          "source_image_rect_px": [
+            296,
+            264,
+            56,
+            24
+          ],
+          "note": "蓝冠飞行恶魔的卷尾及投影贴近巨斧怪两角，右角尖与尾缘的交界存在不确定性。"
+        },
+        {
+          "neighbor": 18,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            70,
+            87,
+            13,
+            5
+          ],
+          "source_image_rect_px": [
+            280,
+            348,
+            52,
+            20
+          ],
+          "note": "巨斧怪脚下投影贴近黑甲骑兵的头盔角。"
+        }
+      ]
+    },
+    {
+      "number": 14,
+      "id": "dusky-one-eye-tentacle",
+      "name_zh": "灰紫独眼触手怪",
+      "source_native_rect_px": [
+        103,
+        73,
+        16,
+        15
+      ],
+      "source_image_rect_px": [
+        412,
+        292,
+        64,
+        60
+      ],
+      "visible_size_px": [
+        16,
+        15
+      ],
+      "size_px": [
+        18,
+        17
+      ],
+      "body_native_rect_px": [
+        104,
+        73,
+        15,
+        13
+      ],
+      "anchor_px": [
+        8,
+        13
+      ],
+      "anchor_basis": "base",
+      "source_native_anchor_px": [
+        110,
+        85
+      ],
+      "source_image_anchor_px": [
+        440,
+        340
+      ],
+      "atlas_rect_px": [
+        159,
+        91,
+        18,
+        17
+      ],
+      "slice_name": "dusky-one-eye-tentacle",
+      "png_file": "demon-atlas/dusky-one-eye-tentacle.png",
+      "aseprite_file": "../source/demon-atlas/dusky-one-eye-tentacle.aseprite",
+      "opaque_pixels": 141,
+      "body_pixels": 110,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    },
+    {
+      "number": 15,
+      "id": "red-demon-bat",
+      "name_zh": "红色飞蝠",
+      "source_native_rect_px": [
+        125,
+        66,
+        22,
+        21
+      ],
+      "source_image_rect_px": [
+        500,
+        264,
+        88,
+        84
+      ],
+      "visible_size_px": [
+        22,
+        21
+      ],
+      "size_px": [
+        24,
+        23
+      ],
+      "body_native_rect_px": [
+        125,
+        66,
+        22,
+        11
+      ],
+      "anchor_px": [
+        13,
+        19
+      ],
+      "anchor_basis": "shadow_center",
+      "source_native_anchor_px": [
+        137,
+        84
+      ],
+      "source_image_anchor_px": [
+        548,
+        336
+      ],
+      "atlas_rect_px": [
+        204,
+        88,
+        24,
+        23
+      ],
+      "slice_name": "red-demon-bat",
+      "png_file": "demon-atlas/red-demon-bat.png",
+      "aseprite_file": "../source/demon-atlas/red-demon-bat.aseprite",
+      "opaque_pixels": 195,
+      "body_pixels": 136,
+      "visibility": "shadow_contact",
+      "uncertain_regions": false,
+      "contacts": [
+        {
+          "neighbor": 6,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            130,
+            65,
+            15,
+            4
+          ],
+          "source_image_rect_px": [
+            520,
+            260,
+            60,
+            16
+          ],
+          "note": "火焰骷髅的地面投影贴近飞蝠头角。"
+        }
+      ]
+    },
+    {
+      "number": 16,
+      "id": "black-armored-spearman",
+      "name_zh": "黑甲长枪兵",
+      "source_native_rect_px": [
+        13,
+        88,
+        17,
+        32
+      ],
+      "source_image_rect_px": [
+        52,
+        352,
+        68,
+        128
+      ],
+      "visible_size_px": [
+        17,
+        32
+      ],
+      "size_px": [
+        19,
+        34
+      ],
+      "body_native_rect_px": [
+        14,
+        88,
+        16,
+        30
+      ],
+      "anchor_px": [
+        8,
+        29
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        20,
+        116
+      ],
+      "source_image_anchor_px": [
+        80,
+        464
+      ],
+      "atlas_rect_px": [
+        14,
+        123,
+        19,
+        34
+      ],
+      "slice_name": "black-armored-spearman",
+      "png_file": "demon-atlas/black-armored-spearman.png",
+      "aseprite_file": "../source/demon-atlas/black-armored-spearman.aseprite",
+      "opaque_pixels": 307,
+      "body_pixels": 266,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 11,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            23,
+            85,
+            7,
+            6
+          ],
+          "source_image_rect_px": [
+            92,
+            340,
+            28,
+            24
+          ],
+          "note": "长枪尖端穿过绯红触手怪下方的投影。两者交界处沿枪杆连续线分配像素。"
+        }
+      ]
+    },
+    {
+      "number": 17,
+      "id": "black-armored-shieldguard",
+      "name_zh": "黑甲盾卫",
+      "source_native_rect_px": [
+        37,
+        97,
+        19,
+        23
+      ],
+      "source_image_rect_px": [
+        148,
+        388,
+        76,
+        92
+      ],
+      "visible_size_px": [
+        19,
+        23
+      ],
+      "size_px": [
+        21,
+        25
+      ],
+      "body_native_rect_px": [
+        37,
+        97,
+        19,
+        20
+      ],
+      "anchor_px": [
+        10,
+        20
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        46,
+        116
+      ],
+      "source_image_anchor_px": [
+        184,
+        464
+      ],
+      "atlas_rect_px": [
+        61,
+        127,
+        21,
+        25
+      ],
+      "slice_name": "black-armored-shieldguard",
+      "png_file": "demon-atlas/black-armored-shieldguard.png",
+      "aseprite_file": "../source/demon-atlas/black-armored-shieldguard.aseprite",
+      "opaque_pixels": 319,
+      "body_pixels": 278,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    },
+    {
+      "number": 18,
+      "id": "black-armored-rider",
+      "name_zh": "黑甲骑兵",
+      "source_native_rect_px": [
+        61,
+        90,
+        38,
+        30
+      ],
+      "source_image_rect_px": [
+        244,
+        360,
+        152,
+        120
+      ],
+      "visible_size_px": [
+        38,
+        30
+      ],
+      "size_px": [
+        40,
+        32
+      ],
+      "body_native_rect_px": [
+        61,
+        90,
+        38,
+        27
+      ],
+      "anchor_px": [
+        15,
+        27
+      ],
+      "anchor_basis": "mount_feet",
+      "source_native_anchor_px": [
+        75,
+        116
+      ],
+      "source_image_anchor_px": [
+        300,
+        464
+      ],
+      "atlas_rect_px": [
+        100,
+        124,
+        40,
+        32
+      ],
+      "slice_name": "black-armored-rider",
+      "png_file": "demon-atlas/black-armored-rider.png",
+      "aseprite_file": "../source/demon-atlas/black-armored-rider.aseprite",
+      "opaque_pixels": 621,
+      "body_pixels": 565,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 13,
+          "kind": "shadow_contact",
+          "source_native_rect_px": [
+            70,
+            87,
+            13,
+            5
+          ],
+          "source_image_rect_px": [
+            280,
+            348,
+            52,
+            20
+          ],
+          "note": "巨斧怪脚下投影贴近黑甲骑兵的头盔角。"
+        },
+        {
+          "neighbor": 19,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            94,
+            108,
+            10,
+            8
+          ],
+          "source_image_rect_px": [
+            376,
+            432,
+            40,
+            32
+          ],
+          "note": "骑兵右伸武器贴住岩石巨人的左浮臂。保留有色刃缘和浮臂轮廓，共用黑边的归属为估计。"
+        }
+      ],
+      "grouping_note": "一张骑乘精灵，含黑甲骑手、前方带角坐骑与右伸武器。"
+    },
+    {
+      "number": 19,
+      "id": "volcanic-rock-golem",
+      "name_zh": "熔岩岩石巨人",
+      "source_native_rect_px": [
+        97,
+        89,
+        32,
+        31
+      ],
+      "source_image_rect_px": [
+        388,
+        356,
+        128,
+        124
+      ],
+      "visible_size_px": [
+        32,
+        31
+      ],
+      "size_px": [
+        34,
+        33
+      ],
+      "body_native_rect_px": [
+        97,
+        89,
+        32,
+        28
+      ],
+      "anchor_px": [
+        16,
+        28
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        112,
+        116
+      ],
+      "source_image_anchor_px": [
+        448,
+        464
+      ],
+      "atlas_rect_px": [
+        151,
+        123,
+        34,
+        33
+      ],
+      "slice_name": "volcanic-rock-golem",
+      "png_file": "demon-atlas/volcanic-rock-golem.png",
+      "aseprite_file": "../source/demon-atlas/volcanic-rock-golem.aseprite",
+      "opaque_pixels": 576,
+      "body_pixels": 510,
+      "visibility": "uncertain_contact",
+      "uncertain_regions": true,
+      "contacts": [
+        {
+          "neighbor": 18,
+          "kind": "uncertain_shared_outline",
+          "source_native_rect_px": [
+            94,
+            108,
+            10,
+            8
+          ],
+          "source_image_rect_px": [
+            376,
+            432,
+            40,
+            32
+          ],
+          "note": "骑兵右伸武器贴住岩石巨人的左浮臂。保留有色刃缘和浮臂轮廓，共用黑边的归属为估计。"
+        }
+      ],
+      "grouping_note": "含躯干、左右浮臂、可见脚部和地面投影。"
+    },
+    {
+      "number": 20,
+      "id": "golden-orb-warlock",
+      "name_zh": "金球法杖术士",
+      "source_native_rect_px": [
+        129,
+        94,
+        21,
+        26
+      ],
+      "source_image_rect_px": [
+        516,
+        376,
+        84,
+        104
+      ],
+      "visible_size_px": [
+        21,
+        26
+      ],
+      "size_px": [
+        23,
+        28
+      ],
+      "body_native_rect_px": [
+        129,
+        94,
+        21,
+        24
+      ],
+      "anchor_px": [
+        11,
+        23
+      ],
+      "anchor_basis": "feet",
+      "source_native_anchor_px": [
+        139,
+        116
+      ],
+      "source_image_anchor_px": [
+        556,
+        464
+      ],
+      "atlas_rect_px": [
+        204,
+        126,
+        23,
+        28
+      ],
+      "slice_name": "golden-orb-warlock",
+      "png_file": "demon-atlas/golden-orb-warlock.png",
+      "aseprite_file": "../source/demon-atlas/golden-orb-warlock.aseprite",
+      "opaque_pixels": 347,
+      "body_pixels": 307,
+      "visibility": "separate",
+      "uncertain_regions": false,
+      "contacts": []
+    }
+  ],
+  "provenance": {
+    "source_type": "user_supplied_image_attachment",
+    "source_attachment": "codex-clipboard-12e139ca-6ab1-43f8-8850-b3b4bad5ca0b.png",
+    "source_sha256": "a183cb54ec482775e94ca6ae4092302dda07001df49937c58478638051072a8c",
+    "authorization_record": "用户确认本批素材可纳入项目仓库并推送至该仓库远端。",
+    "author": null,
+    "license_identifier": null
+  }
+}
