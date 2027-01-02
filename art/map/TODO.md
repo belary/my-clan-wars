@@ -11,8 +11,12 @@
 ## 世界地标首批样例 · 画风已确认
 
 - [x] 更新首都、分城、古代要塞、远古神殿和雾海港口，交付[原版与新版对比](preview/mist-world-landmarks-comparison.png)、[整图](preview/mist-world-12x12.png)及[重拼验证图](preview/mist-world-12x12-recomposition.png)。已核对样例地图缩放与透明精灵边界。
-- [ ] 画风确认后，按[实际建筑配置](../../docs/design/economy-levels-v0.1.csv)扩充城内独立素材。优先考虑主楼（`main`）、农场（`crop`）、磨坊（`mill`）、仓库（`warehouse`）、市场（`market`）、兵营（`barracks`）和马厩（`stable`）。配置中农场与磨坊是独立类型。「民居」留作视觉参考，正式建筑素材依配置映射。兵营用训练场或军械架，马厩用马栏与料槽区分。
-- [ ] 画风确认后，市场场景先制作果蔬摊、货物摊、武器摊和手推车四类装饰。其余参考样式留作后续美术候选。
+
+## 城内建筑与市场装饰 · 已验收
+
+- [x] 按[实际建筑配置](../../docs/design/economy-levels-v0.1.csv)为 25 个现有类型绘制[独立建筑精灵](preview/mist-city-buildings.png)。农场和磨坊独立出图，英雄宅邸采用木构民居外观。
+- [x] 绘制果蔬摊、货物摊、武器摊和手推车，完成[市场搭配预览](preview/mist-market-decorations.png)。其余参考样式留作后续美术候选。
+- [x] 核对 Aseprite 图层、切片、透明 PNG 与锚点，完成两份图集的逐像素重拼验证。
 
 ## P0 · 首局地图必须具备的素材
 

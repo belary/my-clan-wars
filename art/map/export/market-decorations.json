@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "source": "../source/mist-market-decorations.aseprite",
+  "sheet_size_px": [
+    144,
+    36
+  ],
+  "sprites": {
+    "fruit-stall": {
+      "name": "果蔬摊",
+      "file": "decorations/fruit-stall.png",
+      "size_px": [
+        36,
+        36
+      ],
+      "anchor_px": [
+        18,
+        29
+      ],
+      "source_rect_px": [
+        0,
+        0,
+        36,
+        36
+      ]
+    },
+    "goods-stall": {
+      "name": "货物摊",
+      "file": "decorations/goods-stall.png",
+      "size_px": [
+        36,
+        36
+      ],
+      "anchor_px": [
+        18,
+        29
+      ],
+      "source_rect_px": [
+        36,
+        0,
+        36,
+        36
+      ]
+    },
+    "arms-stall": {
+      "name": "武器摊",
+      "file": "decorations/arms-stall.png",
+      "size_px": [
+        36,
+        36
+      ],
+      "anchor_px": [
+        18,
+        29
+      ],
+      "source_rect_px": [
+        72,
+        0,
+        36,
+        36
+      ]
+    },
+    "handcart": {
+      "name": "手推车",
+      "file": "decorations/handcart.png",
+      "size_px": [
+        36,
+        36
+      ],
+      "anchor_px": [
+        18,
+        29
+      ],
+      "source_rect_px": [
+        108,
+        0,
+        36,
+        36
+      ]
+    }
+  }
+}

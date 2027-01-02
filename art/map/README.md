@@ -2,9 +2,9 @@
 
 | 路径 | 内容 |
 | --- | --- |
-| [source/](source/) | V3 Tileset 和带地标切片的世界地图。两个 Aseprite 源文件共享同一套 80 色色板。 |
-| [export/](export/) | 288×352 RGBA 图集、[83 个命名图块的索引](export/tileset.json)及 [12 个地标精灵的索引](export/landmarks.json)。 |
-| [preview/](preview/) | [12×12 格世界地图](preview/mist-world-12x12.png)、[重拼验证图](preview/mist-world-12x12-recomposition.png)和[五个地标的原版与新版对比](preview/mist-world-landmarks-comparison.png)。每幅地图为 384×384 px。 |
+| [source/](source/) | V3 图集、带地标切片的世界地图、[城内建筑](source/mist-city-buildings.aseprite)和[市场装饰](source/mist-market-decorations.aseprite)。Aseprite 源文件共享 V3 的 80 色色板。 |
+| [export/](export/) | [83 个地形图块](export/tileset.json)、[12 个世界地标](export/landmarks.json)、[25 个城内建筑](export/city-buildings.json)和[4 个市场装饰](export/market-decorations.json)的素材索引。 |
+| [preview/](preview/) | [12×12 格世界地图](preview/mist-world-12x12.png)、[重拼验证图](preview/mist-world-12x12-recomposition.png)、[五个世界地标的前后对比](preview/mist-world-landmarks-comparison.png)、[城内建筑预览](preview/mist-city-buildings.png)和[市场装饰预览](preview/mist-market-decorations.png)。 |
 
 地形每格 32×32 px。图集中的青蓝古树与苔藓断墙各占 64×64 px 的导出画布。主要色阶保存在 Aseprite 的 Palette 面板，草地用 `#75AA35`、`#84B840`、`#377D43`，树冠高光用 `#2BCDE1`、`#61DEEC`，灰紫石材用 `#575365`、`#807C85`、`#A8A7A8`，苔藓用 `#377C62`、`#79A765`。
 
@@ -21,6 +21,13 @@
 2. 按 1×、RGBA 导出图集和整图。导出单个地标时只显示索引指定的地标图层，从样例格中心减去 `anchor_px` 定位导出矩形，再以 `size_px` 导出。画布有透明边距时一并保留。调整地标大小时先选定包含全部像素的新画布，再同步更新 `size_px` 和 `anchor_px`。
 3. 逐项核对图块矩形、切片中心、PNG 尺寸和透明区域。重拼时先导出隐藏四个地标图层及 `Ownership marks` 的底图，按源图层顺序将精灵按锚点放回，再叠加 `Ownership marks`。以原始整图对照重拼结果，核对跨格部分、阴影和相邻地标。样例画面或地标摆放变动时，更新整图和两幅画面并排的重拼验证图。
 4. 源文件、对应 PNG、更新后的 JSON 及受影响的验证图一起提交。确认后按[仓库约定](../../AGENTS.md#雾海诸邦美术素材维护)推送至当前功能分支。使用普通 Git 跟踪正式素材。
+
+## 城内建筑与市场装饰
+
+- 城内建筑覆盖 [四资源建筑配置](../../docs/design/economy-levels-v0.1.csv) 的 25 个原型标识，每个标识对应一张通用建筑精灵。农场 `crop` 与磨坊 `mill` 独立绘制。参考民居的木构外观用于英雄宅邸 `hero`。兵营以盾牌、训练靶和军械架识别，马厩以连续栏门、马头和水槽识别。
+- 城内建筑和市场装饰各自使用独立 Aseprite 源文件。每件素材有自己的图层与同名切片。`source_rect_px` 为源图中的导出矩形，`size_px` 为独立 PNG 尺寸，`anchor_px` 从 PNG 左上角起算。将锚点对准城内地块或场景摆放点。这两类素材的尺寸为 64×64 和 36×36 px，锚点分别为 `(32,53)` 和 `(18,29)`。
+- 导出时按切片裁出整张透明画布，再核对图层名、切片枢轴与 JSON 记录。果蔬摊、货物摊、武器摊和手推车使用装饰索引，市场建筑 `market` 使用建筑索引。装饰的搭配示例见[市场预览](preview/mist-market-decorations.png)。
+- 本批美术已确认。两份源文件均经 Aseprite 重新打开检查。29 张透明 PNG 按切片重拼后，与两个源文件的导出逐像素一致，两张预览也与重新生成的结果一致。建筑还用 21 px 和 27 px 可见宽度检查轮廓。MCP 验证通过，伐木场、货物摊和手推车保留按材质分色的外轮廓，校验器对此给出样式提示。验收范围为精灵和样例预览。
 
 ## 来源与授权
 

@@ -1,0 +1,487 @@
+{
+  "schema_version": 1,
+  "ruleset": "mist-economy-v1",
+  "catalog": "../../../docs/design/economy-levels-v0.1.csv",
+  "source": "../source/mist-city-buildings.aseprite",
+  "sheet_size_px": [
+    320,
+    320
+  ],
+  "sprites": {
+    "wood": {
+      "name": "伐木场",
+      "category": "资源田",
+      "file": "buildings/wood.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        0,
+        0,
+        64,
+        64
+      ]
+    },
+    "clay": {
+      "name": "泥坑",
+      "category": "资源田",
+      "file": "buildings/clay.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        64,
+        0,
+        64,
+        64
+      ]
+    },
+    "iron": {
+      "name": "铁矿场",
+      "category": "资源田",
+      "file": "buildings/iron.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        128,
+        0,
+        64,
+        64
+      ]
+    },
+    "crop": {
+      "name": "农场",
+      "category": "资源田",
+      "file": "buildings/crop.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        192,
+        0,
+        64,
+        64
+      ]
+    },
+    "sawmill": {
+      "name": "锯木厂",
+      "category": "加工",
+      "file": "buildings/sawmill.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        256,
+        0,
+        64,
+        64
+      ]
+    },
+    "brickworks": {
+      "name": "砖窑",
+      "category": "加工",
+      "file": "buildings/brickworks.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        0,
+        64,
+        64,
+        64
+      ]
+    },
+    "foundry": {
+      "name": "铸铁厂",
+      "category": "加工",
+      "file": "buildings/foundry.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        64,
+        64,
+        64,
+        64
+      ]
+    },
+    "mill": {
+      "name": "磨坊",
+      "category": "加工",
+      "file": "buildings/mill.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        128,
+        64,
+        64,
+        64
+      ]
+    },
+    "bakery": {
+      "name": "面包房",
+      "category": "加工",
+      "file": "buildings/bakery.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        192,
+        64,
+        64,
+        64
+      ]
+    },
+    "warehouse": {
+      "name": "仓库",
+      "category": "仓储",
+      "file": "buildings/warehouse.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        256,
+        64,
+        64,
+        64
+      ]
+    },
+    "granary": {
+      "name": "粮仓",
+      "category": "仓储",
+      "file": "buildings/granary.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        0,
+        128,
+        64,
+        64
+      ]
+    },
+    "main": {
+      "name": "主楼",
+      "category": "核心",
+      "file": "buildings/main.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        64,
+        128,
+        64,
+        64
+      ]
+    },
+    "rally": {
+      "name": "集结点",
+      "category": "专位",
+      "file": "buildings/rally.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        128,
+        128,
+        64,
+        64
+      ]
+    },
+    "market": {
+      "name": "市场",
+      "category": "民政",
+      "file": "buildings/market.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        192,
+        128,
+        64,
+        64
+      ]
+    },
+    "embassy": {
+      "name": "大使馆",
+      "category": "民政",
+      "file": "buildings/embassy.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        256,
+        128,
+        64,
+        64
+      ]
+    },
+    "barracks": {
+      "name": "兵营",
+      "category": "军事",
+      "file": "buildings/barracks.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        0,
+        192,
+        64,
+        64
+      ]
+    },
+    "stable": {
+      "name": "马厩",
+      "category": "军事",
+      "file": "buildings/stable.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        64,
+        192,
+        64,
+        64
+      ]
+    },
+    "workshop": {
+      "name": "工坊",
+      "category": "军事",
+      "file": "buildings/workshop.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        128,
+        192,
+        64,
+        64
+      ]
+    },
+    "academy": {
+      "name": "学院",
+      "category": "军事",
+      "file": "buildings/academy.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        192,
+        192,
+        64,
+        64
+      ]
+    },
+    "hide": {
+      "name": "山洞",
+      "category": "仓储",
+      "file": "buildings/hide.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        256,
+        192,
+        64,
+        64
+      ]
+    },
+    "hall": {
+      "name": "市政厅",
+      "category": "民政",
+      "file": "buildings/hall.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        0,
+        256,
+        64,
+        64
+      ]
+    },
+    "residence": {
+      "name": "行宫",
+      "category": "民政",
+      "file": "buildings/residence.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        64,
+        256,
+        64,
+        64
+      ]
+    },
+    "wall": {
+      "name": "城墙",
+      "category": "专位",
+      "file": "buildings/wall.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        128,
+        256,
+        64,
+        64
+      ]
+    },
+    "hero": {
+      "name": "英雄宅邸",
+      "category": "民政",
+      "file": "buildings/hero.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        192,
+        256,
+        64,
+        64
+      ]
+    },
+    "smithy": {
+      "name": "铁匠铺",
+      "category": "军事",
+      "file": "buildings/smithy.png",
+      "size_px": [
+        64,
+        64
+      ],
+      "anchor_px": [
+        32,
+        53
+      ],
+      "source_rect_px": [
+        256,
+        256,
+        64,
+        64
+      ]
+    }
+  }
+}
